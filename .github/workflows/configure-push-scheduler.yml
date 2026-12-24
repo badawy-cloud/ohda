@@ -1,0 +1,113 @@
+name: Configure Ohda push scheduler
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/configure-push-scheduler.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: configure-ohda-push-scheduler
+  cancel-in-progress: false
+
+jobs:
+  configure:
+    runs-on: ubuntu-latest
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      PUSH_DISPATCH_SECRET: ${{ secrets.PUSH_DISPATCH_SECRET }}
+      PROJECT_REF: eobjjkjxxkgsjmankesz
+    steps:
+      - name: Configure pg_cron + Vault scheduler
+        run: |
+          set -euo pipefail
+          if [ -z "${SUPABASE_ACCESS_TOKEN:-}" ] || [ -z "${PUSH_DISPATCH_SECRET:-}" ]; then
+            echo "Required GitHub secrets are missing" >&2
+            exit 1
+          fi
+          python3 <<'PY'
+          import json, os, urllib.request, urllib.error
+
+          ref = os.environ["PROJECT_REF"]
+          token = os.environ["SUPABASE_ACCESS_TOKEN"]
+          secret = os.environ["PUSH_DISPATCH_SECRET"]
+          # SQL string literal escaping; the secret itself is never printed.
+          secret_sql = "'" + secret.replace("'", "''") + "'"
+          url = f"https://api.supabase.com/v1/projects/{ref}/database/query"
+
+          def run_query(sql):
+              req = urllib.request.Request(
+                  url,
+                  data=json.dumps({"query": sql}).encode(),
+                  method="POST",
+                  headers={
+                      "Authorization": f"Bearer {token}",
+                      "Content-Type": "application/json",
+                  },
+              )
+              try:
+                  with urllib.request.urlopen(req, timeout=120) as r:
+                      body = r.read().decode()
+                      return r.status, json.loads(body) if body else []
+              except urllib.error.HTTPError as e:
+                  body = e.read().decode(errors="replace")
+                  safe = body.replace(secret, "[redacted]")[:1000]
+                  raise SystemExit(f"Supabase Management API query failed: HTTP {e.code}: {safe}")
+
+          setup_sql = f"""
+          create extension if not exists pg_cron;
+          create extension if not exists pg_net;
+          create extension if not exists supabase_vault;
+          do $$
+          declare
+            sid uuid;
+          begin
+            select id into sid from vault.secrets where name = 'ohda_push_dispatch_secret';
+            if sid is null then
+              perform vault.create_secret({secret_sql}, 'ohda_push_dispatch_secret', 'Ohda send-push scheduler secret');
+            else
+              perform vault.update_secret(sid, {secret_sql}, 'ohda_push_dispatch_secret', 'Ohda send-push scheduler secret');
+            end if;
+          end $$;
+          select cron.unschedule(jobid) from cron.job where jobname = 'ohda-send-push-every-minute';
+          select cron.schedule(
+            'ohda-send-push-every-minute',
+            '* * * * *',
+            $job$
+            select net.http_post(
+              url := 'https://{ref}.supabase.co/functions/v1/send-push',
+              headers := jsonb_build_object(
+                'Content-Type', 'application/json',
+                'x-ohda-push-secret', (select decrypted_secret from vault.decrypted_secrets where name = 'ohda_push_dispatch_secret')
+              ),
+              body := '{{"limit":50}}'::jsonb,
+              timeout_milliseconds := 60000
+            );
+            $job$
+          );
+          """
+          status, _ = run_query(setup_sql)
+          print(f"Scheduler setup query: HTTP {status}")
+
+          verify_sql = """
+          select
+            (select count(*) from vault.secrets where name = 'ohda_push_dispatch_secret') as vault_secret_count,
+            jobname,
+            schedule,
+            active
+          from cron.job
+          where jobname = 'ohda-send-push-every-minute';
+          """
+          status, rows = run_query(verify_sql)
+          print(f"Scheduler verify query: HTTP {status}")
+          print(json.dumps(rows, ensure_ascii=False))
+          if not rows or rows[0].get("schedule") != "* * * * *" or rows[0].get("active") is not True:
+              raise SystemExit("Scheduler verification failed")
+          if int(rows[0].get("vault_secret_count") or 0) != 1:
+              raise SystemExit("Vault secret verification failed")
+          print("Ohda push scheduler configured: pg_cron every minute, secret in Vault.")
+          PY
