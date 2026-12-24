@@ -9,7 +9,7 @@ workers_dev = true
 # Public APK download. The source repo is private; binaries are published to
 # the separate public ohda-releases repo so ordinary users can download them.
 DOWNLOAD_URL = "https://github.com/badawy-cloud/ohda-releases/releases/latest/download/ohda.apk"
-APP_VERSION = "0.4.2"
+APP_VERSION = "0.4.3"
 BUILD_NUMBER = "7"
 MIN_VERSION = "0.2.0"
 MIN_BUILD_NUMBER = "2"
