@@ -135,5 +135,24 @@ void main() {
     expect(totals.containsKey('transfer_piasters'), isTrue);
     expect(totals['closing_cash_piasters'],
         (totals['cash_piasters'] ?? 0) - (totals['expenses_piasters'] ?? 0));
+    final before = c.todaySummary(c.me!.userId);
+    c.movements = [
+      Movement(
+        id: 'collection-test',
+        repId: c.me!.userId,
+        productId: c.products.first.id,
+        type: MovementType.collection,
+        quantity: 0,
+        totalPiasters: 12300,
+        paymentType: 'transfer',
+        createdAt: DateTime.now(),
+      ),
+      ...c.movements,
+    ];
+    final after = c.todaySummary(c.me!.userId);
+    expect(after['collected'], (before['collected'] ?? 0) + 12300);
+    expect(after['transfer_collected'],
+        (before['transfer_collected'] ?? 0) + 12300);
+    expect(after['closing_cash'], before['closing_cash']);
   });
 }

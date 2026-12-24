@@ -114,6 +114,21 @@ class StockAlert {
     this.pendingSync = false,
   });
 
+  StockAlert copyWith({String? status, bool? pendingSync, String? note}) =>
+      StockAlert(
+        id: id,
+        repId: repId,
+        productId: productId,
+        productName: productName,
+        unitName: unitName,
+        quantityLeftPieces: quantityLeftPieces,
+        note: note ?? this.note,
+        status: status ?? this.status,
+        clientOpId: clientOpId,
+        createdAt: createdAt,
+        pendingSync: pendingSync ?? this.pendingSync,
+      );
+
   String get message =>
       note?.isNotEmpty == true ? note! : 'المتبقي $quantityLeftPieces قطعة';
 

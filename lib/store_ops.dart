@@ -16,7 +16,7 @@ extension OhdaOps on AppController {
         throw StateError('لسه مش مربوط بنشاط');
       }
       if (isSuspended) {
-        throw const SyncRejectedException('الحساب موقوف — العمليات مرفوضة');
+        throw StateError('الحساب موقوف مؤقتًا — الطابور واقف لحد التفعيل');
       }
       await RpcGateway(sb).execute(op);
       online = true;
@@ -168,6 +168,70 @@ extension OhdaOps on AppController {
                     status: ClosingStatus.returned, reviewNote: message)
                 : cl)
             .toList();
+      case SyncOpTypes.movement:
+        movements = movements
+            .map((m) => m.clientOpId == op.clientOpId
+                ? Movement(
+                    id: m.id,
+                    repId: m.repId,
+                    productId: m.productId,
+                    type: m.type,
+                    quantity: m.quantity,
+                    unitPricePiasters: m.unitPricePiasters,
+                    totalPiasters: m.totalPiasters,
+                    paymentType: m.paymentType,
+                    customerName: m.customerName,
+                    note: '${m.note ?? ''} [اترفضت: $message]'.trim(),
+                    reversesId: m.reversesId,
+                    clientOpId: m.clientOpId,
+                    orderId: m.orderId,
+                    customerId: m.customerId,
+                    deliveryOrderId: m.deliveryOrderId,
+                    createdAt: m.createdAt,
+                    pendingSync: false,
+                  )
+                : m)
+            .toList();
+      case SyncOpTypes.invoice:
+        invoices = invoices
+            .map((i) => i.clientOpId == op.clientOpId
+                ? i.copyWith(
+                    status: InvoiceStatus.rejected,
+                    pendingSync: false,
+                    reviewNote: message)
+                : i)
+            .toList();
+      case SyncOpTypes.noPurchase:
+        routeVisits = routeVisits
+            .map((v) => v.clientOpId == op.clientOpId
+                ? RouteVisit(
+                    id: v.id,
+                    customerId: v.customerId,
+                    customerName: v.customerName,
+                    repId: v.repId,
+                    outcome: v.outcome,
+                    reason: message,
+                    note: v.note,
+                    clientOpId: v.clientOpId,
+                    createdAt: v.createdAt,
+                    pendingSync: false,
+                  )
+                : v)
+            .toList();
+      case SyncOpTypes.stockAlert:
+        stockAlerts = stockAlerts
+            .map((a) => a.clientOpId == op.clientOpId
+                ? a.copyWith(pendingSync: false, status: 'rejected')
+                : a)
+            .toList();
+      case SyncOpTypes.custody:
+        unawaited(_loadFromSupabase());
+      case SyncOpTypes.custodyConfirm:
+        loads = loads
+            .map((l) => l.id == op.payload['load_id']
+                ? l.copyWith(status: LoadStatus.pending)
+                : l)
+            .toList();
       case SyncOpTypes.customer:
         customers = customers
             .map((c) => c.id == op.payload['customer_id']
@@ -243,6 +307,11 @@ extension OhdaOps on AppController {
     final snap =
         await OhdaRepository(_sb!).fetchAll(bizId, includeLedger: isManager);
     newBackendReady = snap.backendReady;
+    if (!snap.backendReady &&
+        (customers.isNotEmpty || orders.isNotEmpty || expenses.isNotEmpty)) {
+      // جلب جزئي فاشل ما يمسحش بيانات سليمة ولا يكتب فوق الكاش.
+      return;
+    }
     _applySnapshot(snap);
     _cacheSnapshot();
   }
@@ -280,8 +349,27 @@ extension OhdaOps on AppController {
       return [...keptLocal, ...server];
     }
 
-    orders =
-        merge(snap.orders, orders, (o) => o.clientOpId, (o) => o.pendingSync);
+    final pendingOrderIds = sync.pending
+        .map((o) => o.payload['order_id']?.toString())
+        .whereType<String>()
+        .toSet();
+    final localOrders = {for (final o in orders) o.id: o};
+    orders = [
+      ...orders.where((o) =>
+          o.pendingSync &&
+          o.clientOpId != null &&
+          pendingIds.contains(o.clientOpId) &&
+          !snap.orders.any((n) => n.id == o.id)),
+      ...snap.orders.map((n) {
+        final local = localOrders[n.id];
+        if (local != null &&
+            local.pendingSync &&
+            pendingOrderIds.contains(n.id)) {
+          return local;
+        }
+        return n;
+      }),
+    ];
     expenses = merge(
         snap.expenses, expenses, (e) => e.clientOpId, (e) => e.pendingSync);
     stockAlerts = merge(snap.stockAlerts, stockAlerts, (a) => a.clientOpId,
@@ -501,6 +589,7 @@ extension OhdaOps on AppController {
   Map<String, int> todaySummary(String repId) {
     final today = cairoNow();
     var sales = 0, collected = 0, expensesTotal = 0, debtAdded = 0;
+    var cashCollected = 0, transferCollected = 0;
     var ordersCount = 0, visitsCount = 0;
     for (final o in orders) {
       if (!sameDay(o.createdAt, today) || o.isCancelled) continue;
@@ -508,6 +597,11 @@ extension OhdaOps on AppController {
       ordersCount++;
       sales += o.totalPiasters;
       collected += o.cashCollectedPiasters;
+      if ((o.paidMethod ?? 'cash') == 'transfer') {
+        transferCollected += o.cashCollectedPiasters;
+      } else {
+        cashCollected += o.cashCollectedPiasters;
+      }
       debtAdded += o.debtAddedPiasters;
     }
     for (final d in deliveryOrders) {
@@ -515,7 +609,27 @@ extension OhdaOps on AppController {
       if (!isManager && d.repId != repId) continue;
       sales += d.totalPiasters;
       collected += d.paidPiasters;
+      if ((d.paidMethod ?? 'cash') == 'transfer') {
+        transferCollected += d.paidPiasters;
+      } else {
+        cashCollected += d.paidPiasters;
+      }
       debtAdded += d.remainingPiasters;
+    }
+    for (final m in movements) {
+      if (m.type != MovementType.collection ||
+          !sameDay(m.createdAt, today) ||
+          (m.reversesId != null)) {
+        continue;
+      }
+      if (!isManager && m.repId != repId) continue;
+      final amount = m.totalPiastersCalc.abs();
+      collected += amount;
+      if (m.paymentType == 'transfer') {
+        transferCollected += amount;
+      } else {
+        cashCollected += amount;
+      }
     }
     for (final e in expenses) {
       if (!sameDay(e.expenseDate, today)) continue;
@@ -532,8 +646,10 @@ extension OhdaOps on AppController {
       'collected': collected,
       'expenses': expensesTotal,
       'debt_added': debtAdded,
-      // كاش التقفيل = المحصّل − المصاريف
-      'closing_cash': collected - expensesTotal,
+      'cash_collected': cashCollected,
+      'transfer_collected': transferCollected,
+      // المصاريف من الكاش فقط، لا من التحويل
+      'closing_cash': cashCollected - expensesTotal,
       'orders': ordersCount,
       'visits': visitsCount,
       'open_deliveries': openDeliveriesFor(repId).length,
@@ -624,6 +740,7 @@ extension OhdaOps on AppController {
       totalPiasters: total,
       paidPiasters: paidPiasters,
       paymentType: paymentType,
+      paidMethod: paidPiasters > 0 ? paymentChannel : null,
       oldDebtCollectedPiasters: oldDebtCollectionPiasters,
       note: note,
       clientOpId: opId,
@@ -726,6 +843,27 @@ extension OhdaOps on AppController {
     if (oldDebtCollectionPiasters > debtBefore) {
       return 'تحصيل الآجل القديم أكبر من الدين قبل الفاتورة '
           '${fmtMoney(debtBefore < 0 ? 0 : debtBefore)}';
+    }
+    final neededByProduct = <String, int>{};
+    for (final item in items) {
+      neededByProduct[item.productId] =
+          (neededByProduct[item.productId] ?? 0) + item.baseQuantity;
+    }
+    final oldByProduct = <String, int>{};
+    for (final item in order.items) {
+      oldByProduct[item.productId] =
+          (oldByProduct[item.productId] ?? 0) + item.baseQuantity;
+    }
+    for (final entry in neededByProduct.entries) {
+      final extra = entry.value - (oldByProduct[entry.key] ?? 0);
+      if (extra > 0) {
+        final available = availablePieces(order.repId, entry.key);
+        if (extra > available) {
+          final p = productById(entry.key);
+          return 'الزيادة من ${p?.name ?? 'الصنف'} أكبر من المتاح في العربية '
+              '$available قطعة';
+        }
+      }
     }
     final paymentType = PaymentTypes.derive(
         totalPiasters: total,
@@ -1085,6 +1223,8 @@ extension OhdaOps on AppController {
                 status: 'delivered',
                 paidPiasters: paidPiasters,
                 paymentType: paymentType,
+                paidMethod: paidPiasters > 0 ? paymentChannel : null,
+                clearPaidMethod: paidPiasters == 0,
                 deliveredAt: DateTime.now(),
                 pendingSync: !demoMode,
                 clientOpId: opId,

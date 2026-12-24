@@ -62,6 +62,7 @@ abstract final class SyncOpTypes {
   static const invoice = 'invoice';
   static const movement = 'movement';
   static const custody = 'custody';
+  static const custodyConfirm = 'custody_confirm';
   static const closing = 'closing';
 
   static const labels = {
@@ -79,6 +80,7 @@ abstract final class SyncOpTypes {
     invoice: 'فاتورة محل',
     movement: 'حركة عهدة',
     custody: 'صرف عهدة',
+    custodyConfirm: 'تأكيد استلام عهدة',
     closing: 'تقفل اليوم',
   };
 }

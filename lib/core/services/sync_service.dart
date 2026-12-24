@@ -318,7 +318,7 @@ class SyncService extends ChangeNotifier {
           await _persisting[op.clientOpId];
           if (!_queue.contains(op)) continue;
           await _executor!(op).timeout(const Duration(seconds: 30));
-          _queue.removeAt(0);
+          _queue.removeWhere((o) => o.clientOpId == op.clientOpId);
           await _db.deleteSyncOp(op.clientOpId);
           _recentSynced.insert(
               0, op.copyWith(status: SyncStatus.synced, lastError: null));
@@ -331,7 +331,7 @@ class SyncService extends ChangeNotifier {
           _publish();
         } on SyncRejectedException catch (e, st) {
           // رفض دائم: ظاهر في السجل + إشعار، والطابور يكمل
-          _queue.removeAt(0);
+          _queue.removeWhere((o) => o.clientOpId == op.clientOpId);
           final rejectedOp = op.copyWith(
               status: SyncStatus.rejected,
               attempts: op.attempts + 1,
@@ -349,7 +349,9 @@ class SyncService extends ChangeNotifier {
           // خطأ عابر: نقف عند العملية (ترتيب صارم) ونعيد بعد backoff
           final updated =
               op.copyWith(attempts: op.attempts + 1, lastError: '$e');
-          _queue[0] = updated;
+          final qi =
+              _queue.indexWhere((o) => o.clientOpId == op.clientOpId);
+          if (qi >= 0) _queue[qi] = updated;
           await _db.upsertSyncOp(updated);
           _setOnline(false);
           await Crash.recordError(e, st, reason: 'sync_transient:${op.type}');

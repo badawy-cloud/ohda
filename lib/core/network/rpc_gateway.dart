@@ -64,6 +64,11 @@ class RpcGateway {
             'p_note': p['note'],
             'p_client_created_at': clientTime,
           });
+        case SyncOpTypes.custodyConfirm:
+          await sb.rpc('confirm_load', params: {
+            'p_load_id': p['load_id'],
+            'p_client_created_at': clientTime,
+          });
         case SyncOpTypes.order:
           await sb.rpc('create_customer_order', params: {
             'p_client_op_id': op.clientOpId,
@@ -207,7 +212,7 @@ class RpcGateway {
     } on PostgrestException catch (e) {
       throw classifyPostgrest(e, opType: op.type);
     } on AuthException catch (e) {
-      throw SyncRejectedException('الجلسة مرفوضة: ${e.message}');
+      throw StateError('الجلسة محتاجة تسجيل دخول — الطابور واقف: ${e.message}');
     }
   }
 

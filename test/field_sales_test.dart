@@ -142,6 +142,32 @@ void main() {
       expect(sync.pending, isEmpty);
     });
 
+    test('إلغاء عملية أثناء إرسالها لا يحذف العملية اللي بعدها', () async {
+      final db = AppDatabase.memory();
+      addTearDown(db.close);
+      late SyncService sync;
+      final seen = <String>[];
+      sync = SyncService(
+        db: db,
+        notifyOnReject: false,
+        connectivityStream: const Stream.empty(),
+        executor: (op) async {
+          seen.add(op.clientOpId);
+          if (op.clientOpId == 'a') sync.removePendingNow('a');
+        },
+      );
+      addTearDown(sync.dispose);
+      await sync.start();
+      await sync.enqueue(type: 'first', payload: const {}, clientOpId: 'a');
+      await sync.enqueue(type: 'second', payload: const {}, clientOpId: 'b');
+      for (var i = 0; i < 50 && sync.pending.isNotEmpty; i++) {
+        await sync.flush();
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      }
+      expect(seen, ['a', 'b']);
+      expect(sync.pending, isEmpty);
+    });
+
     test('كاش جلسة/لقطة في drift', () async {
       final db = AppDatabase.memory();
       addTearDown(db.close);

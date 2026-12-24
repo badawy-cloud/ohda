@@ -121,19 +121,44 @@ class OhdaRepository {
             totalPiasters: o.totalPiasters,
             paidPiasters: o.paidPiasters,
             paymentType: o.paymentType,
+            paidMethod: o.paidMethod,
             oldDebtCollectedPiasters: o.oldDebtCollectedPiasters,
             status: o.status,
             note: o.note,
             clientOpId: o.clientOpId,
             createdAt: o.createdAt,
             pendingSync: o.pendingSync,
+            syncError: o.syncError,
           );
+
+    DeliveryOrder deliveryWithName(DeliveryOrder d) =>
+        d.customerName.isNotEmpty
+            ? d
+            : DeliveryOrder(
+                id: d.id,
+                customerId: d.customerId,
+                customerName: customerName[d.customerId] ?? '',
+                repId: d.repId,
+                items: d.items,
+                totalPiasters: d.totalPiasters,
+                paidPiasters: d.paidPiasters,
+                paymentType: d.paymentType,
+                paidMethod: d.paidMethod,
+                status: d.status,
+                note: d.note,
+                clientOpId: d.clientOpId,
+                createdAt: d.createdAt,
+                deliveredAt: d.deliveredAt,
+                pendingSync: d.pendingSync,
+                conflictError: d.conflictError,
+              );
 
     return OhdaSnapshot(
       customers: customers,
       productUnits: results[1].map(ProductUnit.fromJson).toList(),
       orders: results[2].map(CustomerOrder.fromJson).map(withName).toList(),
-      deliveryOrders: results[3].map(DeliveryOrder.fromJson).toList(),
+      deliveryOrders:
+          results[3].map(DeliveryOrder.fromJson).map(deliveryWithName).toList(),
       expenses: results[4].map(Expense.fromJson).toList(),
       stockAlerts: results[5].map(StockAlert.fromJson).toList(),
       routeVisits: results[6].map(RouteVisit.fromJson).toList(),

@@ -1370,10 +1370,42 @@ class AppController extends ChangeNotifier {
       members = nextMembers;
       me = nextMe;
       products = nextProducts;
-      loads = nextLoads;
-      movements = nextMovements;
-      closings = nextClosings;
-      invoices = nextInvoices;
+      final pendingIds = sync.pending.map((o) => o.clientOpId).toSet();
+      loads = [
+        ...loads.where((l) =>
+            pendingIds.contains(l.id) &&
+            !nextLoads.any((n) => n.id == l.id)),
+        ...nextLoads.map((n) {
+          final local = loads.where((l) => l.id == n.id).firstOrNull;
+          final confirmPending = sync.pending.any((o) =>
+              o.type == SyncOpTypes.custodyConfirm &&
+              o.payload['load_id'] == n.id);
+          return confirmPending && local != null ? local : n;
+        }),
+      ];
+      movements = [
+        ...movements.where((m) =>
+            m.pendingSync &&
+            m.clientOpId != null &&
+            pendingIds.contains(m.clientOpId) &&
+            !nextMovements.any((n) => n.clientOpId == m.clientOpId)),
+        ...nextMovements,
+      ];
+      closings = [
+        ...closings.where((c) =>
+            c.clientOpId != null &&
+            pendingIds.contains(c.clientOpId) &&
+            !nextClosings.any((n) => n.clientOpId == c.clientOpId)),
+        ...nextClosings,
+      ];
+      invoices = [
+        ...invoices.where((i) =>
+            i.pendingSync &&
+            i.clientOpId != null &&
+            pendingIds.contains(i.clientOpId) &&
+            !nextInvoices.any((n) => n.clientOpId == i.clientOpId)),
+        ...nextInvoices,
+      ];
       online = true;
       error = null;
       _subscribeRealtime(bizId);
@@ -2141,30 +2173,20 @@ class AppController extends ChangeNotifier {
     if (closingSubmittedToday(me!.userId)) {
       return 'اليوم اتقفل خلاص — لازم المدير يرجّع التقفيل الأول';
     }
-    final oldLoads = loads;
-    return runOptimistic(
-      key: 'load-confirm-${load.id}',
-      label: 'تأكيد استلام العهدة',
-      apply: () => loads = loads
-          .map((l) => l.id == load.id
-              ? l.copyWith(
-                  status: LoadStatus.confirmed, confirmedAt: DateTime.now())
-              : l)
-          .toList(),
-      rollback: () => loads = oldLoads,
-      confirm: () async {
-        try {
-          await _sb!.rpc('confirm_load', params: {
-            'p_load_id': load.id,
-            'p_client_created_at': DateTime.now().toUtc().toIso8601String(),
-          });
-          await _loadFromSupabase();
-          return null;
-        } catch (_) {
-          return 'ما قدرناش نأكد الاستلام، جرّب تاني';
-        }
-      },
+    loads = loads
+        .map((l) => l.id == load.id
+            ? l.copyWith(
+                status: LoadStatus.confirmed, confirmedAt: DateTime.now())
+            : l)
+        .toList();
+    notifyListeners(); // Optimistic + offline-first عبر الطابور
+    sync.enqueueNow(
+      type: SyncOpTypes.custodyConfirm,
+      payload: {'business_id': business?.id, 'load_id': load.id},
     );
+    _cacheSnapshot();
+    notifyListeners();
+    return null;
   }
 
   Future<String?> cancelLoad(LoadOrder load) async {
@@ -2364,6 +2386,12 @@ class AppController extends ChangeNotifier {
       return 'المبالغ ما ينفعش تكون سالبة';
     }
     if (paidPiasters > totalPiasters) return 'المدفوع أكبر من إجمالي الفاتورة';
+    if (closings.any((c) =>
+        c.repId == repId &&
+        sameDay(c.date, date) &&
+        c.status == ClosingStatus.approved)) {
+      return 'اليوم ده تقفيله معتمد — ما ينفعش تضيف فاتورة محل عليه';
+    }
     final opId = SyncService.newClientOpId();
     final inv = Invoice(
       id: opId,
