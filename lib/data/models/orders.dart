@@ -1,9 +1,16 @@
 /// طلبات العملاء وطلبات التوصيل وبنودها.
 /// فلوس قروش صحيحة، كميات وحدات صحيحة، والمخزون بالقطعة.
-/// لا خصومات إطلاقًا — الإجمالي = مجموع البنود بالظبط.
+/// لا خصومات في طلبات العملاء — تسعير سيرفر من وحدات البيع.
+/// الاستثناء الوحيد: طلب التوصيل، المدير/السوبر يقدر يعدّل سعر بند
+/// للطلب الحالي فقط ([OrderItem.customUnitPricePiasters]) من غير ما
+/// يلمس سعر المنتج الأساسي، والسيرفر يتحقق ويحفظه في بند التوصيل.
 library;
 
 import 'catalog.dart';
+
+/// سقف سعر وحدة واحد في طلب توصيل (قروش) — نفس سقف السيرفر بالظبط
+/// (ohda_parse_delivery_items) حتى لا يُرفض الطلب عند المزامنة.
+const maxDeliveryUnitPricePiasters = 100000000; // 1,000,000 ج
 
 DateTime _t(Object? v) =>
     DateTime.tryParse(v?.toString() ?? '') ?? DateTime.now();
@@ -17,7 +24,17 @@ class OrderItem {
   final String unitName;
   final int quantity; // بالوحدة المختارة
   final int piecesPerUnit; // قطعة=1 دستة=12 كرتونة=حسب الصنف
+
+  /// السعر الفعلي للبند في هذا الطلب (قروش/وحدة).
   final int unitPricePiasters;
+
+  /// سعر الوحدة الأساسي وقت إنشاء البند (لقطة للمراجعة، لا يُرسل
+  /// للسيرفر — السيرفر يقرأ الأساسي بنفسه من product_units).
+  final int? baseUnitPricePiasters;
+
+  /// سعر خاص بهذا الطلب فقط (توصيل، مدير/سوبر). null = السعر الأساسي
+  /// كما يحسبه السيرفر وقت المزامنة. لا يغيّر سعر المنتج أبدًا.
+  final int? customUnitPricePiasters;
 
   const OrderItem({
     required this.productId,
@@ -27,16 +44,32 @@ class OrderItem {
     required this.quantity,
     this.piecesPerUnit = 1,
     required this.unitPricePiasters,
+    this.baseUnitPricePiasters,
+    this.customUnitPricePiasters,
   });
 
-  OrderItem copyWith({int? quantity}) => OrderItem(
+  bool get isPriceOverridden => customUnitPricePiasters != null;
+
+  OrderItem copyWith({
+    int? quantity,
+    int? unitPricePiasters,
+    int? baseUnitPricePiasters,
+    int? customUnitPricePiasters,
+    bool clearCustomPrice = false,
+  }) =>
+      OrderItem(
         productId: productId,
         productUnitId: productUnitId,
         productName: productName,
         unitName: unitName,
         quantity: quantity ?? this.quantity,
         piecesPerUnit: piecesPerUnit,
-        unitPricePiasters: unitPricePiasters,
+        unitPricePiasters: unitPricePiasters ?? this.unitPricePiasters,
+        baseUnitPricePiasters:
+            baseUnitPricePiasters ?? this.baseUnitPricePiasters,
+        customUnitPricePiasters: clearCustomPrice
+            ? null
+            : (customUnitPricePiasters ?? this.customUnitPricePiasters),
       );
 
   int get baseQuantity => quantity * piecesPerUnit; // قطع
@@ -54,6 +87,11 @@ class OrderItem {
         : (qty > 0 && base > 0
             ? ProductUnit.normalizePieces(name, (base / qty).round())
             : ProductUnit.normalizePieces(name, null));
+    final unitPrice = _p(j, 'unit_price_piasters', 'unit_price');
+    // محلي/طابور: custom_unit_price_piasters صريح. سيرفر: price_overridden
+    // + unit_price هو السعر الخاص نفسه وbase_unit_price الأساسي.
+    final custom = (j['custom_unit_price_piasters'] ??
+        j['order_unit_price_piasters']) as num?;
     return OrderItem(
       productId: j['product_id']?.toString() ?? '',
       productUnitId: (j['unit_id'] ?? j['product_unit_id'])?.toString(),
@@ -61,7 +99,10 @@ class OrderItem {
       unitName: name,
       quantity: qty,
       piecesPerUnit: pieces,
-      unitPricePiasters: _p(j, 'unit_price_piasters', 'unit_price'),
+      unitPricePiasters: unitPrice,
+      baseUnitPricePiasters: (j['base_unit_price_piasters'] as num?)?.toInt(),
+      customUnitPricePiasters:
+          custom?.toInt() ?? (j['price_overridden'] == true ? unitPrice : null),
     );
   }
 
@@ -77,17 +118,30 @@ class OrderItem {
         'pieces_per_unit': piecesPerUnit,
         'base_quantity': baseQuantity,
         'unit_price_piasters': unitPricePiasters,
+        'base_unit_price_piasters': baseUnitPricePiasters,
+        'custom_unit_price_piasters': customUnitPricePiasters,
+        'price_overridden': isPriceOverridden,
         'line_total_piasters': lineTotalPiasters,
       };
 
-  /// بند RPC: تسعير سيرفر — لا سعر ولا خصم من العميل إطلاقًا.
-  /// أي مفتاح سعر/خصم مخالف يرفضه السيرفر.
+  /// بند RPC لطلب عميل/عهدة: تسعير سيرفر — لا سعر ولا خصم من العميل
+  /// إطلاقًا. أي مفتاح سعر/خصم مخالف يرفضه السيرفر.
   Map<String, dynamic> toRpcJson() => {
         'product_id': productId,
         'unit_id': (productUnitId?.startsWith('base-') ?? false)
             ? null
             : productUnitId,
         'quantity_units': quantity,
+      };
+
+  /// بند RPC لطلب توصيل فقط: مثل [toRpcJson] + السعر الخاص بالطلب
+  /// الحالي إن وُجد. السيرفر (create_delivery_order، مدير/سوبر فقط)
+  /// يتحقق منه ويحفظه في delivery_order_items مع الأساسي، ولا يغيّر
+  /// product_units. غياب المفتاح = السيرفر يسعّر بالأساسي الحالي.
+  Map<String, dynamic> toDeliveryRpcJson() => {
+        ...toRpcJson(),
+        if (customUnitPricePiasters != null)
+          'order_unit_price_piasters': customUnitPricePiasters,
       };
 }
 

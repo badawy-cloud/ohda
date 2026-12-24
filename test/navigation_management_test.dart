@@ -1,0 +1,200 @@
+// تنقّل وإدارة: خمسة تبويبات، شارة مزامنة واحدة في الشريط العلوي،
+// المزيد ستة عناصر، إدارة النشاط بتبويبات مقسّمة وصلاحيات آمنة.
+import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:ohda/core/services/providers.dart';
+import 'package:ohda/core/theme/app_theme.dart';
+import 'package:ohda/data/local_db/app_database.dart';
+import 'package:ohda/features/home/app_shell.dart';
+import 'package:ohda/features/management/products_tab.dart';
+import 'package:ohda/models.dart';
+import 'package:ohda/shared_widgets/app_widgets.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+Widget wrap(AppController c) => ProviderScope(
+      overrides: [appControllerProvider.overrideWith((ref) => c)],
+      child: MaterialApp(
+        locale: const Locale('ar'),
+        supportedLocales: const [Locale('ar')],
+        localizationsDelegates: const [
+          GlobalMaterialLocalizations.delegate,
+          GlobalWidgetsLocalizations.delegate,
+          GlobalCupertinoLocalizations.delegate,
+        ],
+        theme: AppTheme.light(),
+        home: const AppShell(),
+      ),
+    );
+
+Future<void> settle(WidgetTester tester) async {
+  for (var i = 0; i < 14; i++) {
+    await tester.pump(const Duration(milliseconds: 100));
+  }
+}
+
+Future<AppController> demo(WidgetTester tester, Role? role,
+    {Size size = const Size(390, 844)}) async {
+  tester.view.physicalSize = size;
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+  SharedPreferences.setMockInitialValues({});
+  final c = AppController(database: AppDatabase.memory());
+  await tester.runAsync(() => c.enterDemoForTest(role));
+  c.loading = false;
+  return c;
+}
+
+Future<void> cleanup(WidgetTester tester, AppController c) async {
+  await tester.pumpWidget(const SizedBox());
+  c.dispose();
+  await tester.pump(const Duration(seconds: 3));
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  testWidgets('five bottom destinations, one sync badge in app bar',
+      (tester) async {
+    final c = await demo(tester, Role.rep, size: const Size(340, 700));
+    await tester.pumpWidget(wrap(c));
+    await settle(tester);
+    final bar = find.byType(NavigationBar);
+    expect(bar, findsOneWidget);
+    for (final label in ['الرئيسية', 'العملاء', 'العهدة', 'السجل', 'المزيد']) {
+      expect(
+          find.descendant(of: bar, matching: find.text(label)), findsOneWidget,
+          reason: label);
+    }
+    expect(find.byType(SyncBadge), findsOneWidget);
+    expect(
+        find.descendant(
+            of: find.byType(AppBar), matching: find.byType(SyncBadge)),
+        findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await cleanup(tester, c);
+  });
+
+  testWidgets('more has exactly six items; management tabs open',
+      (tester) async {
+    final c = await demo(tester, Role.supplier);
+    await tester.pumpWidget(wrap(c));
+    await settle(tester);
+    await tester.tap(find.text('المزيد').last);
+    await settle(tester);
+    for (final label in [
+      'إدارة النشاط',
+      'إقفال اليوم',
+      'طريقة الاستخدام',
+      'التحديثات',
+      'صوت بيع الفاتورة',
+      'تسجيل خروج',
+    ]) {
+      expect(find.text(label), findsWidgets, reason: label);
+    }
+    for (final gone in ['المصاريف', 'الحركات', 'اليومية والفواتير']) {
+      expect(find.text(gone), findsNothing, reason: gone);
+    }
+    expect(find.byType(Switch), findsOneWidget);
+
+    await tester.tap(find.text('إدارة النشاط').first);
+    await settle(tester);
+    // نظرة عامة 2×2 + تحميلات + دعوة/منتج
+    for (final label in [
+      'نظرة عامة',
+      'الفريق والمناديب',
+      'المنتجات',
+      'عملاء',
+      'إجمالي الآجل',
+      'تنبيهات نقص',
+      'توصيلات مفتوحة',
+      'تحميلات بانتظار التأكيد',
+      'دعوة مندوب',
+      'إضافة منتج',
+    ]) {
+      expect(find.text(label), findsWidgets, reason: label);
+    }
+    expect(find.text('السوبر أدمن'), findsNothing,
+        reason: 'تبويب السوبر للصلاحية الأعلى فقط');
+    expect(tester.takeException(), isNull);
+
+    // الفريق: بحث + زر دعوة واحد + كروت + صلاحيات آمنة للمدير
+    await tester.ensureVisible(find.text('الفريق والمناديب').first);
+    await settle(tester);
+    await tester.tap(find.text('الفريق والمناديب').first);
+    await settle(tester);
+    expect(find.text('دعوة'), findsOneWidget);
+    expect(find.byIcon(Icons.more_vert), findsWidgets);
+    await tester.tap(find.byIcon(Icons.more_vert).last);
+    await settle(tester);
+    expect(find.textContaining('إيقاف المندوب'), findsWidgets);
+    expect(find.text('ارفع لمدير'), findsNothing);
+    await tester.tap(find.byIcon(Icons.close).last);
+    await settle(tester);
+
+    // دعوة: شيت واحد فيه كود 48 ساعة وإيميل
+    await tester.tap(find.text('دعوة'));
+    await settle(tester);
+    expect(find.text('كود دعوة'), findsOneWidget);
+    expect(find.textContaining('48 ساعة'), findsWidgets);
+    expect(find.text('بالإيميل'), findsOneWidget);
+    await tester.tap(find.byIcon(Icons.close).last);
+    await settle(tester);
+
+    // المنتجات: الاسم عريض والكود تحته + تفعيل/تعديل للمدير
+    await tester.ensureVisible(find.text('المنتجات').first);
+    await settle(tester);
+    await tester.tap(find.text('المنتجات').first);
+    await settle(tester);
+    expect(find.byType(ProductsTab), findsOneWidget);
+    await tester.scrollUntilVisible(find.text(c.products.first.name), 250,
+        scrollable: find
+            .descendant(
+                of: find.byType(ProductsTab), matching: find.byType(Scrollable))
+            .first);
+    expect(find.text(c.products.first.name), findsWidgets);
+    expect(find.text(c.products.first.displayCode), findsWidgets);
+    expect(find.text('تعديل'), findsWidgets);
+    expect(tester.takeException(), isNull);
+    await cleanup(tester, c);
+  });
+
+  testWidgets('super admin sees super tab with activities and releases',
+      (tester) async {
+    final c = await demo(tester, null);
+    await tester.pumpWidget(wrap(c));
+    await settle(tester);
+    await tester.tap(find.text('المزيد').last);
+    await settle(tester);
+    await tester.tap(find.text('إدارة النشاط').first);
+    await settle(tester);
+    expect(find.text('السوبر أدمن'), findsWidgets);
+    await tester.ensureVisible(find.text('السوبر أدمن').first);
+    await tester.tap(find.text('السوبر أدمن').first);
+    await settle(tester);
+    expect(find.text('النشاطات'), findsWidgets);
+    expect(tester.takeException(), isNull);
+    await cleanup(tester, c);
+  });
+
+  testWidgets('rep permissions sheet is read-only', (tester) async {
+    final c = await demo(tester, Role.rep);
+    await tester.pumpWidget(wrap(c));
+    await settle(tester);
+    await tester.tap(find.text('المزيد').last);
+    await settle(tester);
+    await tester.tap(find.text('إدارة النشاط').first);
+    await settle(tester);
+    await tester.ensureVisible(find.text('الفريق والمناديب').first);
+    await settle(tester);
+    await tester.tap(find.text('الفريق والمناديب').first);
+    await settle(tester);
+    await tester.tap(find.byIcon(Icons.more_vert).first);
+    await settle(tester);
+    expect(find.textContaining('تعديل الصلاحيات'), findsWidgets);
+    expect(find.text('ارفع لمدير'), findsNothing);
+    expect(tester.takeException(), isNull);
+    await cleanup(tester, c);
+  });
+}

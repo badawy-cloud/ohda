@@ -103,27 +103,37 @@ class Business {
 
 class Member {
   final String userId, displayName;
+
+  /// إيميل العضو لو السيرفر/نظرة السوبر رجّعته — جدول العضوية نفسه
+  /// قد لا يحمله، فغيابه لا يكسر شيئًا ويُعرض كغير متاح في الإدارة.
+  final String? email;
   final Role role;
   final bool active;
   const Member(
       {required this.userId,
       required this.displayName,
+      this.email,
       required this.role,
       this.active = true});
   factory Member.fromJson(Map<String, dynamic> j) => Member(
-      userId: j['user_id'] as String,
+      userId: (j['user_id'] ?? j['id']) as String,
       displayName: j['display_name'] as String? ?? 'بدون اسم',
+      email: (j['email'] as String?)?.trim().isEmpty ?? true
+          ? null
+          : (j['email'] as String).trim(),
       role: RoleX.fromDb(j['role'] as String?),
       active: j['active'] as bool? ?? true);
   Map<String, dynamic> toJson() => {
         'user_id': userId,
         'display_name': displayName,
+        'email': email,
         'role': role.db,
         'active': active
       };
-  Member copyWith({Role? role, bool? active}) => Member(
+  Member copyWith({Role? role, bool? active, String? email}) => Member(
       userId: userId,
       displayName: displayName,
+      email: email ?? this.email,
       role: role ?? this.role,
       active: active ?? this.active);
 }

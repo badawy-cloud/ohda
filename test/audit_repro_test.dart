@@ -49,10 +49,10 @@ void main() {
       await tester.pumpWidget(wrap(c));
       await settle(tester);
       if (role != Role.rep) {
-        await tester.scrollUntilVisible(find.text('تحميل عربية'), 300,
+        await tester.scrollUntilVisible(find.text('إنشاء طلب توصيل'), 300,
             scrollable: find.byType(Scrollable).first);
-        expect(find.text('بيع'), findsNothing);
-        expect(find.text('تحميل عربية'), findsWidgets);
+        expect(find.text('فاتورة بيع'), findsNothing);
+        expect(find.text('إنشاء طلب توصيل'), findsOneWidget);
         await tester.pumpWidget(const SizedBox());
         c.dispose();
         await tester.pump(const Duration(seconds: 3));
@@ -61,9 +61,9 @@ void main() {
       await tester.scrollUntilVisible(
           find.byIcon(Icons.point_of_sale_outlined), 300,
           scrollable: find.byType(Scrollable).first);
-      expect(find.text('بيع'), findsWidgets);
-      await tester.tap(find.text('بيع').first);
-await settle(tester);
+      expect(find.text('فاتورة بيع'), findsWidgets);
+      await tester.tap(find.text('فاتورة بيع').first);
+      await settle(tester);
       expect(find.textContaining('اختار العميل'), findsOneWidget);
       await tester.tap(find.text('سوبر ماركت السلام').last);
       await settle(tester);
@@ -157,17 +157,16 @@ await settle(tester);
     c.loading = false;
     await tester.pumpWidget(wrap(c));
     await settle(tester);
-    for (final label in ['العملاء', 'عهدتي', 'السجل', 'المزيد', 'الرئيسية']) {
+    for (final label in ['العملاء', 'العهدة', 'السجل', 'المزيد', 'الرئيسية']) {
       await tester.tap(find.text(label).last);
       await settle(tester);
       expect(tester.takeException(), isNull, reason: label);
     }
     await tester.tap(find.text('المزيد').last);
     await settle(tester);
+    // المزيد ستة عناصر فقط؛ المصاريف/الحركات/اليومية في إدارة النشاط.
     for (final label in [
-      'المصاريف',
-      'الحركات',
-      'اليومية والفواتير',
+      'إدارة النشاط',
       'إقفال اليوم',
       'طريقة الاستخدام',
       'التحديثات',

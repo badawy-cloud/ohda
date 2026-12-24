@@ -17,7 +17,10 @@ import 'package:ohda/features/customers/customers_screen.dart';
 import 'package:ohda/features/help/usage_guide_screen.dart';
 import 'package:ohda/features/history/history_screen.dart';
 import 'package:ohda/features/home/app_shell.dart';
+import 'package:ohda/features/customers/customer_detail_screen.dart';
+import 'package:ohda/features/management/business_management_screen.dart';
 import 'package:ohda/features/my_stock/my_stock_screen.dart';
+import 'package:ohda/features/orders/create_delivery_screen.dart';
 import 'package:ohda/features/orders/new_order_screen.dart';
 import 'package:ohda/features/orders/order_detail_screen.dart';
 import 'package:ohda/features/orders/order_summary_screen.dart';
@@ -154,19 +157,32 @@ void main() {
     await tester.pumpWidget(wrap(supplier, CreateLoadPage(c: supplier)));
     await shot('06-create-load.png', large);
 
-    await tester
-        .pumpWidget(wrap(supplier, const Scaffold(body: MyStockScreen())));
+    await tester.pumpWidget(
+        wrap(supplier, const Scaffold(body: BusinessManagementScreen())));
+    await shot('35-business-management.png', large);
+    await shot('36-business-management-small.png', small);
+    await tester.ensureVisible(find.text('المنتجات').first);
     await tester.pump(const Duration(milliseconds: 800));
-    final scrollable =
-        tester.state<ScrollableState>(find.byType(Scrollable).first);
-    scrollable.position.jumpTo(scrollable.position.maxScrollExtent);
+    await tester.tap(find.text('المنتجات').first);
     await tester.pump(const Duration(milliseconds: 800));
     await shot('25-manager-products-edit.png', large);
+    await tester.ensureVisible(find.text('تعديل').first);
+    await tester.pump(const Duration(milliseconds: 800));
     await tester.tap(find.text('تعديل').first);
     await tester.pump(const Duration(milliseconds: 800));
     await shot('26-product-edit-sheet.png', large);
     await tester.tap(find.byTooltip('إغلاق'));
     await tester.pump(const Duration(milliseconds: 800));
+
+    await tester.pumpWidget(wrap(supplier, const CreateDeliveryScreen()));
+    await shot('37-create-delivery.png', large);
+    await shot('38-create-delivery-small.png', small);
+
+    await tester.pumpWidget(wrap(
+        supplier,
+        CustomerDetailScreen(customerId: supplier.customers.first.id)));
+    await shot('39-customer-account.png', large);
+    await shot('40-customer-account-small.png', small);
 
     await tester.pumpWidget(wrap(rep, Scaffold(body: DailyPage(c: rep))));
     await shot('08-daily.png', large);

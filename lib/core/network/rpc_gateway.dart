@@ -2,7 +2,9 @@
 /// - فلوس piasters bigint في كل RPC جديد؛ فواتير المحلات القديمة
 ///   numeric جنيهات فتُحوَّل عند هذا الحد فقط.
 /// - تسعير سيرفر: البنود {product_id, unit_id, quantity_units} فقط،
-///   لا سعر ولا خصم — السعر المخالف/الخصم يرفضه السيرفر.
+///   لا سعر ولا خصم — السعر المخالف/الخصم يرفضه السيرفر. الاستثناء
+///   الوحيد طلب التوصيل: order_unit_price_piasters اختياري لسعر بند
+///   خاص بالطلب الحالي (مدير/سوبر فقط عند السيرفر، لا يغيّر الأساسي).
 /// - حدود اليوم بتوقيت سيرفر Africa/Cairo: عملية اتزامنت تاني يوم
 ///   تقع في يوم المزامنة؛ client_created_at للتدقيق فقط.
 /// - إرسال التقفيل يقفل يوم المندوب لحد إرجاع المدير (day_closed).
@@ -31,6 +33,14 @@ class RpcGateway {
       .map((e) =>
           OrderItem.fromJson(Map<String, dynamic>.from(e as Map)).toRpcJson())
       .toList();
+
+  /// بنود التوصيل: تحمل السعر الخاص بالطلب إن وُجد في حمولة الطابور
+  /// (offline-safe — الحمولة محفوظة في drift بنفس client_op_id).
+  List<Map<String, dynamic>> _deliveryItemsRpc(Object? raw) =>
+      ((raw as List?) ?? const [])
+          .map((e) => OrderItem.fromJson(Map<String, dynamic>.from(e as Map))
+              .toDeliveryRpcJson())
+          .toList();
 
   Future<void> execute(SyncOp op) async {
     final p = op.payload;
@@ -141,7 +151,7 @@ class RpcGateway {
             'p_business_id': p['business_id'],
             'p_customer_id': p['customer_id'],
             'p_rep_id': p['rep_id'],
-            'p_items': _itemsRpc(p['items']),
+            'p_items': _deliveryItemsRpc(p['items']),
             'p_note': p['note'],
             'p_client_created_at': clientTime,
           });

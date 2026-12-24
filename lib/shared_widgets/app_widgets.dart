@@ -23,10 +23,14 @@ extension StaggerIn on Widget {
 }
 
 /// شارة مزامنة تتحوّل بين: متصل/بيزامن/معلّق/دون اتصال.
+/// مكانها الوحيد شريط التطبيق العلوي؛ [compact] للشاشات الضيقة
+/// (أيقونة فقط مع تسمية وصولية) حتى لا تختفي الشارة أبدًا.
 class SyncBadge extends StatelessWidget {
   final SyncState state;
   final VoidCallback? onTap;
-  const SyncBadge({super.key, required this.state, this.onTap});
+  final bool compact;
+  const SyncBadge(
+      {super.key, required this.state, this.onTap, this.compact = false});
 
   @override
   Widget build(BuildContext context) {
@@ -47,46 +51,59 @@ class SyncBadge extends StatelessWidget {
                         AppColors.amber
                       )
                     : (Icons.cloud_done_outlined, 'متزامن', AppColors.navy);
-    return Material(
-      color: color.withValues(alpha: 0.10),
-      borderRadius: BorderRadius.circular(999),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(999),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: AppSpacing.minTouch),
-          child: Padding(
-            padding: const EdgeInsetsDirectional.fromSTEB(12, 6, 12, 6),
-            child: AnimatedSwitcher(
-              duration: const Duration(milliseconds: 320),
-              transitionBuilder: (child, anim) => FadeTransition(
-                opacity: anim,
-                child: ScaleTransition(
-                    scale: Tween(begin: 0.85, end: 1.0).animate(anim),
-                    child: child),
-              ),
-              child: Row(
-                key: ValueKey(label),
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  state.syncing
-                      ? SizedBox(
-                          width: 16,
-                          height: 16,
-                          child: CircularProgressIndicator(
-                              strokeWidth: 2, color: color))
-                      : Icon(icon, size: 18, color: color),
-                  const SizedBox(width: 6),
-                  Flexible(
-                    child: Text(label,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                            color: color,
-                            fontWeight: FontWeight.w700,
-                            fontSize: 13)),
+    return Semantics(
+      button: onTap != null,
+      label: 'حالة المزامنة: $label',
+      child: Tooltip(
+        message: label,
+        child: Material(
+          color: color.withValues(alpha: 0.10),
+          borderRadius: BorderRadius.circular(999),
+          child: InkWell(
+            onTap: onTap,
+            borderRadius: BorderRadius.circular(999),
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                  minHeight: AppSpacing.minTouch,
+                  minWidth: compact ? AppSpacing.minTouch : 0),
+              child: Padding(
+                padding: EdgeInsetsDirectional.fromSTEB(
+                    compact ? 8 : 12, 6, compact ? 8 : 12, 6),
+                child: AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 320),
+                  transitionBuilder: (child, anim) => FadeTransition(
+                    opacity: anim,
+                    child: ScaleTransition(
+                        scale: Tween(begin: 0.85, end: 1.0).animate(anim),
+                        child: child),
                   ),
-                ],
+                  child: Row(
+                    key: ValueKey('$label-$compact'),
+                    mainAxisSize: MainAxisSize.min,
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      state.syncing
+                          ? SizedBox(
+                              width: 16,
+                              height: 16,
+                              child: CircularProgressIndicator(
+                                  strokeWidth: 2, color: color))
+                          : Icon(icon, size: 18, color: color),
+                      if (!compact) ...[
+                        const SizedBox(width: 6),
+                        Flexible(
+                          child: Text(label,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                  color: color,
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 13)),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
               ),
             ),
           ),

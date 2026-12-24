@@ -1,5 +1,6 @@
-/// هيكل التطبيق الجديد: الرئيسية / العملاء / عهدتي / السجل / المزيد.
-/// المزيد يحتفظ بالقديم: حركات، يومية وإقفال، فواتير، تحديثات، إدارة.
+/// هيكل التطبيق: خمسة تنقلات فقط — الرئيسية / العملاء / العهدة /
+/// السجل / المزيد. شارة مزامنة واحدة في الشريط العلوي فقط، والمزيد
+/// ستة عناصر فقط، وباقي الوظائف داخل «إدارة النشاط» وتبويباتها.
 library;
 
 import 'package:animations/animations.dart';
@@ -12,18 +13,16 @@ import '../../core/services/sale_sound_service.dart';
 import '../../core/services/providers.dart';
 import '../../models.dart';
 import '../../core/utils/responsive.dart';
-import '../../screens.dart'
-    show AdminPage, ClosingPage, DailyPage, MorePage, MovementsPage;
+import '../../screens.dart' show ClosingPage;
 import '../../shared_widgets/app_widgets.dart';
 import '../../update_ui.dart';
 import '../customers/customers_screen.dart';
-import '../expenses/expenses_screen.dart';
 import '../help/usage_guide_screen.dart';
 import '../history/history_screen.dart';
+import '../management/business_management_screen.dart';
 import '../my_stock/my_stock_screen.dart';
 import '../orders/delivery_screen.dart';
 import 'home_screen.dart';
-import 'manager_screen.dart';
 
 Future<void> confirmSignOut(BuildContext context, AppController c) async {
   if (c.signingOut) return;
@@ -44,6 +43,23 @@ Future<void> confirmSignOut(BuildContext context, AppController c) async {
     ),
   );
   if (ok == true) await c.signOut();
+}
+
+/// شارة المزامنة الوحيدة في التطبيق — في الشريط العلوي فقط،
+/// مضغوطة على الشاشات الضيقة بدل إخفائها.
+Widget _syncBadge(BuildContext context, WidgetRef ref, AppController c,
+    {VoidCallback? onRejected}) {
+  final syncState = ref.watch(syncStateProvider);
+  return Padding(
+    padding: const EdgeInsetsDirectional.only(end: 4),
+    child: SyncBadge(
+      state: syncState,
+      compact: context.screenWidth < 430,
+      onTap: () => syncState.rejectedCount > 0 && onRejected != null
+          ? onRejected()
+          : c.sync.flush(),
+    ),
+  );
 }
 
 class AppShell extends ConsumerStatefulWidget {
@@ -92,7 +108,16 @@ class _State extends ConsumerState<AppShell> {
         }
       case 'stock_alert':
       case 'stock':
-        setState(() => index = c.isManager ? 4 : 2);
+        if (c.isManager) {
+          Navigator.push(
+              context,
+              sharedAxisRoute(Scaffold(
+                appBar: AppBar(title: const Text('إدارة النشاط')),
+                body: const BusinessManagementScreen(),
+              )));
+        } else {
+          setState(() => index = 2);
+        }
       case 'custody_issued':
       case 'custody':
         setState(() => index = 2);
@@ -119,8 +144,9 @@ class _State extends ConsumerState<AppShell> {
     if (c.business == null && c.isSuperAdmin) {
       return Scaffold(
         appBar: AppBar(
-          title: const Text('عهدة — إدارة المنصة'),
+          title: const Text('إدارة النشاط'),
           actions: [
+            _syncBadge(context, ref, c),
             BusyIconButton(
                 busy: c.signingOut,
                 tooltip: 'تسجيل خروج',
@@ -128,13 +154,16 @@ class _State extends ConsumerState<AppShell> {
                 onPressed: () => confirmSignOut(context, c)),
           ],
         ),
-        body: AdminPage(c: c),
+        body: const BusinessManagementScreen(initialTab: 3),
       );
     }
 
     if (c.isSuspended) {
       return Scaffold(
-        appBar: AppBar(title: const Text('عهدة')),
+        appBar: AppBar(
+          title: const Text('عهدة'),
+          actions: [_syncBadge(context, ref, c)],
+        ),
         body: ContentWidth(
           maxWidth: AppSpacing.maxFormWidth,
           child: Padding(
@@ -181,8 +210,7 @@ class _State extends ConsumerState<AppShell> {
       const HistoryScreen(),
       const _MoreScreen(),
     ];
-    final titles = ['الرئيسية', 'العملاء', 'عهدتي', 'السجل', 'المزيد'];
-    final syncState = ref.watch(syncStateProvider);
+    final titles = ['الرئيسية', 'العملاء', 'العهدة', 'السجل', 'المزيد'];
 
     return Scaffold(
       appBar: AppBar(
@@ -201,15 +229,8 @@ class _State extends ConsumerState<AppShell> {
           ],
         ),
         actions: [
-          if (!c.demoMode && context.screenWidth >= 360)
-            Padding(
-              padding: const EdgeInsetsDirectional.only(end: 4),
-              child: SyncBadge(
-                  state: syncState,
-                  onTap: () => syncState.rejectedCount > 0
-                      ? setState(() => index = 3)
-                      : c.sync.flush()),
-            ),
+          _syncBadge(context, ref, c,
+              onRejected: () => setState(() => index = 3)),
           IconButton(
             tooltip: 'الوضع الليلي/النهاري',
             icon: Icon(c.themeMode == ThemeMode.dark
@@ -238,7 +259,7 @@ class _State extends ConsumerState<AppShell> {
                 NavigationRailDestination(
                     icon: Icon(Icons.local_shipping_outlined),
                     selectedIcon: Icon(Icons.local_shipping),
-                    label: Text('عهدتي')),
+                    label: Text('العهدة')),
                 NavigationRailDestination(
                     icon: Icon(Icons.history_outlined),
                     selectedIcon: Icon(Icons.history),
@@ -279,7 +300,7 @@ class _State extends ConsumerState<AppShell> {
                 NavigationDestination(
                     icon: Icon(Icons.local_shipping_outlined),
                     selectedIcon: Icon(Icons.local_shipping),
-                    label: 'عهدتي'),
+                    label: 'العهدة'),
                 NavigationDestination(
                     icon: Icon(Icons.history_outlined),
                     selectedIcon: Icon(Icons.history),
@@ -292,6 +313,9 @@ class _State extends ConsumerState<AppShell> {
   }
 }
 
+/// المزيد: ستة عناصر فقط — إدارة النشاط، إقفال اليوم، طريقة
+/// الاستخدام، التحديثات، صوت بيع الفاتورة، تسجيل خروج.
+/// المصاريف/الحركات/اليومية والمراجعات انتقلت لإدارة النشاط.
 class _MoreScreen extends ConsumerWidget {
   const _MoreScreen();
 
@@ -315,45 +339,15 @@ class _MoreScreen extends ConsumerWidget {
         padding: EdgeInsetsDirectional.fromSTEB(
             context.pagePadding, 12, context.pagePadding, 32),
         children: [
-          if (c.isManager) ...[
-            tile(
-              Icons.admin_panel_settings_outlined,
-              c.isSuperAdmin ? 'إدارة المدير والسوبر' : 'إدارة المدير',
-              'تنبيهات نقص، مصاريف، دفتر عملاء، توصيل',
-              Scaffold(
-                appBar: AppBar(title: const Text('إدارة المدير')),
-                body: const ManagerScreen(),
-              ),
-            ),
-            const SizedBox(height: 10),
-          ],
           tile(
-            Icons.receipt_outlined,
-            'المصاريف',
-            'بنزين / كارتة / صيانة / أخرى مع صورة',
+            Icons.admin_panel_settings_outlined,
+            'إدارة النشاط',
+            c.isSuperAdmin
+                ? 'نظرة عامة، الفريق والمناديب، المنتجات، السوبر أدمن'
+                : 'نظرة عامة، الفريق والمناديب، المنتجات',
             Scaffold(
-              appBar: AppBar(title: const Text('المصاريف')),
-              body: const ExpensesScreen(),
-            ),
-          ),
-          const SizedBox(height: 10),
-          tile(
-            Icons.swap_horiz_outlined,
-            'الحركات',
-            'بيع ومرتجعات وتحصيلات العربية',
-            Scaffold(
-              appBar: AppBar(title: const Text('الحركات')),
-              body: MovementsPage(c: c),
-            ),
-          ),
-          const SizedBox(height: 10),
-          tile(
-            Icons.calendar_month_outlined,
-            'اليومية والفواتير',
-            'سجل اليوم بفواتير المحلات',
-            Scaffold(
-              appBar: AppBar(title: const Text('اليومية')),
-              body: DailyPage(c: c),
+              appBar: AppBar(title: const Text('إدارة النشاط')),
+              body: const BusinessManagementScreen(),
             ),
           ),
           const SizedBox(height: 10),
@@ -367,18 +361,6 @@ class _MoreScreen extends ConsumerWidget {
             ),
           ),
           const SizedBox(height: 10),
-          if (c.isManager) ...[
-            tile(
-              Icons.people_outline,
-              'المناديب والدعوات والمنتجات',
-              'كود الدعوة وإدارة الأعضاء',
-              Scaffold(
-                appBar: AppBar(title: const Text('إدارة النشاط')),
-                body: MorePage(c: c),
-              ),
-            ),
-            const SizedBox(height: 10),
-          ],
           tile(
             Icons.menu_book_outlined,
             'طريقة الاستخدام',

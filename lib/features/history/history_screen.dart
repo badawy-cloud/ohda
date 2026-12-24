@@ -12,6 +12,7 @@ import '../../core/utils/responsive.dart';
 import '../../models.dart';
 import '../../screens.dart' show DailyPage;
 import '../../shared_widgets/app_widgets.dart';
+import '../../shared_widgets/horizontal_filter_row.dart';
 import '../customers/customer_detail_screen.dart';
 import '../orders/delivery_screen.dart';
 import '../orders/order_detail_screen.dart';
@@ -27,6 +28,14 @@ class _Entry {
   const _Entry(this.at, this.icon, this.title, this.subtitle, this.pending,
       {this.kind = 'other', this.onTap});
 }
+
+Color _kindColor(String kind) => switch (kind) {
+      'collect' => AppColors.emerald,
+      'delivery' => AppColors.amber,
+      'expenses' => AppColors.danger,
+      'invoices' => AppColors.muted,
+      _ => AppColors.navy,
+    };
 
 class HistoryScreen extends ConsumerStatefulWidget {
   const HistoryScreen({super.key});
@@ -64,8 +73,8 @@ class _State extends ConsumerState<HistoryScreen> {
             '${o.syncError != null ? '\n${o.syncError}' : ''}',
         o.pendingSync,
         kind: 'orders',
-        onTap: () => Navigator.push(context,
-            sharedAxisRoute(OrderDetailScreen(orderId: o.id))),
+        onTap: () => Navigator.push(
+            context, sharedAxisRoute(OrderDetailScreen(orderId: o.id))),
       ));
     }
     for (final d in c.deliveryOrders) {
@@ -77,13 +86,13 @@ class _State extends ConsumerState<HistoryScreen> {
         '${d.isCancelled ? 'توصيل ملغي' : d.isOpen ? 'طلب توصيل' : 'توصيل اتسلّم'} — ${d.customerName} • ${fmtMoney2(d.totalPiasters)}',
         (c.isManager ? '${c.memberName(d.repId)} • ' : '') +
             (d.conflictError ??
-            (d.isOpen
-                ? 'بانتظار التسليم — لا يخصم عهدة'
-                : '${PaymentTypes.labels[d.paymentType] ?? ''} • محصّل ${fmtMoney2(d.paidPiasters)}')),
+                (d.isOpen
+                    ? 'بانتظار التسليم — لا يخصم عهدة'
+                    : '${PaymentTypes.labels[d.paymentType] ?? ''} • محصّل ${fmtMoney2(d.paidPiasters)}')),
         d.pendingSync,
         kind: 'delivery',
-        onTap: () => Navigator.push(context,
-            sharedAxisRoute(DeliveryDetailScreen(deliveryId: d.id))),
+        onTap: () => Navigator.push(
+            context, sharedAxisRoute(DeliveryDetailScreen(deliveryId: d.id))),
       ));
     }
     for (final v in c.routeVisits) {
@@ -178,32 +187,21 @@ class _State extends ConsumerState<HistoryScreen> {
             ],
           ),
           const SizedBox(height: 8),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              Chip(
-                  avatar: const Text('✅'),
-                  label: Text(
-                      '${entries.where((e) => !e.pending).length} متزامن')),
-              Chip(
-                  avatar: const Text('⏳'),
-                  label: Text(
-                      '${entries.where((e) => e.pending).length} بانتظار المزامنة')),
-              ActionChip(
-                avatar: const Icon(Icons.calendar_month_outlined, size: 18),
-                label: const Text('السجل اليومي والإقفال'),
-                onPressed: () => Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    builder: (_) => Scaffold(
-                      appBar: AppBar(title: const Text('اليومية')),
-                      body: DailyPage(c: c),
-                    ),
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: ActionChip(
+              avatar: const Icon(Icons.calendar_month_outlined, size: 18),
+              label: const Text('السجل اليومي والإقفال'),
+              onPressed: () => Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => Scaffold(
+                    appBar: AppBar(title: const Text('اليومية')),
+                    body: DailyPage(c: c),
                   ),
                 ),
               ),
-            ],
+            ),
           ),
           const SizedBox(height: 12),
           TextField(
@@ -225,8 +223,8 @@ class _State extends ConsumerState<HistoryScreen> {
             ),
           ),
           const SizedBox(height: 10),
-          Wrap(spacing: 8, runSpacing: 8, children: [
-            for (final entry in const {
+          HorizontalFilterRow(
+            options: const {
               'all': 'الكل',
               'orders': 'طلبات',
               'collect': 'تحصيل وزيارات',
@@ -234,13 +232,10 @@ class _State extends ConsumerState<HistoryScreen> {
               'expenses': 'مصاريف',
               'invoices': 'فواتير',
               'movements': 'حركات',
-            }.entries)
-              ChoiceChip(
-                label: Text(entry.value),
-                selected: filter == entry.key,
-                onSelected: (_) => setState(() => filter = entry.key),
-              ),
-          ]),
+            },
+            selected: filter,
+            onSelected: (v) => setState(() => filter = v),
+          ),
           if (c.sync.rejected.isNotEmpty) ...[
             const SectionHeader(title: 'عمليات مرفوضة — محتاجة قرارك'),
             for (final op in c.sync.rejected) ...[
@@ -297,10 +292,13 @@ class _State extends ConsumerState<HistoryScreen> {
             for (var i = 0; i < visibleEntries.length; i++) ...[
               Card(
                 child: ListTile(
-                  leading: Icon(visibleEntries[i].icon,
-                      color: visibleEntries[i].pending
-                          ? AppColors.amber
-                          : AppColors.navy),
+                  leading: CircleAvatar(
+                    radius: 20,
+                    backgroundColor: _kindColor(visibleEntries[i].kind)
+                        .withValues(alpha: 0.12),
+                    child: Icon(visibleEntries[i].icon,
+                        size: 20, color: _kindColor(visibleEntries[i].kind)),
+                  ),
                   title: Text(visibleEntries[i].title,
                       maxLines: 2, overflow: TextOverflow.ellipsis),
                   subtitle: Text(

@@ -9,7 +9,9 @@ import '../../core/constants/app_constants.dart';
 import '../../core/services/providers.dart';
 import '../../core/utils/responsive.dart';
 import '../../data/models/customer.dart';
+import '../../core/utils/formatters.dart';
 import '../../shared_widgets/app_widgets.dart';
+import '../../shared_widgets/horizontal_filter_row.dart';
 import '../orders/new_order_screen.dart';
 import 'customer_actions.dart';
 import 'customer_detail_screen.dart';
@@ -76,22 +78,32 @@ class _State extends ConsumerState<CustomersScreen> {
                 ),
               ),
               const SizedBox(height: 12),
-              Wrap(spacing: 8, runSpacing: 8, children: [
-                for (final entry in const {
+              HorizontalFilterRow(
+                options: const {
                   'all': 'كل العملاء',
                   'debt': 'عليهم آجل',
                   'unvisited': 'لسه ما اتزاروش النهارده',
                   'visited': 'اتزاروا النهارده',
-                }.entries)
-                  ChoiceChip(
-                    label: Text(entry.value),
-                    selected: filter == entry.key,
-                    onSelected: (_) => setState(() => filter = entry.key),
+                },
+                selected: filter,
+                onSelected: (v) => setState(() => filter = v),
+              ),
+              SectionHeader(title: 'خط السير (${customers.length})'),
+              if (customers.isNotEmpty) ...[
+                Wrap(spacing: 8, runSpacing: 8, children: [
+                  Chip(
+                    avatar: const Icon(Icons.schedule_outlined, size: 18),
+                    label: Text(
+                        'إجمالي الآجل ${fmtMoney2(customers.fold(0, (sum, cu) => sum + cu.currentDebtPiasters))}'),
                   ),
-              ]),
-              SectionHeader(
-                  title:
-                      'خط السير (${customers.length})${filter == 'debt' ? ' • آجلهم ${customers.fold(0, (sum, cu) => sum + cu.currentDebtPiasters) ~/ 100} ج' : ''}'),
+                  Chip(
+                    avatar: const Icon(Icons.check_circle_outline, size: 18),
+                    label: Text(
+                        'اتزاروا النهارده ${customers.where((cu) => c.visitedToday(cu.id)).length} من ${customers.length}'),
+                  ),
+                ]),
+                const SizedBox(height: 12),
+              ],
               if (customers.isEmpty)
                 EmptyView(
                   icon: Icons.storefront_outlined,
@@ -141,16 +153,37 @@ class CustomerTile extends ConsumerWidget {
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              CircleAvatar(
-                radius: 24,
-                backgroundColor: AppColors.navy.withValues(alpha: 0.08),
-                child: Text(
-                  customer.name.isEmpty ? '؟' : customer.name.characters.first,
-                  style: const TextStyle(
-                      color: AppColors.navy,
-                      fontWeight: FontWeight.w800,
-                      fontSize: 19),
-                ),
+              Column(
+                children: [
+                  CircleAvatar(
+                    radius: 24,
+                    backgroundColor: AppColors.navy.withValues(alpha: 0.08),
+                    child: Text(
+                      customer.name.isEmpty
+                          ? '؟'
+                          : customer.name.characters.first,
+                      style: const TextStyle(
+                          color: AppColors.navy,
+                          fontWeight: FontWeight.w800,
+                          fontSize: 19),
+                    ),
+                  ),
+                  if (customer.routeOrder > 0) ...[
+                    const SizedBox(height: 6),
+                    Container(
+                      padding: const EdgeInsetsDirectional.fromSTEB(7, 2, 7, 2),
+                      decoration: BoxDecoration(
+                        color: AppColors.amber.withValues(alpha: 0.14),
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Text('#${customer.routeOrder}',
+                          style: const TextStyle(
+                              color: AppColors.amber,
+                              fontWeight: FontWeight.w800,
+                              fontSize: 11.5)),
+                    ),
+                  ],
+                ],
               ),
               const SizedBox(width: 12),
               Expanded(
@@ -202,9 +235,11 @@ class CustomerTile extends ConsumerWidget {
                       crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
                         DebtChip(debt: customer.currentDebtPiasters),
-                        if (c.isManager && customer.assignedRepId != null)
+                        if (customer.ownerRepId != null &&
+                            (c.isManager ||
+                                customer.ownerRepId != c.me?.userId))
                           Text(
-                              'المندوب: ${c.memberName(customer.assignedRepId!)}',
+                              'المندوب المسؤول: ${c.memberName(customer.ownerRepId!)}',
                               style: Theme.of(context).textTheme.bodySmall),
                       ],
                     ),
@@ -216,13 +251,13 @@ class CustomerTile extends ConsumerWidget {
                   CustomerContactButtons(customer: customer),
                   if (c.isRepRole)
                     FilledButton.tonalIcon(
-                    onPressed: () => Navigator.push(context,
-                        sharedAxisRoute(NewOrderScreen(customer: customer))),
-                    icon: const Icon(Icons.shopping_bag_outlined, size: 18),
-                    label: const Text('طلب سريع'),
-                    style: FilledButton.styleFrom(
-                        minimumSize: const Size(0, AppSpacing.minTouch)),
-                  ),
+                      onPressed: () => Navigator.push(context,
+                          sharedAxisRoute(NewOrderScreen(customer: customer))),
+                      icon: const Icon(Icons.shopping_bag_outlined, size: 18),
+                      label: const Text('طلب سريع'),
+                      style: FilledButton.styleFrom(
+                          minimumSize: const Size(0, AppSpacing.minTouch)),
+                    ),
                 ],
               ),
             ],

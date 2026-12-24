@@ -6,6 +6,7 @@ import 'package:ohda/core/services/providers.dart';
 import 'package:ohda/core/theme/app_theme.dart';
 import 'package:ohda/data/local_db/app_database.dart';
 import 'package:ohda/features/my_stock/my_stock_screen.dart';
+import 'package:ohda/features/my_stock/product_edit_sheet.dart';
 import 'package:ohda/models.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -34,16 +35,41 @@ void main() {
     return c;
   }
 
-  testWidgets('المدير يشوف زر تعديل على المنتج ويفتح التفاصيل الكاملة',
+  testWidgets('العهدة بلا أصناف/وحدات وشاشة تعديل المنتج تفتح كاملة',
       (tester) async {
     tester.view.physicalSize = const Size(412, 1200);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     final c = await demo(tester, Role.supplier);
+    // الأصناف والوحدات انتقلت لإدارة النشاط — العهدة عربيات ومناديب فقط.
     await tester.pumpWidget(wrap(c));
-    await tester.scrollUntilVisible(find.text('تعديل').first, 300);
-    expect(find.text('تعديل'), findsWidgets);
-    await tester.tap(find.text('تعديل').first);
+    await tester.pumpAndSettle();
+    expect(find.text('الأصناف والوحدات'), findsNothing);
+    expect(find.text('تعديل'), findsNothing);
+    expect(find.text('تحميل عربية'), findsWidgets);
+    // شاشة التعديل نفسها لسه شغالة من مكانها الجديد.
+    await tester.pumpWidget(ProviderScope(
+      overrides: [appControllerProvider.overrideWith((ref) => c)],
+      child: MaterialApp(
+        locale: const Locale('ar'),
+        supportedLocales: const [Locale('ar')],
+        localizationsDelegates: const [
+          GlobalMaterialLocalizations.delegate,
+          GlobalWidgetsLocalizations.delegate,
+          GlobalCupertinoLocalizations.delegate,
+        ],
+        theme: AppTheme.light(),
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => FilledButton(
+              onPressed: () => showProductEditSheet(context, c.products.first),
+              child: const Text('افتح التعديل'),
+            ),
+          ),
+        ),
+      ),
+    ));
+    await tester.tap(find.text('افتح التعديل'));
     await tester.pumpAndSettle();
     expect(find.text('تعديل المنتج'), findsOneWidget);
     expect(find.text('اسم المنتج'), findsOneWidget);

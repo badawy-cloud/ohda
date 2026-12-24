@@ -135,8 +135,7 @@ extension OhdaOps on AppController {
         }
       case SyncOpTypes.orderCancel:
         final orderId = op.payload['order_id']?.toString();
-        final cancelledOrder =
-            orders.where((o) => o.id == orderId).firstOrNull;
+        final cancelledOrder = orders.where((o) => o.id == orderId).firstOrNull;
         orders = orders
             .map((o) => o.id == orderId
                 ? o.copyWith(
@@ -1053,7 +1052,7 @@ extension OhdaOps on AppController {
         customerId: customer.id,
         note: note,
         clientOpId: opId,
-        createdAt: DateTime.now(),
+        createdAt: cairoNow(),
         pendingSync: !demoMode,
       ),
       ...movements,
@@ -1133,6 +1132,10 @@ extension OhdaOps on AppController {
   /// المدير/السوبر ينشئ طلب توصيل منفصل (لا يخصم عهدة) ويعيّن مندوبًا.
   /// عبر طابور المزامنة بـ client_op_id (idempotent) — يشتغل أوفلاين،
   /// وعميل غير مسند يُسند لمندوب التوصيل عند السيرفر؛ مسند لغيره يرفض.
+  /// بند بسعر خاص ([OrderItem.customUnitPricePiasters]) يخص الطلب ده
+  /// بس: يتحفظ في حمولة الطابور وبند التوصيل عند السيرفر، وسعر
+  /// المنتج الأساسي لا يتغيّر. التحقق هنا مرآة لحدود السيرفر حتى لا
+  /// يُرفض طلب أوفلاين عند المزامنة؛ السيرفر هو الحارس الحقيقي.
   Future<String?> createDeliveryOrder({
     required Customer customer,
     required String repId,
@@ -1142,6 +1145,34 @@ extension OhdaOps on AppController {
     if (_suspendedError != null) return _suspendedError;
     if (!isManager) return 'إنشاء طلبات التوصيل للمدير أو السوبر بس';
     if (items.isEmpty) return 'اختار صنف واحد على الأقل';
+    if (items.length > 200) return 'أصناف الطلب كتير زيادة (200 بالكتير)';
+    final seenLines = <String>{};
+    for (final item in items) {
+      if (item.quantity <= 0 || item.quantity > 1000000) {
+        return 'كمية ${item.productName} لازم تكون بين 1 و1,000,000';
+      }
+      if (item.unitPricePiasters < 0 ||
+          item.unitPricePiasters > maxDeliveryUnitPricePiasters) {
+        return 'سعر ${item.productName} خارج الحد المسموح';
+      }
+      final custom = item.customUnitPricePiasters;
+      if (custom != null &&
+          (custom < 0 ||
+              custom > maxDeliveryUnitPricePiasters ||
+              custom != item.unitPricePiasters)) {
+        return 'سعر الطلب الخاص بـ${item.productName} غير صحيح';
+      }
+      if ((item.baseUnitPricePiasters ?? 0) < 0) {
+        return 'السعر الأساسي لـ${item.productName} غير صحيح';
+      }
+      if (!seenLines.add('${item.productId}|${item.productUnitId}')) {
+        return 'الصنف ${item.productName} مكرر بنفس الوحدة في الطلب';
+      }
+    }
+    final rep = members.where((m) => m.userId == repId).firstOrNull;
+    if (rep != null && (rep.role != Role.rep || !rep.active)) {
+      return 'المندوب المختار مش مندوب نشط في النشاط';
+    }
     if (customer.assignedRepId != null && customer.assignedRepId != repId) {
       return 'العميل مسند لمندوب تاني (${memberName(customer.assignedRepId!)}) — '
           'التوصيل لازم يكون لمندوبه';

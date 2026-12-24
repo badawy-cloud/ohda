@@ -47,35 +47,32 @@ Future<AppController> demo(WidgetTester tester, Role? role) async {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  testWidgets('manager home has attention actions, no rep-only sale buttons',
+  testWidgets('manager home: summary + one delivery primary action',
       (tester) async {
     final c = await demo(tester, Role.supplier);
     await tester.pumpWidget(wrap(c));
     await settle(tester);
-    expect(find.text('بيع'), findsNothing);
-    expect(find.text('تحصيل'), findsNothing);
-    await tester.scrollUntilVisible(find.text('تحميل عربية'), 300,
+    expect(find.text('فاتورة بيع'), findsNothing);
+    expect(find.text('ملخص النهارده'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('إنشاء طلب توصيل'), 300,
         scrollable: find.byType(Scrollable).first);
-    expect(find.text('تحميل عربية'), findsWidgets);
-    expect(find.text('المناديب والدعوات'), findsWidgets);
-    expect(find.text('مراجعة التقفيل'), findsWidgets);
+    expect(find.text('إنشاء طلب توصيل'), findsOneWidget);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
     c.dispose();
     await tester.pump(const Duration(seconds: 3));
   });
 
-  testWidgets('rep home keeps direct sale collect expense actions',
+  testWidgets('rep home: summary + one sale-invoice primary action',
       (tester) async {
     final c = await demo(tester, Role.rep);
     await tester.pumpWidget(wrap(c));
     await settle(tester);
-    await tester.scrollUntilVisible(find.text('بيع'), 300,
+    expect(find.text('ملخص النهارده'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('فاتورة بيع'), 300,
         scrollable: find.byType(Scrollable).first);
-    expect(find.text('بيع'), findsWidgets);
-    expect(find.text('تحصيل'), findsWidgets);
-    expect(find.text('مصروف'), findsWidgets);
-    expect(find.text('تقفل اليوم'), findsWidgets);
+    expect(find.text('فاتورة بيع'), findsOneWidget);
+    expect(find.text('إنشاء طلب توصيل'), findsNothing);
     await tester.pumpWidget(const SizedBox());
     c.dispose();
     await tester.pump(const Duration(seconds: 3));
@@ -84,14 +81,16 @@ void main() {
   testWidgets('customers debt filter and history search/filter work',
       (tester) async {
     final c = await demo(tester, Role.rep);
-    await tester.pumpWidget(wrap(c, home: const Scaffold(body: CustomersScreen())));
+    await tester
+        .pumpWidget(wrap(c, home: const Scaffold(body: CustomersScreen())));
     await settle(tester);
     await tester.tap(find.text('عليهم آجل'));
     await settle(tester);
     expect(find.textContaining('خط السير ('), findsOneWidget);
     expect(tester.takeException(), isNull);
 
-    await tester.pumpWidget(wrap(c, home: const Scaffold(body: HistoryScreen())));
+    await tester
+        .pumpWidget(wrap(c, home: const Scaffold(body: HistoryScreen())));
     await settle(tester);
     expect(find.text('دوّر في سجل اليوم بالعميل أو الصنف أو المبلغ'),
         findsOneWidget);
@@ -143,26 +142,24 @@ void main() {
         totalPiasters: 99900,
         paymentType: 'cash',
         orderId: 'some-order',
-        createdAt: DateTime.now(),
+        createdAt: cairoNow(),
       ),
       ...c.movements,
     ];
     expect(c.todaySummary(c.me!.userId)['collected'], before);
   });
 
-  test('pending independent collection counts in today and closing',
-      () async {
+  test('pending independent collection counts in today and closing', () async {
     SharedPreferences.setMockInitialValues({});
     final c = AppController(database: AppDatabase.memory());
     await c.enterDemoForTest(Role.rep);
     final customer = c.customers.firstWhere((x) => x.currentDebtPiasters > 0);
     final before = c.todaySummary(c.me!.userId)['closing_cash'] ?? 0;
-    final err = await c.collectCustomerDebt(
-        customer: customer, amountPiasters: 1000);
+    final err =
+        await c.collectCustomerDebt(customer: customer, amountPiasters: 1000);
     expect(err, isNull);
     expect(c.todaySummary(c.me!.userId)['closing_cash'], before + 1000);
-    expect(
-        c.dayTotals(c.me!.userId, cairoNow())['closing_cash_piasters'],
+    expect(c.dayTotals(c.me!.userId, cairoNow())['closing_cash_piasters'],
         isNotNull);
   });
 
@@ -184,7 +181,7 @@ void main() {
         quantity: 0,
         totalPiasters: 12300,
         paymentType: 'transfer',
-        createdAt: DateTime.now(),
+        createdAt: cairoNow(),
       ),
       ...c.movements,
     ];

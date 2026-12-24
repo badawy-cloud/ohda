@@ -1346,9 +1346,28 @@ class AppController extends ChangeNotifier {
       } else {
         pendingRepInvites = [];
       }
-      final nextMembers = (results[1] as List)
+      var nextMembers = (results[1] as List)
           .map((e) => Member.fromJson(Map<String, dynamic>.from(e as Map)))
           .toList();
+      try {
+        final directory = await sb.rpc('business_member_directory',
+            params: {'p_business_id': bizId});
+        if (directory is List && directory.isNotEmpty) {
+          final byId = {
+            for (final e in directory)
+              if (e is Map && e['user_id'] != null)
+                '${e['user_id']}': Map<String, dynamic>.from(e),
+          };
+          nextMembers = [
+            for (final member in nextMembers)
+              byId[member.userId] == null
+                  ? member
+                  : Member.fromJson(byId[member.userId]!),
+          ];
+        }
+      } catch (_) {
+        // Older DB before member-directory migration: roster still loads.
+      }
       final nextMe = nextMembers.where((m) => m.userId == uid).firstOrNull;
       if (nextMe == null) {
         throw StateError('عضوية المستخدم مش موجودة في النشاط');
