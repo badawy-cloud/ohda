@@ -1,6 +1,3 @@
-# Shorebird app_id is not a secret. Replace the all-zero placeholder with the
-# real app_id created by `shorebird init` for Ohda before the first Shorebird
-# release. CI also accepts the SHOREBIRD_APP_ID repository variable and writes
-# it here for that run. SHOREBIRD_TOKEN must stay in GitHub Secrets only.
-app_id: 00000000-0000-0000-0000-000000000000
+# Shorebird app_id is not a secret. SHOREBIRD_TOKEN must stay in GitHub Secrets only.
+app_id: 2a02d9dd-82df-4223-b52b-f68f9e7e850d
 auto_update: false
