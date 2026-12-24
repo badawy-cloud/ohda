@@ -27,6 +27,12 @@ android {
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
+        // flutter_local_notifications (v10+) requires core library
+        // desugaring in the app module, even without scheduled
+        // notifications; without this the release build fails with
+        // "Dependency ':flutter_local_notifications' requires core
+        // library desugaring to be enabled for :app".
+        isCoreLibraryDesugaringEnabled = true
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
@@ -71,6 +77,7 @@ android {
 
 dependencies {
     implementation("androidx.core:core-ktx:1.15.0")
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
 }
 
 flutter {
