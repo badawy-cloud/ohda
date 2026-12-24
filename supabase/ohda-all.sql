@@ -4158,8 +4158,15 @@ for each row execute function public.ohda_audit_app_release();
 alter table public.app_releases enable row level security;
 
 drop policy if exists ohda_app_releases_select on public.app_releases;
-create policy ohda_app_releases_select on public.app_releases
-  for select to anon, authenticated
+drop policy if exists ohda_app_releases_select_anon on public.app_releases;
+create policy ohda_app_releases_select_anon on public.app_releases
+  for select to anon
+  using (published);
+
+drop policy if exists ohda_app_releases_select_authenticated
+  on public.app_releases;
+create policy ohda_app_releases_select_authenticated on public.app_releases
+  for select to authenticated
   using (published or public.is_super_admin());
 
 drop policy if exists ohda_app_releases_insert on public.app_releases;
