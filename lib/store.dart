@@ -1,0 +1,1059 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:math';
+
+import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+import 'models.dart';
+
+// مفاتيح عامة للعميل (publishable) — آمنة مع RLS، وليست أسرارًا.
+// يمكن تجاوزها عند البناء بـ --dart-define.
+const supabaseUrl = String.fromEnvironment('SUPABASE_URL',
+    defaultValue: 'https://eobjjkjxxkgsjmankesz.supabase.co');
+const supabaseAnonKey = String.fromEnvironment('SUPABASE_ANON_KEY',
+    defaultValue: 'sb_publishable_BUc3xjVK4Q8Qer2C0-P0kg_q9bOxhqh');
+bool get supabaseConfigured =>
+    supabaseUrl.isNotEmpty && supabaseAnonKey.isNotEmpty;
+
+String newId() {
+  final r = Random.secure();
+  String hex(int n) =>
+      List.generate(n, (_) => r.nextInt(16).toRadixString(16)).join();
+  return '${hex(8)}-${hex(4)}-4${hex(3)}-${hex(4)}-${hex(12)}';
+}
+
+class AppController extends ChangeNotifier {
+  bool loading = true;
+  String? error;
+  bool demoMode = false;
+  bool signedIn = false;
+  bool online = true;
+  int pendingOps = 0;
+  ThemeMode themeMode = ThemeMode.system;
+
+  Business? business;
+  Member? me;
+  List<Member> members = [];
+  List<Product> products = [];
+  List<LoadOrder> loads = [];
+  List<Movement> movements = [];
+  List<DayClosing> closings = [];
+
+  SupabaseClient? _sb;
+  RealtimeChannel? _channel;
+  Timer? _reloadTimer;
+
+  bool get isSupplier => me?.role == Role.supplier;
+  bool isSuperAdmin = false;
+  Map<String, dynamic>? adminOverview;
+  List<Map<String, dynamic>> auditEntries = [];
+  List<Member> get reps => members.where((m) => m.role == Role.rep).toList();
+  List<Product> get activeProducts => products.where((p) => p.active).toList();
+
+  Product? productById(String id) {
+    for (final p in products) {
+      if (p.id == id) return p;
+    }
+    return null;
+  }
+
+  String memberName(String id) {
+    for (final m in members) {
+      if (m.userId == id) return m.displayName;
+    }
+    return 'مندوب';
+  }
+
+  // ---------- الرصيد ----------
+  double balance(String repId, String productId) {
+    var total = 0.0;
+    for (final l in loads) {
+      if (l.repId != repId || l.status != LoadStatus.confirmed) continue;
+      for (final i in l.items) {
+        if (i.productId == productId) total += i.quantity;
+      }
+    }
+    for (final m in movements) {
+      if (m.repId != repId || m.productId != productId) continue;
+      total += _movementEffect(m);
+    }
+    return total;
+  }
+
+  double _movementEffect(Movement m) {
+    if (m.type == MovementType.reversal) {
+      // كمية الحركة العكسية هي دلتا المخزون الموقّعة (نفس اتفاق السيرفر)
+      return m.quantity;
+    }
+    return m.type.balanceSign * m.quantity;
+  }
+
+  /// رصيد العربية في نهاية يوم معين (للسجل اليومي).
+  double balanceAt(String repId, String productId, DateTime dayEnd) {
+    var total = 0.0;
+    for (final l in loads) {
+      if (l.repId != repId || l.status != LoadStatus.confirmed) continue;
+      if (l.confirmedAt != null && l.confirmedAt!.isAfter(dayEnd)) continue;
+      for (final i in l.items) {
+        if (i.productId == productId) total += i.quantity;
+      }
+    }
+    for (final m in movements) {
+      if (m.repId != repId || m.productId != productId) continue;
+      if (m.createdAt.isAfter(dayEnd)) continue;
+      total += _movementEffect(m);
+    }
+    return total;
+  }
+
+  bool isReversed(Movement m) => movements
+      .any((x) => x.type == MovementType.reversal && x.reversesId == m.id);
+
+  Map<Product, double> balancesFor(String repId) {
+    final out = <Product, double>{};
+    for (final p in activeProducts) {
+      final b = balance(repId, p.id);
+      if (b != 0) out[p] = b;
+    }
+    return out;
+  }
+
+  List<LoadOrder> pendingLoadsFor(String repId) => loads
+      .where((l) => l.repId == repId && l.status == LoadStatus.pending)
+      .toList()
+    ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+
+  Map<String, double> dayTotals(String repId, DateTime day) {
+    double loaded = 0, sold = 0, custRet = 0, supRet = 0, damaged = 0;
+    double cash = 0, credit = 0, collected = 0;
+    for (final l in loads) {
+      if (l.repId == repId &&
+          l.status == LoadStatus.confirmed &&
+          l.confirmedAt != null &&
+          sameDay(l.confirmedAt!, day)) {
+        loaded += l.totalQty;
+      }
+    }
+    for (final m in movements) {
+      if (m.repId != repId || !sameDay(m.createdAt, day)) continue;
+      switch (m.type) {
+        case MovementType.sale:
+          sold += m.quantity;
+          if (m.paymentType == 'credit') {
+            credit += m.total;
+          } else {
+            cash += m.total;
+          }
+        case MovementType.customerReturn:
+          custRet += m.quantity;
+        case MovementType.supplierReturn:
+          supRet += m.quantity;
+        case MovementType.damaged:
+          damaged += m.quantity;
+        case MovementType.collection:
+          collected += m.total > 0 ? m.total : m.quantity;
+        default:
+          break;
+      }
+    }
+    final remaining = balancesFor(repId).values.fold(0.0, (s, v) => s + v);
+    return {
+      'loaded': loaded,
+      'sold': sold,
+      'customer_return': custRet,
+      'supplier_return': supRet,
+      'damaged': damaged,
+      'remaining': remaining,
+      'cash': cash,
+      'credit': credit,
+      'collected': collected,
+    };
+  }
+
+  // ---------- تهيئة ----------
+  Future<void> init() async {
+    final prefs = await SharedPreferences.getInstance();
+    final t = prefs.getString('ohda_theme');
+    themeMode = t == 'dark'
+        ? ThemeMode.dark
+        : t == 'light'
+            ? ThemeMode.light
+            : ThemeMode.system;
+    if (supabaseConfigured) {
+      await Supabase.initialize(
+          url: supabaseUrl, publishableKey: supabaseAnonKey);
+      _sb = Supabase.instance.client;
+      signedIn = _sb!.auth.currentSession != null;
+      if (signedIn) await _loadFromSupabase();
+    }
+    loading = false;
+    notifyListeners();
+  }
+
+  Future<void> toggleTheme() async {
+    themeMode = themeMode == ThemeMode.dark ? ThemeMode.light : ThemeMode.dark;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(
+        'ohda_theme', themeMode == ThemeMode.dark ? 'dark' : 'light');
+    notifyListeners();
+  }
+
+  // ---------- الوضع التجريبي ----------
+  Future<void> enterDemo(Role? role) async {
+    demoMode = true;
+    signedIn = true;
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString('ohda_demo_v1');
+    if (raw != null) {
+      try {
+        _restoreDemo(jsonDecode(raw) as Map<String, dynamic>);
+      } catch (_) {
+        _seedDemo();
+      }
+    } else {
+      _seedDemo();
+    }
+    if (role == null) {
+      isSuperAdmin = true;
+      me = const Member(
+          userId: 'demo-admin',
+          displayName: 'يوسف — سوبر أدمن',
+          role: Role.supplier);
+      _buildDemoOverview();
+    } else {
+      isSuperAdmin = false;
+      me = members.firstWhere((m) => m.role == role);
+    }
+    await _saveDemo();
+    notifyListeners();
+  }
+
+  void _buildDemoOverview() {
+    adminOverview = {
+      'businesses_count': 1,
+      'managers_count': members.where((m) => m.role == Role.supplier).length,
+      'reps_count': reps.length,
+      'users_count': members.length,
+      'businesses': [
+        {
+          'id': business!.id,
+          'name': business!.name,
+          'active': business!.active,
+          'members_count': members.length,
+        }
+      ],
+      'users': members
+          .map((m) => {
+                'id': m.userId,
+                'display_name': m.displayName,
+                'email': '',
+                'is_super_admin': false,
+                'role': m.role.db,
+                'active': m.active,
+                'business_id': business!.id,
+              })
+          .toList(),
+    };
+  }
+
+  Future<void> switchDemoRole() async {
+    if (!demoMode) return;
+    final other = isSupplier ? Role.rep : Role.supplier;
+    me = members.firstWhere((m) => m.role == other);
+    notifyListeners();
+  }
+
+  void _seedDemo() {
+    business = const Business(
+        id: 'demo-biz', name: 'مخزن النور للتوزيع', inviteCode: 'NOUR-2026');
+    members = const [
+      Member(
+          userId: 'demo-supplier',
+          displayName: 'أحمد المورد',
+          role: Role.supplier),
+      Member(userId: 'demo-rep', displayName: 'محمود المندوب', role: Role.rep),
+      Member(userId: 'demo-rep2', displayName: 'كريم المندوب', role: Role.rep),
+    ];
+    products = const [
+      Product(
+          id: 'p1', name: 'مياه معدنية ٦٠٠ مل', unit: 'كرتونة', salePrice: 95),
+      Product(
+          id: 'p2', name: 'عصير برتقال ١ لتر', unit: 'كرتونة', salePrice: 240),
+      Product(id: 'p3', name: 'شيبس ملح', unit: 'كرتونة', salePrice: 180),
+      Product(id: 'p4', name: 'بسكويت شوكولاتة', unit: 'علبة', salePrice: 65),
+      Product(
+          id: 'p5', name: 'مشروب غازي كانز', unit: 'كرتونة', salePrice: 210),
+    ];
+    final now = DateTime.now();
+    loads = [
+      LoadOrder(
+        id: 'l1',
+        repId: 'demo-rep',
+        status: LoadStatus.confirmed,
+        items: const [
+          LoadItem(productId: 'p1', quantity: 40),
+          LoadItem(productId: 'p2', quantity: 25),
+          LoadItem(productId: 'p3', quantity: 30),
+          LoadItem(productId: 'p4', quantity: 20),
+        ],
+        createdAt: now.subtract(const Duration(hours: 5)),
+        confirmedAt: now.subtract(const Duration(hours: 5)),
+      ),
+      LoadOrder(
+        id: 'l2',
+        repId: 'demo-rep',
+        status: LoadStatus.pending,
+        items: const [
+          LoadItem(productId: 'p5', quantity: 15),
+          LoadItem(productId: 'p1', quantity: 10)
+        ],
+        note: 'تحميل إضافي لخط وسط البلد',
+        createdAt: now.subtract(const Duration(minutes: 20)),
+      ),
+      LoadOrder(
+        id: 'l3',
+        repId: 'demo-rep2',
+        status: LoadStatus.confirmed,
+        items: const [
+          LoadItem(productId: 'p2', quantity: 18),
+          LoadItem(productId: 'p5', quantity: 22)
+        ],
+        createdAt: now.subtract(const Duration(hours: 4)),
+        confirmedAt: now.subtract(const Duration(hours: 4)),
+      ),
+    ];
+    movements = [
+      Movement(
+          id: 'm1',
+          repId: 'demo-rep',
+          productId: 'p1',
+          type: MovementType.sale,
+          quantity: 12,
+          unitPrice: 95,
+          paymentType: 'cash',
+          customerName: 'سوبر ماركت السلام',
+          createdAt: now.subtract(const Duration(hours: 3))),
+      Movement(
+          id: 'm2',
+          repId: 'demo-rep',
+          productId: 'p2',
+          type: MovementType.sale,
+          quantity: 8,
+          unitPrice: 240,
+          paymentType: 'credit',
+          customerName: 'كشك الحاج علي',
+          createdAt: now.subtract(const Duration(hours: 2))),
+      Movement(
+          id: 'm3',
+          repId: 'demo-rep',
+          productId: 'p3',
+          type: MovementType.sale,
+          quantity: 10,
+          unitPrice: 180,
+          paymentType: 'cash',
+          customerName: 'محل النور',
+          createdAt: now.subtract(const Duration(hours: 1))),
+      Movement(
+          id: 'm4',
+          repId: 'demo-rep2',
+          productId: 'p5',
+          type: MovementType.sale,
+          quantity: 9,
+          unitPrice: 210,
+          paymentType: 'cash',
+          customerName: 'سوبر ماركت الأمل',
+          createdAt: now.subtract(const Duration(hours: 2))),
+    ];
+    closings = [];
+  }
+
+  void _restoreDemo(Map<String, dynamic> j) {
+    business =
+        Business.fromJson(Map<String, dynamic>.from(j['business'] as Map));
+    members = (j['members'] as List)
+        .map((e) => Member.fromJson(Map<String, dynamic>.from(e as Map)))
+        .toList();
+    products = (j['products'] as List)
+        .map((e) => Product.fromJson(Map<String, dynamic>.from(e as Map)))
+        .toList();
+    loads = (j['loads'] as List)
+        .map((e) => LoadOrder.fromJson(Map<String, dynamic>.from(e as Map)))
+        .toList();
+    movements = (j['movements'] as List)
+        .map((e) => Movement.fromJson(Map<String, dynamic>.from(e as Map)))
+        .toList();
+    closings = (j['closings'] as List)
+        .map((e) => DayClosing.fromJson(Map<String, dynamic>.from(e as Map)))
+        .toList();
+  }
+
+  Future<void> _saveDemo() async {
+    if (!demoMode) return;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(
+        'ohda_demo_v1',
+        jsonEncode({
+          'business': business?.toJson(),
+          'members': members.map((m) => m.toJson()).toList(),
+          'products': products.map((p) => p.toJson()).toList(),
+          'loads': loads.map((l) => l.toJson()).toList(),
+          'movements': movements.map((m) => m.toJson()).toList(),
+          'closings': closings.map((c) => c.toJson()).toList(),
+        }));
+  }
+
+  // ---------- Supabase ----------
+  Future<String?> signIn(String email, String password) async {
+    try {
+      await _sb!.auth
+          .signInWithPassword(email: email.trim(), password: password);
+      signedIn = true;
+      await _loadFromSupabase();
+      notifyListeners();
+      return null;
+    } on AuthException catch (e) {
+      return e.message;
+    } catch (_) {
+      return 'حصلت مشكلة في الاتصال، جرّب تاني';
+    }
+  }
+
+  Future<String?> signUp(String email, String password) async {
+    try {
+      final res =
+          await _sb!.auth.signUp(email: email.trim(), password: password);
+      if (res.session == null) {
+        return 'اتعمل الحساب، أكّد إيميلك من الرسالة اللي وصلتك وبعدين سجّل دخول';
+      }
+      signedIn = true;
+      await _loadFromSupabase();
+      notifyListeners();
+      return null;
+    } on AuthException catch (e) {
+      return e.message;
+    } catch (_) {
+      return 'حصلت مشكلة في الاتصال، جرّب تاني';
+    }
+  }
+
+  Future<void> signOut() async {
+    if (!demoMode) await _sb?.auth.signOut();
+    _channel?.unsubscribe();
+    demoMode = false;
+    signedIn = false;
+    isSuperAdmin = false;
+    adminOverview = null;
+    auditEntries = [];
+    business = null;
+    me = null;
+    members = [];
+    products = [];
+    loads = [];
+    movements = [];
+    closings = [];
+    notifyListeners();
+  }
+
+  Future<void> _loadFromSupabase() async {
+    final sb = _sb!;
+    final uid = sb.auth.currentUser?.id;
+    if (uid == null) return;
+    try {
+      await _checkSuperAdmin();
+      final mine = await sb
+          .from('business_members')
+          .select()
+          .eq('user_id', uid)
+          .limit(1);
+      if ((mine as List).isEmpty) {
+        business = null;
+        me = isSuperAdmin
+            ? Member(userId: uid, displayName: 'سوبر أدمن', role: Role.supplier)
+            : null;
+        notifyListeners();
+        return;
+      }
+      final bizId = mine.first['business_id'] as String;
+      final results = await Future.wait<dynamic>([
+        sb.from('businesses').select().eq('id', bizId).single(),
+        sb.from('business_members').select().eq('business_id', bizId),
+        sb.from('products').select().eq('business_id', bizId).order('name'),
+        sb
+            .from('loads')
+            .select('*, load_items(*)')
+            .eq('business_id', bizId)
+            .order('created_at', ascending: false)
+            .limit(200),
+        sb
+            .from('movements')
+            .select()
+            .eq('business_id', bizId)
+            .order('created_at', ascending: false)
+            .limit(500),
+        sb
+            .from('day_closings')
+            .select()
+            .eq('business_id', bizId)
+            .order('closing_date', ascending: false)
+            .limit(60),
+      ]);
+      business =
+          Business.fromJson(Map<String, dynamic>.from(results[0] as Map));
+      members = (results[1] as List)
+          .map((e) => Member.fromJson(Map<String, dynamic>.from(e as Map)))
+          .toList();
+      me = members.firstWhere((m) => m.userId == uid);
+      products = (results[2] as List)
+          .map((e) => Product.fromJson(Map<String, dynamic>.from(e as Map)))
+          .toList();
+      loads = (results[3] as List)
+          .map((e) => LoadOrder.fromJson(Map<String, dynamic>.from(e as Map)))
+          .toList();
+      movements = (results[4] as List)
+          .map((e) => Movement.fromJson(Map<String, dynamic>.from(e as Map)))
+          .toList();
+      closings = (results[5] as List)
+          .map((e) => DayClosing.fromJson(Map<String, dynamic>.from(e as Map)))
+          .toList();
+      online = true;
+      error = null;
+      _subscribeRealtime(bizId);
+      await _flushQueue();
+    } catch (e) {
+      online = false;
+      error = 'مش قادر أوصل للبيانات دلوقتي';
+    }
+    notifyListeners();
+  }
+
+  Future<void> _checkSuperAdmin() async {
+    try {
+      final res = await _sb!.rpc('admin_overview');
+      if (res is Map) {
+        isSuperAdmin = true;
+        adminOverview = Map<String, dynamic>.from(res);
+        final audit =
+            await _sb!.rpc('admin_audit_log', params: {'p_limit': 100});
+        if (audit is List) {
+          auditEntries =
+              audit.map((e) => Map<String, dynamic>.from(e as Map)).toList();
+        }
+      }
+    } catch (_) {
+      isSuperAdmin = false;
+      adminOverview = null;
+    }
+  }
+
+  Future<String?> bootstrapSuperAdmin() async {
+    final email = _sb?.auth.currentUser?.email;
+    if (email == null) return 'سجّل دخول الأول';
+    try {
+      await _sb!.rpc('bootstrap_super_admin', params: {'p_email': email});
+      await _loadFromSupabase();
+      return isSuperAdmin
+          ? null
+          : 'ما اتفعّلش السوبر أدمن، يمكن فيه واحد موجود أصلًا';
+    } catch (e) {
+      return 'ما قدرناش نفعّل السوبر أدمن: $e';
+    }
+  }
+
+  Future<String?> _adminRpc(String fn, Map<String, dynamic> params) async {
+    if (demoMode) {
+      _applyDemoAdmin(fn, params);
+      _buildDemoOverview();
+      await _saveDemo();
+      notifyListeners();
+      return null;
+    }
+    try {
+      await _sb!.rpc(fn, params: params);
+      await _loadFromSupabase();
+      return null;
+    } catch (e) {
+      return 'العملية اترفضت: $e';
+    }
+  }
+
+  void _applyDemoAdmin(String fn, Map<String, dynamic> p) {
+    switch (fn) {
+      case 'admin_promote_manager':
+        members = members
+            .map((m) => m.userId == p['p_user_id']
+                ? m.copyWith(role: Role.supplier)
+                : m)
+            .toList();
+      case 'admin_demote_manager':
+        members = members
+            .map((m) =>
+                m.userId == p['p_user_id'] ? m.copyWith(role: Role.rep) : m)
+            .toList();
+      case 'admin_set_member_active':
+      case 'manager_set_rep_active':
+        members = members
+            .map((m) => m.userId == p['p_user_id']
+                ? m.copyWith(active: p['p_active'] as bool)
+                : m)
+            .toList();
+      case 'admin_set_business_active':
+        business = business?.copyWith(active: p['p_active'] as bool);
+      default:
+        break;
+    }
+    auditEntries = [
+      {
+        'action': fn,
+        'created_at': DateTime.now().toIso8601String(),
+        'details': p.toString()
+      },
+      ...auditEntries,
+    ];
+  }
+
+  Future<String?> adminPromote(String userId, String businessId) => _adminRpc(
+      'admin_promote_manager',
+      {'p_user_id': userId, 'p_business_id': businessId});
+  Future<String?> adminDemote(String userId, String businessId) => _adminRpc(
+      'admin_demote_manager',
+      {'p_user_id': userId, 'p_business_id': businessId});
+  Future<String?> adminSetMemberActive(
+          String userId, String businessId, bool active) =>
+      _adminRpc('admin_set_member_active', {
+        'p_user_id': userId,
+        'p_business_id': businessId,
+        'p_active': active
+      });
+  Future<String?> adminSetBusinessActive(String businessId, bool active) =>
+      _adminRpc('admin_set_business_active',
+          {'p_business_id': businessId, 'p_active': active});
+  Future<String?> adminSetSuperAdmin(String userId, bool grant) => _adminRpc(
+      'admin_set_super_admin', {'p_user_id': userId, 'p_grant': grant});
+  Future<String?> managerSetRepActive(String userId, bool active) => _adminRpc(
+      'manager_set_rep_active', {'p_user_id': userId, 'p_active': active});
+
+  void _subscribeRealtime(String bizId) {
+    if (_channel != null) return;
+    _channel = _sb!.channel('ohda-$bizId');
+    for (final table in [
+      'loads',
+      'movements',
+      'products',
+      'day_closings',
+      'business_members'
+    ]) {
+      _channel!.onPostgresChanges(
+        event: PostgresChangeEvent.all,
+        schema: 'public',
+        table: table,
+        filter: PostgresChangeFilter(
+            type: PostgresChangeFilterType.eq,
+            column: 'business_id',
+            value: bizId),
+        callback: (_) {
+          _reloadTimer?.cancel();
+          _reloadTimer =
+              Timer(const Duration(milliseconds: 600), _loadFromSupabase);
+        },
+      );
+    }
+    _channel!.subscribe();
+  }
+
+  Future<void> refresh() async {
+    if (demoMode) {
+      notifyListeners();
+      return;
+    }
+    await _loadFromSupabase();
+  }
+
+  // طابور العمليات دون اتصال (بيع/مرتجع/تحصيل)
+  Future<List<Map<String, dynamic>>> _queue() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString('ohda_queue_v1');
+    if (raw == null) return [];
+    return (jsonDecode(raw) as List)
+        .map((e) => Map<String, dynamic>.from(e as Map))
+        .toList();
+  }
+
+  Future<void> _saveQueue(List<Map<String, dynamic>> q) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('ohda_queue_v1', jsonEncode(q));
+    pendingOps = q.length;
+  }
+
+  Future<void> _flushQueue() async {
+    if (demoMode || _sb == null) return;
+    final q = await _queue();
+    pendingOps = q.length;
+    if (q.isEmpty) return;
+    final remaining = <Map<String, dynamic>>[];
+    for (final op in q) {
+      try {
+        await _sb!.rpc('record_movement', params: op);
+      } catch (_) {
+        remaining.add(op);
+      }
+    }
+    await _saveQueue(remaining);
+    if (remaining.length < q.length) {
+      // أعد التحميل مرة واحدة بعد نجاح المزامنة
+      final bizId = business?.id;
+      if (bizId != null) {
+        final rows = await _sb!
+            .from('movements')
+            .select()
+            .eq('business_id', bizId)
+            .order('created_at', ascending: false)
+            .limit(500);
+        movements = (rows as List)
+            .map((e) => Movement.fromJson(Map<String, dynamic>.from(e as Map)))
+            .toList();
+      }
+    }
+  }
+
+  // ---------- عمليات ----------
+  Future<String?> createBusiness(String name, String displayName) async {
+    try {
+      await _sb!.rpc('create_business',
+          params: {'p_name': name, 'p_display_name': displayName});
+      await _loadFromSupabase();
+      return business == null
+          ? 'اتعمل النشاط بس البيانات ما ظهرتش، اسحب للتحديث'
+          : null;
+    } catch (e) {
+      return 'ما قدرناش نعمل النشاط: $e';
+    }
+  }
+
+  Future<String?> joinBusiness(String code, String displayName) async {
+    try {
+      await _sb!.rpc('join_business', params: {
+        'p_invite_code': code.trim().toUpperCase(),
+        'p_display_name': displayName
+      });
+      await _loadFromSupabase();
+      return business == null
+          ? 'كود الدعوة مش مظبوط أو البيانات ما ظهرتش'
+          : null;
+    } catch (e) {
+      return 'ما قدرناش نضمّك: تأكد من كود الدعوة';
+    }
+  }
+
+  Future<String?> addProduct(String name, String unit, double? price) async {
+    if (demoMode) {
+      products = [
+        ...products,
+        Product(id: newId(), name: name, unit: unit, salePrice: price)
+      ];
+      await _saveDemo();
+      notifyListeners();
+      return null;
+    }
+    try {
+      await _sb!.from('products').insert({
+        'business_id': business!.id,
+        'name': name,
+        'unit': unit,
+        'sale_price': price,
+        'created_by': me!.userId,
+      });
+      await _loadFromSupabase();
+      return null;
+    } catch (_) {
+      return 'ما قدرناش نضيف المنتج';
+    }
+  }
+
+  Future<String?> setProductActive(Product p, bool active) async {
+    if (demoMode) {
+      products = products
+          .map((x) => x.id == p.id ? x.copyWith(active: active) : x)
+          .toList();
+      await _saveDemo();
+      notifyListeners();
+      return null;
+    }
+    try {
+      await _sb!.from('products').update({'active': active}).eq('id', p.id);
+      await _loadFromSupabase();
+      return null;
+    } catch (_) {
+      return 'ما قدرناش نعدّل المنتج';
+    }
+  }
+
+  Future<String?> createLoad(
+      String repId, List<LoadItem> items, String? note) async {
+    if (items.isEmpty) return 'اختار منتج واحد على الأقل';
+    if (demoMode) {
+      loads = [
+        LoadOrder(
+            id: newId(),
+            repId: repId,
+            status: LoadStatus.pending,
+            items: items,
+            note: note,
+            createdAt: DateTime.now()),
+        ...loads,
+      ];
+      await _saveDemo();
+      notifyListeners();
+      return null;
+    }
+    try {
+      final row = await _sb!
+          .from('loads')
+          .insert({
+            'business_id': business!.id,
+            'rep_id': repId,
+            'created_by': me!.userId,
+            'note': note,
+          })
+          .select()
+          .single();
+      await _sb!.from('load_items').insert(items
+          .map((i) => {
+                'load_id': row['id'],
+                'product_id': i.productId,
+                'quantity': i.quantity
+              })
+          .toList());
+      await _loadFromSupabase();
+      return null;
+    } catch (_) {
+      return 'ما قدرناش نعمل التحميل';
+    }
+  }
+
+  Future<String?> confirmLoad(LoadOrder load) async {
+    if (demoMode) {
+      loads = loads
+          .map((l) => l.id == load.id
+              ? l.copyWith(
+                  status: LoadStatus.confirmed, confirmedAt: DateTime.now())
+              : l)
+          .toList();
+      await _saveDemo();
+      notifyListeners();
+      return null;
+    }
+    try {
+      await _sb!.rpc('confirm_load', params: {'p_load_id': load.id});
+      await _loadFromSupabase();
+      return null;
+    } catch (_) {
+      return 'ما قدرناش نأكد الاستلام، جرّب تاني';
+    }
+  }
+
+  Future<String?> cancelLoad(LoadOrder load) async {
+    if (demoMode) {
+      loads = loads
+          .map((l) =>
+              l.id == load.id ? l.copyWith(status: LoadStatus.cancelled) : l)
+          .toList();
+      await _saveDemo();
+      notifyListeners();
+      return null;
+    }
+    try {
+      await _sb!
+          .from('loads')
+          .update({'status': 'cancelled'}).eq('id', load.id);
+      await _loadFromSupabase();
+      return null;
+    } catch (_) {
+      return 'ما قدرناش نلغي التحميل';
+    }
+  }
+
+  /// تسجيل حركة. يرجّع رسالة خطأ أو null عند النجاح (أو الحفظ في الطابور).
+  Future<String?> recordMovement({
+    required String repId,
+    required Product product,
+    required MovementType type,
+    required double quantity,
+    String? paymentType,
+    String? customerName,
+    String? note,
+    double? amount,
+  }) async {
+    if (quantity <= 0) return 'الكمية لازم تكون أكبر من صفر';
+    final needsStock = type == MovementType.sale ||
+        type == MovementType.supplierReturn ||
+        type == MovementType.damaged;
+    if (needsStock) {
+      final available = balance(repId, product.id);
+      if (quantity > available) {
+        return 'المتاح في العربية ${fmtQty(available)} ${product.unit} بس، ما ينفعش تسجل ${fmtQty(quantity)}';
+      }
+    }
+    final unitPrice = type == MovementType.collection
+        ? (amount != null && quantity > 0 ? amount / quantity : amount)
+        : product.salePrice;
+    final movement = Movement(
+      id: newId(),
+      repId: repId,
+      productId: product.id,
+      type: type,
+      quantity: quantity,
+      unitPrice: unitPrice,
+      paymentType: paymentType,
+      customerName: customerName,
+      note: note,
+      clientOpId: newId(),
+      createdAt: DateTime.now(),
+    );
+    if (demoMode) {
+      movements = [movement, ...movements];
+      await _saveDemo();
+      notifyListeners();
+      return null;
+    }
+    final params = <String, dynamic>{
+      'p_business_id': business!.id,
+      'p_rep_id': repId,
+      'p_product_id': product.id,
+      'p_movement_type': type.db,
+      'p_quantity': type == MovementType.collection ? 0 : quantity,
+      'p_unit_price': type == MovementType.collection ? null : unitPrice,
+      'p_total_amount': type == MovementType.collection ? amount : null,
+      'p_payment_type': paymentType,
+      'p_customer_name': customerName,
+      'p_note': note,
+      'p_client_op_id': movement.clientOpId,
+    };
+    try {
+      await _sb!.rpc('record_movement', params: params);
+      online = true;
+      await _loadFromSupabase();
+      return null;
+    } on PostgrestException catch (e) {
+      // رفض من السيرفر (رصيد/صلاحية) — لا يُحفظ في الطابور
+      return e.message;
+    } catch (_) {
+      // دون اتصال: حفظ محلي + طابور مزامنة
+      online = false;
+      final queued = Movement(
+        id: movement.id,
+        repId: repId,
+        productId: product.id,
+        type: type,
+        quantity: quantity,
+        unitPrice: unitPrice,
+        paymentType: paymentType,
+        customerName: customerName,
+        note: note,
+        clientOpId: movement.clientOpId,
+        createdAt: movement.createdAt,
+        pendingSync: true,
+      );
+      movements = [queued, ...movements];
+      final q = await _queue();
+      q.add(params);
+      await _saveQueue(q);
+      notifyListeners();
+      return null;
+    }
+  }
+
+  Future<String?> reverseMovement(Movement m, String? note) async {
+    if (isReversed(m)) return 'الحركة دي ملغاة أصلًا';
+    if (demoMode) {
+      movements = [
+        Movement(
+            id: newId(),
+            repId: m.repId,
+            productId: m.productId,
+            type: MovementType.reversal,
+            quantity: -m.type.balanceSign * m.quantity,
+            unitPrice: m.unitPrice,
+            note: note,
+            reversesId: m.id,
+            createdAt: DateTime.now()),
+        ...movements,
+      ];
+      await _saveDemo();
+      notifyListeners();
+      return null;
+    }
+    try {
+      await _sb!.rpc('reverse_movement',
+          params: {'p_movement_id': m.id, 'p_note': note});
+      await _loadFromSupabase();
+      return null;
+    } catch (_) {
+      return 'ما قدرناش نلغي الحركة';
+    }
+  }
+
+  Future<String?> submitClosing(String? note) async {
+    final repId = me!.userId;
+    final totals = dayTotals(repId, DateTime.now());
+    if (demoMode) {
+      closings = [
+        DayClosing(
+            id: newId(),
+            repId: repId,
+            date: DateTime.now(),
+            status: ClosingStatus.submitted,
+            totals: totals,
+            note: note),
+        ...closings.where(
+            (c) => !(c.repId == repId && sameDay(c.date, DateTime.now()))),
+      ];
+      await _saveDemo();
+      notifyListeners();
+      return null;
+    }
+    try {
+      await _sb!.rpc('submit_day_closing', params: {
+        'p_business_id': business!.id,
+        'p_closing_date': DateTime.now().toIso8601String().substring(0, 10),
+        'p_totals': totals,
+        'p_note': note,
+      });
+      await _loadFromSupabase();
+      return null;
+    } catch (_) {
+      return 'ما قدرناش نبعت الإقفال';
+    }
+  }
+
+  Future<String?> reviewClosing(
+      DayClosing c, bool approve, String? note) async {
+    if (demoMode) {
+      closings = closings
+          .map((x) => x.id == c.id
+              ? DayClosing(
+                  id: x.id,
+                  repId: x.repId,
+                  date: x.date,
+                  status:
+                      approve ? ClosingStatus.approved : ClosingStatus.returned,
+                  totals: x.totals,
+                  note: x.note,
+                  reviewNote: note)
+              : x)
+          .toList();
+      await _saveDemo();
+      notifyListeners();
+      return null;
+    }
+    try {
+      await _sb!.rpc('review_day_closing',
+          params: {'p_closing_id': c.id, 'p_approve': approve, 'p_note': note});
+      await _loadFromSupabase();
+      return null;
+    } catch (_) {
+      return 'ما قدرناش نراجع الإقفال';
+    }
+  }
+}

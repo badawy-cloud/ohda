@@ -1,0 +1,1976 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import 'models.dart';
+import 'store.dart';
+import 'widgets.dart';
+
+// ================= الدخول =================
+class AuthScreen extends StatefulWidget {
+  final AppController c;
+  const AuthScreen({super.key, required this.c});
+  @override
+  State<AuthScreen> createState() => _AuthScreenState();
+}
+
+class _AuthScreenState extends State<AuthScreen> {
+  final email = TextEditingController();
+  final password = TextEditingController();
+  bool busy = false;
+  bool isSignUp = false;
+
+  Future<void> _submit() async {
+    if (email.text.trim().isEmpty || password.text.isEmpty) {
+      showMsg(context, 'اكتب الإيميل والباسورد', error: true);
+      return;
+    }
+    setState(() => busy = true);
+    final err = isSignUp
+        ? await widget.c.signUp(email.text, password.text)
+        : await widget.c.signIn(email.text, password.text);
+    if (!mounted) return;
+    setState(() => busy = false);
+    if (err != null) showMsg(context, err, error: true);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final configured = supabaseConfigured;
+    return Scaffold(
+      body: SafeArea(
+        child: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(24),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 440),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Center(
+                      child: Image.asset('assets/logo.png',
+                          width: 120, height: 120)),
+                  const SizedBox(height: 12),
+                  Text('عهدة',
+                      textAlign: TextAlign.center,
+                      style: Theme.of(context)
+                          .textTheme
+                          .displaySmall
+                          ?.copyWith(fontWeight: FontWeight.bold)),
+                  const Text(
+                      'عربية المندوب وحساب المورد في مكان واحد، من غير كراسة سجلات',
+                      textAlign: TextAlign.center),
+                  const SizedBox(height: 28),
+                  if (configured) ...[
+                    TextField(
+                      controller: email,
+                      keyboardType: TextInputType.emailAddress,
+                      decoration: const InputDecoration(
+                          labelText: 'الإيميل',
+                          prefixIcon: Icon(Icons.mail_outline)),
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: password,
+                      obscureText: true,
+                      decoration: const InputDecoration(
+                          labelText: 'الباسورد',
+                          prefixIcon: Icon(Icons.lock_outline)),
+                    ),
+                    const SizedBox(height: 16),
+                    FilledButton(
+                      onPressed: busy ? null : _submit,
+                      child: Text(busy
+                          ? 'لحظة…'
+                          : isSignUp
+                              ? 'اعمل حساب'
+                              : 'سجّل دخول'),
+                    ),
+                    TextButton(
+                      onPressed: () => setState(() => isSignUp = !isSignUp),
+                      child: Text(isSignUp
+                          ? 'عندي حساب، سجّل دخول'
+                          : 'لسه جديد؟ اعمل حساب'),
+                    ),
+                    const Divider(height: 32),
+                  ] else
+                    const Card(
+                      child: Padding(
+                        padding: EdgeInsets.all(14),
+                        child: Text(
+                            'النسخة دي لسه مش مربوطة بـSupabase، فجرّب الوضع التجريبي دلوقتي.'),
+                      ),
+                    ),
+                  const SizedBox(height: 8),
+                  Text('جرّب فورًا ببيانات تجريبية:',
+                      style: Theme.of(context).textTheme.titleMedium),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: FilledButton.tonalIcon(
+                          onPressed: () => widget.c.enterDemo(Role.supplier),
+                          icon: const Icon(Icons.warehouse_outlined),
+                          label: const Text('أنا المورد'),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: FilledButton.tonalIcon(
+                          onPressed: () => widget.c.enterDemo(Role.rep),
+                          icon: const Icon(Icons.local_shipping_outlined),
+                          label: const Text('أنا المندوب'),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  OutlinedButton.icon(
+                    onPressed: () => widget.c.enterDemo(null),
+                    icon: const Icon(Icons.admin_panel_settings_outlined),
+                    label: const Text('أنا السوبر أدمن (تجريبي)'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ================= إنشاء/انضمام نشاط =================
+class OnboardingScreen extends StatefulWidget {
+  final AppController c;
+  const OnboardingScreen({super.key, required this.c});
+  @override
+  State<OnboardingScreen> createState() => _OnboardingScreenState();
+}
+
+class _OnboardingScreenState extends State<OnboardingScreen> {
+  final name = TextEditingController();
+  final bizName = TextEditingController();
+  final code = TextEditingController();
+  bool busy = false;
+
+  Future<void> _run(Future<String?> Function() fn) async {
+    if (name.text.trim().isEmpty) {
+      showMsg(context, 'اكتب اسمك الأول', error: true);
+      return;
+    }
+    setState(() => busy = true);
+    final err = await fn();
+    if (!mounted) return;
+    setState(() => busy = false);
+    if (err != null) showMsg(context, err, error: true);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('ابدأ مع عهدة')),
+      body: ListView(
+        padding: const EdgeInsets.all(20),
+        children: [
+          TextField(
+              controller: name,
+              decoration: const InputDecoration(labelText: 'اسمك')),
+          const SizedBox(height: 24),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text('أنا المورد',
+                      style: Theme.of(context).textTheme.titleLarge),
+                  const Text(
+                      'اعمل نشاطك، ضيف منتجاتك، وادعُ المندوبين بكود دعوة.'),
+                  const SizedBox(height: 12),
+                  TextField(
+                      controller: bizName,
+                      decoration: const InputDecoration(
+                          labelText: 'اسم النشاط / المخزن')),
+                  const SizedBox(height: 12),
+                  FilledButton(
+                    onPressed: busy
+                        ? null
+                        : () => _run(() => widget.c.createBusiness(
+                            bizName.text.trim(), name.text.trim())),
+                    child: const Text('اعمل النشاط'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 16),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text('أنا المندوب',
+                      style: Theme.of(context).textTheme.titleLarge),
+                  const Text('اكتب كود الدعوة اللي المورد بعتهولك.'),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: code,
+                    textCapitalization: TextCapitalization.characters,
+                    decoration: const InputDecoration(labelText: 'كود الدعوة'),
+                  ),
+                  const SizedBox(height: 12),
+                  FilledButton.tonal(
+                    onPressed: busy
+                        ? null
+                        : () => _run(() =>
+                            widget.c.joinBusiness(code.text, name.text.trim())),
+                    child: const Text('انضم للنشاط'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          TextButton(
+              onPressed: widget.c.signOut, child: const Text('تسجيل خروج')),
+        ],
+      ),
+    );
+  }
+}
+
+// ================= الهيكل الرئيسي =================
+class Shell extends StatefulWidget {
+  final AppController c;
+  const Shell({super.key, required this.c});
+  @override
+  State<Shell> createState() => _ShellState();
+}
+
+class _ShellState extends State<Shell> {
+  int index = 0;
+  @override
+  Widget build(BuildContext context) {
+    final c = widget.c;
+    if (c.business == null && c.isSuperAdmin) {
+      return Scaffold(
+        appBar: AppBar(
+          title: const Text('عهدة — إدارة المنصة'),
+          actions: [
+            IconButton(icon: const Icon(Icons.logout), onPressed: c.signOut),
+          ],
+        ),
+        body: AdminPage(c: c),
+      );
+    }
+    final pages = [
+      HomePage(c: c),
+      CarPage(c: c),
+      MovementsPage(c: c),
+      DailyPage(c: c),
+      MorePage(c: c),
+    ];
+    return Scaffold(
+      appBar: AppBar(
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(c.business?.name ?? 'عهدة',
+                style: const TextStyle(fontWeight: FontWeight.bold)),
+            Text(
+                '${c.me?.displayName ?? ''} • ${c.me?.role.label ?? ''}${c.demoMode ? ' • تجريبي' : ''}',
+                style: Theme.of(context).textTheme.bodySmall),
+          ],
+        ),
+        actions: [
+          if (!c.demoMode)
+            Icon(
+              c.pendingOps > 0 || !c.online
+                  ? Icons.cloud_off_outlined
+                  : Icons.cloud_done_outlined,
+              color:
+                  c.pendingOps > 0 || !c.online ? Colors.orange.shade800 : null,
+            ),
+          IconButton(
+            icon: Icon(c.themeMode == ThemeMode.dark
+                ? Icons.light_mode_outlined
+                : Icons.dark_mode_outlined),
+            onPressed: c.toggleTheme,
+          ),
+        ],
+      ),
+      body: RefreshIndicator(
+        onRefresh: c.refresh,
+        child: pages[index],
+      ),
+      floatingActionButton: index == 0
+          ? FloatingActionButton.extended(
+              onPressed: () => c.isSupplier
+                  ? Navigator.push(context,
+                      MaterialPageRoute(builder: (_) => CreateLoadPage(c: c)))
+                  : Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                          builder: (_) => RecordMovementPage(c: c))),
+              icon: Icon(c.isSupplier
+                  ? Icons.add_box_outlined
+                  : Icons.shopping_bag_outlined),
+              label: Text(c.isSupplier ? 'تحميل جديد' : 'سجّل بيع'),
+            )
+          : null,
+      bottomNavigationBar: NavigationBar(
+        selectedIndex: index,
+        onDestinationSelected: (i) => setState(() => index = i),
+        destinations: [
+          const NavigationDestination(
+              icon: Icon(Icons.home_outlined), label: 'الرئيسية'),
+          NavigationDestination(
+              icon: const Icon(Icons.local_shipping_outlined),
+              label: c.isSupplier ? 'المندوبون' : 'عربيتي'),
+          const NavigationDestination(
+              icon: Icon(Icons.receipt_long_outlined), label: 'الحركات'),
+          const NavigationDestination(
+              icon: Icon(Icons.calendar_month_outlined), label: 'اليومية'),
+          const NavigationDestination(
+              icon: Icon(Icons.more_horiz), label: 'المزيد'),
+        ],
+      ),
+    );
+  }
+}
+
+// ================= الرئيسية =================
+class HomePage extends StatelessWidget {
+  final AppController c;
+  const HomePage({super.key, required this.c});
+
+  @override
+  Widget build(BuildContext context) {
+    if (c.isSupplier) return _supplierHome(context);
+    return _repHome(context);
+  }
+
+  Widget _repHome(BuildContext context) {
+    final repId = c.me!.userId;
+    final totals = c.dayTotals(repId, DateTime.now());
+    final pending = c.pendingLoadsFor(repId);
+    final balances = c.balancesFor(repId);
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        if (pending.isNotEmpty) ...[
+          Card(
+            color: Theme.of(context).colorScheme.secondaryContainer,
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text('فيه تحميل مستني تأكيدك',
+                      style: Theme.of(context)
+                          .textTheme
+                          .titleMedium
+                          ?.copyWith(fontWeight: FontWeight.bold)),
+                  const Text('مش هيتحسب في عهدتك إلا لما تأكد الاستلام.'),
+                  for (final l in pending)
+                    LoadTile(c: c, load: l, showRep: false),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 8),
+        ],
+        GridView.count(
+          crossAxisCount: 2,
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          mainAxisSpacing: 10,
+          crossAxisSpacing: 10,
+          childAspectRatio: 1.25,
+          children: [
+            StatCard(
+                label: 'باع النهارده (وحدة)',
+                value: fmtQty(totals['sold']!),
+                icon: Icons.shopping_bag_outlined),
+            StatCard(
+                label: 'باقي في العربية',
+                value: fmtQty(totals['remaining']!),
+                icon: Icons.local_shipping_outlined),
+            StatCard(
+                label: 'نقدي النهارده',
+                value: fmtMoney(totals['cash']!),
+                icon: Icons.payments_outlined),
+            StatCard(
+                label: 'آجل النهارده',
+                value: fmtMoney(totals['credit']!),
+                icon: Icons.schedule_outlined,
+                color: Colors.orange.shade800),
+          ],
+        ),
+        const SectionTitle('اللي في عربيتك دلوقتي'),
+        if (balances.isEmpty)
+          const EmptyState(
+              icon: Icons.local_shipping_outlined,
+              title: 'العربية فاضية',
+              subtitle: 'لما المورد يحمّلك وتأكد الاستلام، البضاعة هتظهر هنا.')
+        else
+          for (final e in balances.entries)
+            Card(
+              child: ListTile(
+                leading: const Icon(Icons.inventory_2_outlined),
+                title: Text(e.key.name),
+                trailing: Text('${fmtQty(e.value)} ${e.key.unit}',
+                    style: Theme.of(context)
+                        .textTheme
+                        .titleLarge
+                        ?.copyWith(fontWeight: FontWeight.bold)),
+              ),
+            ),
+      ],
+    );
+  }
+
+  Widget _supplierHome(BuildContext context) {
+    final today = DateTime.now();
+    var sold = 0.0, cash = 0.0, credit = 0.0;
+    for (final r in c.reps) {
+      final t = c.dayTotals(r.userId, today);
+      sold += t['sold']!;
+      cash += t['cash']!;
+      credit += t['credit']!;
+    }
+    final pendingAll =
+        c.loads.where((l) => l.status == LoadStatus.pending).toList();
+    final pendingClosings =
+        c.closings.where((x) => x.status == ClosingStatus.submitted).length;
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        GridView.count(
+          crossAxisCount: 2,
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          mainAxisSpacing: 10,
+          crossAxisSpacing: 10,
+          childAspectRatio: 1.25,
+          children: [
+            StatCard(
+                label: 'اتباع النهارده (وحدة)',
+                value: fmtQty(sold),
+                icon: Icons.shopping_bag_outlined),
+            StatCard(
+                label: 'مندوبين',
+                value: '${c.reps.length}',
+                icon: Icons.people_outline),
+            StatCard(
+                label: 'نقدي النهارده',
+                value: fmtMoney(cash),
+                icon: Icons.payments_outlined),
+            StatCard(
+                label: 'آجل النهارده',
+                value: fmtMoney(credit),
+                icon: Icons.schedule_outlined,
+                color: Colors.orange.shade800),
+          ],
+        ),
+        if (pendingClosings > 0)
+          Card(
+            color: Theme.of(context).colorScheme.secondaryContainer,
+            child: ListTile(
+              leading: const Icon(Icons.fact_check_outlined),
+              title: Text('فيه $pendingClosings إقفال مستني مراجعتك'),
+              subtitle:
+                  const Text('افتح تبويب الإقفال للاعتماد أو الإرجاع بملاحظة'),
+            ),
+          ),
+        const SectionTitle('تحميلات مستنية تأكيد المندوب'),
+        if (pendingAll.isEmpty)
+          const EmptyState(
+              icon: Icons.done_all,
+              title: 'مفيش تحميلات معلّقة',
+              subtitle: 'كل التحميلات اتأكد استلامها.')
+        else
+          for (final l in pendingAll) LoadTile(c: c, load: l, showRep: true),
+        const SectionTitle('المندوبون والعربيات'),
+        if (c.reps.isEmpty)
+          EmptyState(
+              icon: Icons.people_outline,
+              title: 'لسه مفيش مندوبين',
+              subtitle:
+                  'ابعت كود الدعوة ${c.business?.inviteCode ?? ''} للمندوب عشان ينضم.')
+        else
+          for (final r in c.reps) RepSummaryTile(c: c, rep: r),
+      ],
+    );
+  }
+}
+
+class RepSummaryTile extends StatelessWidget {
+  final AppController c;
+  final Member rep;
+  const RepSummaryTile({super.key, required this.c, required this.rep});
+  @override
+  Widget build(BuildContext context) {
+    final balances = c.balancesFor(rep.userId);
+    final total = balances.values.fold(0.0, (s, v) => s + v);
+    final soldToday = c.dayTotals(rep.userId, DateTime.now())['sold']!;
+    return Card(
+      child: ExpansionTile(
+        leading: const CircleAvatar(child: Icon(Icons.person_outline)),
+        title: Text(rep.displayName,
+            style: const TextStyle(fontWeight: FontWeight.bold)),
+        subtitle: Text(
+            'باع النهارده ${fmtQty(soldToday)} • باقي في العربية ${fmtQty(total)}'),
+        children: [
+          if (balances.isEmpty)
+            const ListTile(title: Text('العربية فاضية'))
+          else
+            for (final e in balances.entries)
+              ListTile(
+                dense: true,
+                title: Text(e.key.name),
+                trailing: Text('${fmtQty(e.value)} ${e.key.unit}',
+                    style: const TextStyle(
+                        fontWeight: FontWeight.bold, fontSize: 16)),
+              ),
+        ],
+      ),
+    );
+  }
+}
+
+class LoadTile extends StatelessWidget {
+  final AppController c;
+  final LoadOrder load;
+  final bool showRep;
+  const LoadTile(
+      {super.key, required this.c, required this.load, required this.showRep});
+  @override
+  Widget build(BuildContext context) {
+    final canConfirm = !c.isSupplier &&
+        load.status == LoadStatus.pending &&
+        load.repId == c.me!.userId;
+    final canCancel = c.isSupplier && load.status == LoadStatus.pending;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    showRep
+                        ? 'تحميل لـ${c.memberName(load.repId)}'
+                        : 'تحميل جديد',
+                    style: const TextStyle(
+                        fontWeight: FontWeight.bold, fontSize: 16),
+                  ),
+                ),
+                Chip(
+                    label: Text(load.status.label),
+                    visualDensity: VisualDensity.compact),
+              ],
+            ),
+            Text('${fmtDate(load.createdAt)} • ${fmtTime(load.createdAt)}',
+                style: TextStyle(
+                    color: Theme.of(context).colorScheme.onSurfaceVariant)),
+            const SizedBox(height: 6),
+            for (final i in load.items)
+              Row(
+                children: [
+                  Expanded(
+                      child: Text(c.productById(i.productId)?.name ?? 'منتج')),
+                  Text(
+                      '${fmtQty(i.quantity)} ${c.productById(i.productId)?.unit ?? ''}',
+                      style: const TextStyle(fontWeight: FontWeight.bold)),
+                ],
+              ),
+            if (load.note != null && load.note!.isNotEmpty)
+              Text('ملاحظة: ${load.note}'),
+            if (canConfirm) ...[
+              const SizedBox(height: 10),
+              FilledButton.icon(
+                onPressed: () async {
+                  final ok = await confirmDialog(
+                      context,
+                      'تأكيد الاستلام',
+                      'متأكد إنك استلمت الكميات دي كلها في العربية؟',
+                      'أيوه، استلمت');
+                  if (!ok || !context.mounted) return;
+                  final err = await c.confirmLoad(load);
+                  if (context.mounted) {
+                    showMsg(
+                        context, err ?? 'اتأكد الاستلام، البضاعة بقت في عهدتك',
+                        error: err != null);
+                  }
+                },
+                icon: const Icon(Icons.check),
+                label: const Text('استلمت التحميل'),
+              ),
+            ],
+            if (canCancel)
+              Align(
+                alignment: AlignmentDirectional.centerEnd,
+                child: TextButton(
+                  onPressed: () async {
+                    final ok = await confirmDialog(
+                        context,
+                        'إلغاء التحميل',
+                        'التحميل ده لسه المندوب ما أكدوش. تلغيه؟',
+                        'إلغاء التحميل');
+                    if (!ok || !context.mounted) return;
+                    final err = await c.cancelLoad(load);
+                    if (context.mounted && err != null) {
+                      showMsg(context, err, error: true);
+                    }
+                  },
+                  child: const Text('إلغاء التحميل'),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// ================= العربية / المندوبون =================
+class CarPage extends StatelessWidget {
+  final AppController c;
+  const CarPage({super.key, required this.c});
+  @override
+  Widget build(BuildContext context) {
+    if (c.isSupplier) {
+      return ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          const SectionTitle('عربيات المندوبين'),
+          if (c.reps.isEmpty)
+            const EmptyState(
+                icon: Icons.people_outline,
+                title: 'مفيش مندوبين لسه',
+                subtitle: 'ادعُ مندوب بكود الدعوة من تبويب المزيد.')
+          else
+            for (final r in c.reps) RepSummaryTile(c: c, rep: r),
+          const SectionTitle('كل التحميلات'),
+          if (c.loads.isEmpty)
+            const EmptyState(
+                icon: Icons.add_box_outlined,
+                title: 'مفيش تحميلات',
+                subtitle: 'اعمل أول تحميل من زرار «تحميل جديد».')
+          else
+            for (final l in c.loads) LoadTile(c: c, load: l, showRep: true),
+        ],
+      );
+    }
+    final repId = c.me!.userId;
+    final balances = c.balancesFor(repId);
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        const SectionTitle('رصيد العربية'),
+        if (balances.isEmpty)
+          const EmptyState(
+              icon: Icons.local_shipping_outlined,
+              title: 'العربية فاضية',
+              subtitle: 'استنى تحميل من المورد وأكّد استلامه.')
+        else
+          for (final e in balances.entries)
+            Card(
+              child: ListTile(
+                leading: const Icon(Icons.inventory_2_outlined),
+                title: Text(e.key.name),
+                subtitle: e.key.salePrice != null
+                    ? Text(
+                        'سعر البيع ${fmtMoney(e.key.salePrice!)} / ${e.key.unit}')
+                    : null,
+                trailing: Text(fmtQty(e.value),
+                    style: Theme.of(context)
+                        .textTheme
+                        .headlineSmall
+                        ?.copyWith(fontWeight: FontWeight.bold)),
+              ),
+            ),
+        const SectionTitle('تحميلاتي'),
+        for (final l in c.loads.where((l) => l.repId == repId))
+          LoadTile(c: c, load: l, showRep: false),
+      ],
+    );
+  }
+}
+
+// ================= الحركات =================
+class MovementsPage extends StatelessWidget {
+  final AppController c;
+  const MovementsPage({super.key, required this.c});
+  @override
+  Widget build(BuildContext context) {
+    final list = c.isSupplier
+        ? c.movements
+        : c.movements.where((m) => m.repId == c.me!.userId).toList();
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        Row(
+          children: [
+            const Expanded(child: SectionTitle('سجل الحركات')),
+            if (!c.isSupplier)
+              FilledButton.tonalIcon(
+                onPressed: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                        builder: (_) => RecordMovementPage(c: c))),
+                icon: const Icon(Icons.add),
+                label: const Text('حركة جديدة'),
+              ),
+          ],
+        ),
+        if (c.pendingOps > 0)
+          Card(
+            color: Theme.of(context).colorScheme.secondaryContainer,
+            child: ListTile(
+              leading: const Icon(Icons.cloud_off_outlined),
+              title: Text('${c.pendingOps} حركة مستنية المزامنة'),
+              subtitle: const Text('هتتبعت لوحدها أول ما النت يرجع'),
+            ),
+          ),
+        if (list.isEmpty)
+          const EmptyState(
+              icon: Icons.receipt_long_outlined,
+              title: 'مفيش حركات لسه',
+              subtitle: 'أول بيع أو مرتجع هيظهر هنا.')
+        else
+          for (final m in list) MovementTile(c: c, m: m),
+      ],
+    );
+  }
+}
+
+class MovementTile extends StatelessWidget {
+  final AppController c;
+  final Movement m;
+  const MovementTile({super.key, required this.c, required this.m});
+  @override
+  Widget build(BuildContext context) {
+    final p = c.productById(m.productId);
+    final reversed = c.isReversed(m);
+    final canReverse = !reversed &&
+        m.type != MovementType.reversal &&
+        (c.isSupplier || m.repId == c.me!.userId);
+    return Card(
+      child: ListTile(
+        leading: CircleAvatar(
+          backgroundColor:
+              movementColor(context, m.type).withValues(alpha: 0.15),
+          child:
+              Icon(movementIcon(m.type), color: movementColor(context, m.type)),
+        ),
+        title: Text('${m.type.label} — ${p?.name ?? ''}',
+            style: TextStyle(
+                fontWeight: FontWeight.bold,
+                decoration: reversed ? TextDecoration.lineThrough : null)),
+        subtitle: Text([
+          if (c.isSupplier) c.memberName(m.repId),
+          '${fmtDate(m.createdAt)} ${fmtTime(m.createdAt)}',
+          if (m.customerName != null && m.customerName!.isNotEmpty)
+            m.customerName!,
+          if (m.paymentType == 'cash') 'نقدي',
+          if (m.paymentType == 'credit') 'آجل',
+          if (m.pendingSync) 'مستنية مزامنة',
+          if (reversed) 'ملغاة بحركة عكسية',
+        ].join(' • ')),
+        trailing: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [
+            Text('${fmtQty(m.quantity)} ${p?.unit ?? ''}',
+                style:
+                    const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+            if (m.total > 0) Text(fmtMoney(m.total)),
+          ],
+        ),
+        onTap: canReverse
+            ? () async {
+                final ok = await confirmDialog(
+                    context,
+                    'إلغاء الحركة',
+                    'هيتعمل حركة عكسية تلغي أثرها، والأصلية هتفضل باينة في السجل.',
+                    'إلغاء الحركة');
+                if (!ok || !context.mounted) return;
+                final err = await c.reverseMovement(m, null);
+                if (context.mounted) {
+                  showMsg(context, err ?? 'اتلغت الحركة', error: err != null);
+                }
+              }
+            : null,
+      ),
+    );
+  }
+}
+
+// ================= تسجيل حركة =================
+class RecordMovementPage extends StatefulWidget {
+  final AppController c;
+  const RecordMovementPage({super.key, required this.c});
+  @override
+  State<RecordMovementPage> createState() => _RecordMovementPageState();
+}
+
+class _RecordMovementPageState extends State<RecordMovementPage> {
+  MovementType type = MovementType.sale;
+  Product? product;
+  double qty = 1;
+  String payment = 'cash';
+  final customer = TextEditingController();
+  final note = TextEditingController();
+  final amount = TextEditingController();
+  final search = TextEditingController();
+  bool busy = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = widget.c;
+    final repId = c.me!.userId;
+    final q = search.text.trim();
+    final products =
+        c.activeProducts.where((p) => q.isEmpty || p.name.contains(q)).toList();
+    return Scaffold(
+      appBar: AppBar(title: const Text('تسجيل حركة')),
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final t in [
+                MovementType.sale,
+                MovementType.customerReturn,
+                MovementType.supplierReturn,
+                MovementType.damaged,
+                MovementType.collection
+              ])
+                ChoiceChip(
+                  label: Text(t.label),
+                  selected: type == t,
+                  onSelected: (_) => setState(() => type = t),
+                ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          TextField(
+            controller: search,
+            onChanged: (_) => setState(() {}),
+            decoration: const InputDecoration(
+                labelText: 'دوّر على منتج', prefixIcon: Icon(Icons.search)),
+          ),
+          const SizedBox(height: 8),
+          if (products.isEmpty)
+            const EmptyState(
+                icon: Icons.search_off,
+                title: 'مفيش منتج بالاسم ده',
+                subtitle: 'جرّب كلمة تانية.')
+          else
+            for (final p in products)
+              Card(
+                color: product?.id == p.id
+                    ? Theme.of(context).colorScheme.primaryContainer
+                    : null,
+                child: ListTile(
+                  title: Text(p.name,
+                      style: const TextStyle(fontWeight: FontWeight.bold)),
+                  subtitle: Text(
+                      'في العربية ${fmtQty(c.balance(repId, p.id))} ${p.unit}'
+                      '${p.salePrice != null ? ' • ${fmtMoney(p.salePrice!)}' : ''}'),
+                  trailing: product?.id == p.id
+                      ? const Icon(Icons.check_circle)
+                      : null,
+                  onTap: () => setState(() => product = p),
+                ),
+              ),
+          if (product != null) ...[
+            const SizedBox(height: 16),
+            Row(
+              children: [
+                const Expanded(
+                    child: Text('الكمية',
+                        style: TextStyle(
+                            fontSize: 18, fontWeight: FontWeight.bold))),
+                QtyStepper(
+                    value: qty, onChanged: (v) => setState(() => qty = v)),
+              ],
+            ),
+            if (type == MovementType.sale) ...[
+              const SizedBox(height: 12),
+              SegmentedButton<String>(
+                segments: const [
+                  ButtonSegment(
+                      value: 'cash',
+                      label: Text('نقدي'),
+                      icon: Icon(Icons.payments_outlined)),
+                  ButtonSegment(
+                      value: 'credit',
+                      label: Text('آجل'),
+                      icon: Icon(Icons.schedule_outlined)),
+                ],
+                selected: {payment},
+                onSelectionChanged: (s) => setState(() => payment = s.first),
+              ),
+            ],
+            if (type == MovementType.collection) ...[
+              const SizedBox(height: 12),
+              TextField(
+                controller: amount,
+                keyboardType: TextInputType.number,
+                decoration:
+                    const InputDecoration(labelText: 'مبلغ التحصيل (جنيه)'),
+              ),
+            ],
+            const SizedBox(height: 12),
+            TextField(
+                controller: customer,
+                decoration:
+                    const InputDecoration(labelText: 'اسم العميل (اختياري)')),
+            const SizedBox(height: 12),
+            TextField(
+                controller: note,
+                decoration:
+                    const InputDecoration(labelText: 'ملاحظة (اختياري)')),
+            const SizedBox(height: 20),
+            FilledButton.icon(
+              onPressed: busy
+                  ? null
+                  : () async {
+                      setState(() => busy = true);
+                      final err = await c.recordMovement(
+                        repId: repId,
+                        product: product!,
+                        type: type,
+                        quantity: qty,
+                        paymentType: type == MovementType.sale ? payment : null,
+                        customerName: customer.text.trim().isEmpty
+                            ? null
+                            : customer.text.trim(),
+                        note:
+                            note.text.trim().isEmpty ? null : note.text.trim(),
+                        amount: double.tryParse(amount.text.trim()),
+                      );
+                      if (!context.mounted) return;
+                      setState(() => busy = false);
+                      if (err != null) {
+                        showMsg(context, err, error: true);
+                      } else {
+                        showMsg(context, 'اتسجلت ${type.label}');
+                        Navigator.pop(context);
+                      }
+                    },
+              icon: const Icon(Icons.check),
+              label: Text('سجّل ${type.label}'),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+// ================= تحميل جديد =================
+class CreateLoadPage extends StatefulWidget {
+  final AppController c;
+  const CreateLoadPage({super.key, required this.c});
+  @override
+  State<CreateLoadPage> createState() => _CreateLoadPageState();
+}
+
+class _CreateLoadPageState extends State<CreateLoadPage> {
+  Member? rep;
+  final Map<String, double> quantities = {};
+  final note = TextEditingController();
+  final search = TextEditingController();
+  bool busy = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = widget.c;
+    final q = search.text.trim();
+    final products =
+        c.activeProducts.where((p) => q.isEmpty || p.name.contains(q)).toList();
+    final selected = quantities.entries.where((e) => e.value > 0).toList();
+    return Scaffold(
+      appBar: AppBar(title: const Text('تحميل عربية')),
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          const Text('المندوب',
+              style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+          const SizedBox(height: 8),
+          if (c.reps.isEmpty)
+            const EmptyState(
+                icon: Icons.people_outline,
+                title: 'مفيش مندوبين',
+                subtitle: 'ادعُ مندوب الأول بكود الدعوة.')
+          else
+            Wrap(
+              spacing: 8,
+              children: [
+                for (final r in c.reps)
+                  ChoiceChip(
+                    label: Text(r.displayName),
+                    selected: rep?.userId == r.userId,
+                    onSelected: (_) => setState(() => rep = r),
+                  ),
+              ],
+            ),
+          const SizedBox(height: 16),
+          TextField(
+            controller: search,
+            onChanged: (_) => setState(() {}),
+            decoration: const InputDecoration(
+                labelText: 'دوّر على منتج', prefixIcon: Icon(Icons.search)),
+          ),
+          const SizedBox(height: 8),
+          if (products.isEmpty)
+            const EmptyState(
+                icon: Icons.inventory_2_outlined,
+                title: 'مفيش منتجات',
+                subtitle: 'ضيف منتجاتك من تبويب المزيد.')
+          else
+            for (final p in products)
+              Card(
+                child: ListTile(
+                  title: Text(p.name,
+                      style: const TextStyle(fontWeight: FontWeight.bold)),
+                  subtitle: Text(p.unit),
+                  trailing: QtyStepper(
+                    value: quantities[p.id] ?? 0,
+                    onChanged: (v) => setState(() => quantities[p.id] = v),
+                  ),
+                ),
+              ),
+          const SizedBox(height: 12),
+          TextField(
+              controller: note,
+              decoration: const InputDecoration(labelText: 'ملاحظة (اختياري)')),
+          const SizedBox(height: 20),
+          FilledButton.icon(
+            onPressed: busy || rep == null || selected.isEmpty
+                ? null
+                : () async {
+                    setState(() => busy = true);
+                    final err = await c.createLoad(
+                      rep!.userId,
+                      selected
+                          .map((e) =>
+                              LoadItem(productId: e.key, quantity: e.value))
+                          .toList(),
+                      note.text.trim().isEmpty ? null : note.text.trim(),
+                    );
+                    if (!context.mounted) return;
+                    setState(() => busy = false);
+                    if (err != null) {
+                      showMsg(context, err, error: true);
+                    } else {
+                      showMsg(context,
+                          'اتبعت التحميل لـ${rep!.displayName}، مستني تأكيده');
+                      Navigator.pop(context);
+                    }
+                  },
+            icon: const Icon(Icons.local_shipping_outlined),
+            label: Text(selected.isEmpty
+                ? 'اختار كميات الأول'
+                : 'ابعت التحميل (${selected.length} صنف)'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// ================= الإقفال =================
+class ClosingPage extends StatelessWidget {
+  final AppController c;
+  const ClosingPage({super.key, required this.c});
+
+  @override
+  Widget build(BuildContext context) {
+    if (c.isSupplier) {
+      return ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          const SectionTitle('إقفالات المندوبين'),
+          if (c.closings.isEmpty)
+            const EmptyState(
+                icon: Icons.fact_check_outlined,
+                title: 'مفيش إقفالات لسه',
+                subtitle: 'لما المندوب يقفل يوميته هتظهر هنا للمراجعة.')
+          else
+            for (final x in c.closings) ClosingTile(c: c, closing: x),
+        ],
+      );
+    }
+    final repId = c.me!.userId;
+    final totals = c.dayTotals(repId, DateTime.now());
+    final mine = c.closings.where((x) => x.repId == repId).toList();
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        SectionTitle('إقفال النهارده ${fmtDate(DateTime.now())}'),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              children: [
+                _row('اتحمّل واستلمت', '${fmtQty(totals['loaded']!)} وحدة'),
+                _row('اتباع', '${fmtQty(totals['sold']!)} وحدة'),
+                _row('مرتجع من عملاء',
+                    '${fmtQty(totals['customer_return']!)} وحدة'),
+                _row('مرتجع للمورد',
+                    '${fmtQty(totals['supplier_return']!)} وحدة'),
+                _row('تالف', '${fmtQty(totals['damaged']!)} وحدة'),
+                const Divider(),
+                _row('باقي في العربية', '${fmtQty(totals['remaining']!)} وحدة',
+                    bold: true),
+                _row('نقدي', fmtMoney(totals['cash']!)),
+                _row('آجل', fmtMoney(totals['credit']!)),
+                _row('تحصيل', fmtMoney(totals['collected']!)),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 16),
+        FilledButton.icon(
+          onPressed: () async {
+            final noteCtrl = TextEditingController();
+            final ok = await showDialog<bool>(
+              context: context,
+              builder: (ctx) => AlertDialog(
+                title: const Text('إقفال اليومية'),
+                content: TextField(
+                  controller: noteCtrl,
+                  decoration: const InputDecoration(
+                      labelText: 'ملاحظة / فروقات (اختياري)'),
+                  maxLines: 3,
+                ),
+                actions: [
+                  TextButton(
+                      onPressed: () => Navigator.pop(ctx, false),
+                      child: const Text('رجوع')),
+                  FilledButton(
+                      onPressed: () => Navigator.pop(ctx, true),
+                      child: const Text('ابعت الإقفال')),
+                ],
+              ),
+            );
+            if (ok != true || !context.mounted) return;
+            final err = await c.submitClosing(
+                noteCtrl.text.trim().isEmpty ? null : noteCtrl.text.trim());
+            if (context.mounted) {
+              showMsg(context, err ?? 'اتبعت الإقفال للمورد',
+                  error: err != null);
+            }
+          },
+          icon: const Icon(Icons.fact_check_outlined),
+          label: const Text('اقفل اليومية وابعتها للمورد'),
+        ),
+        const SectionTitle('إقفالاتي اللي فاتت'),
+        if (mine.isEmpty)
+          const EmptyState(
+              icon: Icons.history,
+              title: 'مفيش إقفالات سابقة',
+              subtitle: 'أول إقفال هيظهر هنا بحالته.')
+        else
+          for (final x in mine) ClosingTile(c: c, closing: x),
+      ],
+    );
+  }
+
+  Widget _row(String label, String value, {bool bold = false}) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 5),
+      child: Row(
+        children: [
+          Expanded(child: Text(label)),
+          Text(value,
+              style: TextStyle(
+                  fontWeight: bold ? FontWeight.bold : FontWeight.w600,
+                  fontSize: 16)),
+        ],
+      ),
+    );
+  }
+}
+
+class ClosingTile extends StatelessWidget {
+  final AppController c;
+  final DayClosing closing;
+  const ClosingTile({super.key, required this.c, required this.closing});
+
+  double _t(String k) => (closing.totals[k] as num?)?.toDouble() ?? 0;
+
+  @override
+  Widget build(BuildContext context) {
+    final canReview = c.isSupplier && closing.status == ClosingStatus.submitted;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                      '${c.memberName(closing.repId)} • ${fmtDate(closing.date)}',
+                      style: const TextStyle(
+                          fontWeight: FontWeight.bold, fontSize: 16)),
+                ),
+                Chip(
+                    label: Text(closing.status.label),
+                    visualDensity: VisualDensity.compact),
+              ],
+            ),
+            Text('محمّل ${fmtQty(_t('loaded'))} • مباع ${fmtQty(_t('sold'))} • '
+                'مرتجع ${fmtQty(_t('customer_return') + _t('supplier_return'))} • '
+                'باقي ${fmtQty(_t('remaining'))}'),
+            Text(
+                'نقدي ${fmtMoney(_t('cash'))} • آجل ${fmtMoney(_t('credit'))} • تحصيل ${fmtMoney(_t('collected'))}'),
+            if (closing.note != null && closing.note!.isNotEmpty)
+              Text('ملاحظة المندوب: ${closing.note}'),
+            if (closing.reviewNote != null && closing.reviewNote!.isNotEmpty)
+              Text('ملاحظة المورد: ${closing.reviewNote}'),
+            if (canReview) ...[
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Expanded(
+                    child: FilledButton.icon(
+                      onPressed: () async {
+                        final err = await c.reviewClosing(closing, true, null);
+                        if (context.mounted) {
+                          showMsg(context, err ?? 'اعتمدت الإقفال',
+                              error: err != null);
+                        }
+                      },
+                      icon: const Icon(Icons.check),
+                      label: const Text('اعتماد'),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: () async {
+                        final noteCtrl = TextEditingController();
+                        final ok = await showDialog<bool>(
+                          context: context,
+                          builder: (ctx) => AlertDialog(
+                            title: const Text('إرجاع الإقفال'),
+                            content: TextField(
+                              controller: noteCtrl,
+                              decoration: const InputDecoration(
+                                  labelText:
+                                      'سبب الإرجاع / الفرق المطلوب توضيحه'),
+                              maxLines: 3,
+                            ),
+                            actions: [
+                              TextButton(
+                                  onPressed: () => Navigator.pop(ctx, false),
+                                  child: const Text('رجوع')),
+                              FilledButton(
+                                  onPressed: () => Navigator.pop(ctx, true),
+                                  child: const Text('إرجاع')),
+                            ],
+                          ),
+                        );
+                        if (ok != true || !context.mounted) return;
+                        final err = await c.reviewClosing(
+                            closing, false, noteCtrl.text.trim());
+                        if (context.mounted) {
+                          showMsg(context, err ?? 'رجّعت الإقفال للمندوب',
+                              error: err != null);
+                        }
+                      },
+                      icon: const Icon(Icons.undo),
+                      label: const Text('إرجاع بملاحظة'),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// ================= المزيد =================
+class MorePage extends StatelessWidget {
+  final AppController c;
+  const MorePage({super.key, required this.c});
+
+  Future<void> _addProduct(BuildContext context) async {
+    final name = TextEditingController();
+    final unit = TextEditingController(text: 'كرتونة');
+    final price = TextEditingController();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('منتج جديد'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+                controller: name,
+                decoration: const InputDecoration(labelText: 'اسم المنتج')),
+            const SizedBox(height: 10),
+            TextField(
+                controller: unit,
+                decoration: const InputDecoration(
+                    labelText: 'الوحدة (كرتونة/علبة/قطعة)')),
+            const SizedBox(height: 10),
+            TextField(
+              controller: price,
+              keyboardType: TextInputType.number,
+              decoration:
+                  const InputDecoration(labelText: 'سعر البيع (اختياري)'),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('رجوع')),
+          FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('ضيف المنتج')),
+        ],
+      ),
+    );
+    if (ok != true || !context.mounted) return;
+    if (name.text.trim().isEmpty) {
+      showMsg(context, 'اكتب اسم المنتج', error: true);
+      return;
+    }
+    final err = await c.addProduct(
+        name.text.trim(),
+        unit.text.trim().isEmpty ? 'قطعة' : unit.text.trim(),
+        double.tryParse(price.text.trim()));
+    if (context.mounted) {
+      showMsg(context, err ?? 'اتضاف المنتج', error: err != null);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        Card(
+          child: ListTile(
+            leading: Image.asset('assets/logo.png', width: 44, height: 44),
+            title: Text(c.business?.name ?? 'عهدة',
+                style: const TextStyle(fontWeight: FontWeight.bold)),
+            subtitle: Text('${c.me?.displayName} • ${c.me?.role.label}'),
+          ),
+        ),
+        if (c.isSupplier) ...[
+          const SectionTitle('دعوة مندوب'),
+          Card(
+            child: ListTile(
+              leading: const Icon(Icons.key_outlined),
+              title: Text(c.business?.inviteCode ?? '',
+                  style: const TextStyle(
+                      fontWeight: FontWeight.bold, fontSize: 20)),
+              subtitle: const Text(
+                  'ابعت الكود ده للمندوب، هيكتبه وهو بيسجل عشان ينضم لنشاطك'),
+              trailing: IconButton(
+                icon: const Icon(Icons.copy_outlined),
+                onPressed: () {
+                  Clipboard.setData(
+                      ClipboardData(text: c.business?.inviteCode ?? ''));
+                  showMsg(context, 'اتنسخ كود الدعوة');
+                },
+              ),
+            ),
+          ),
+          SectionTitle('المنتجات',
+              action: FilledButton.tonalIcon(
+                onPressed: () => _addProduct(context),
+                icon: const Icon(Icons.add),
+                label: const Text('منتج'),
+              )),
+          if (c.products.isEmpty)
+            const EmptyState(
+                icon: Icons.inventory_2_outlined,
+                title: 'مفيش منتجات',
+                subtitle: 'ضيف أول منتج عشان تقدر تحمّل العربيات.')
+          else
+            for (final p in c.products)
+              Card(
+                child: ListTile(
+                  leading: const Icon(Icons.inventory_2_outlined),
+                  title: Text(p.name,
+                      style: const TextStyle(fontWeight: FontWeight.bold)),
+                  subtitle: Text(
+                      '${p.unit}${p.salePrice != null ? ' • ${fmtMoney(p.salePrice!)}' : ' • من غير سعر'}'),
+                  trailing: Switch(
+                    value: p.active,
+                    onChanged: (v) async {
+                      final err = await c.setProductActive(p, v);
+                      if (context.mounted && err != null) {
+                        showMsg(context, err, error: true);
+                      }
+                    },
+                  ),
+                ),
+              ),
+        ],
+        if (c.isSuperAdmin) ...[
+          const SectionTitle('إدارة المنصة'),
+          Card(
+            child: ListTile(
+              leading: const Icon(Icons.admin_panel_settings_outlined),
+              title: const Text('لوحة السوبر أدمن'),
+              subtitle: const Text('النشاطات والمدراء والمناديب وسجل التدخلات'),
+              trailing: const Icon(Icons.chevron_left),
+              onTap: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                      builder: (_) => Scaffold(
+                            appBar:
+                                AppBar(title: const Text('لوحة السوبر أدمن')),
+                            body: AdminPage(c: c),
+                          ))),
+            ),
+          ),
+        ],
+        if (c.isSupplier && c.reps.isNotEmpty) ...[
+          const SectionTitle('إدارة المناديب'),
+          for (final r in c.reps)
+            Card(
+              child: ListTile(
+                leading: const CircleAvatar(child: Icon(Icons.person_outline)),
+                title: Text(r.displayName,
+                    style: const TextStyle(fontWeight: FontWeight.bold)),
+                subtitle: Text(r.active ? 'نشط' : 'موقوف'),
+                trailing: Switch(
+                  value: r.active,
+                  onChanged: (v) async {
+                    final err = await c.managerSetRepActive(r.userId, v);
+                    if (context.mounted) {
+                      showMsg(context,
+                          err ?? (v ? 'اتفعّل المندوب' : 'اتوقف المندوب'),
+                          error: err != null);
+                    }
+                  },
+                ),
+              ),
+            ),
+        ],
+        const SectionTitle('الحساب'),
+        if (c.demoMode)
+          Card(
+            child: ListTile(
+              leading: const Icon(Icons.swap_horiz),
+              title: Text(c.isSupplier
+                  ? 'شوف التطبيق بعين المندوب'
+                  : 'شوف التطبيق بعين المورد'),
+              subtitle: const Text('في الوضع التجريبي بس، عشان تجرب الطرفين'),
+              onTap: c.switchDemoRole,
+            ),
+          ),
+        Card(
+          child: ListTile(
+            leading: const Icon(Icons.logout),
+            title: const Text('تسجيل خروج'),
+            onTap: () async {
+              final ok = await confirmDialog(
+                  context, 'تسجيل خروج', 'متأكد إنك عاوز تخرج؟', 'خروج');
+              if (ok) await c.signOut();
+            },
+          ),
+        ),
+        const SizedBox(height: 12),
+        Text('عهدة ٠٫١ — الكميات هي الأساس، والفلوس اختيارية لو السعر مش مدخل.',
+            textAlign: TextAlign.center,
+            style: TextStyle(
+                color: Theme.of(context).colorScheme.onSurfaceVariant)),
+      ],
+    );
+  }
+}
+
+// ================= السجل اليومي (يوم بيوم) =================
+class DailyPage extends StatefulWidget {
+  final AppController c;
+  const DailyPage({super.key, required this.c});
+  @override
+  State<DailyPage> createState() => _DailyPageState();
+}
+
+class _DailyPageState extends State<DailyPage> {
+  late DateTime day;
+  String? repId;
+
+  @override
+  void initState() {
+    super.initState();
+    final now = cairoNow();
+    day = DateTime(now.year, now.month, now.day);
+  }
+
+  String get _effectiveRepId {
+    final c = widget.c;
+    if (!c.isSupplier) return c.me!.userId;
+    if (repId != null && c.reps.any((r) => r.userId == repId)) return repId!;
+    return c.reps.isNotEmpty ? c.reps.first.userId : '';
+  }
+
+  String _summaryText() {
+    final c = widget.c;
+    final rid = _effectiveRepId;
+    final t = c.dayTotals(rid, day);
+    final closing = c.closings
+        .where((x) => x.repId == rid && sameDay(x.date, day))
+        .fold<DayClosing?>(null, (a, b) => a ?? b);
+    return [
+      'سجل يوم ${fmtDate(day)} — ${c.memberName(rid)}',
+      'النشاط: ${c.business?.name ?? ''}',
+      'اتحمّل واستلم: ${fmtQty(t['loaded']!)} وحدة',
+      'اتباع: ${fmtQty(t['sold']!)} وحدة',
+      'مرتجع عملاء: ${fmtQty(t['customer_return']!)} • مرتجع للمورد: ${fmtQty(t['supplier_return']!)} • تالف: ${fmtQty(t['damaged']!)}',
+      'باقي في العربية آخر اليوم: ${fmtQty(_remainingAtDayEnd(rid))} وحدة',
+      'نقدي: ${fmtMoney(t['cash']!)} • آجل: ${fmtMoney(t['credit']!)} • تحصيل: ${fmtMoney(t['collected']!)}',
+      'الإقفال: ${closing?.status.label ?? 'لسه ما اتقفلش'}',
+    ].join('\n');
+  }
+
+  double _remainingAtDayEnd(String rid) {
+    final end =
+        day.add(const Duration(days: 1)).subtract(const Duration(seconds: 1));
+    var total = 0.0;
+    for (final p in widget.c.activeProducts) {
+      total += widget.c.balanceAt(rid, p.id, end);
+    }
+    return total;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = widget.c;
+    final rid = _effectiveRepId;
+    final isToday = sameDay(day, cairoNow());
+    final dayLoads = c.loads
+        .where((l) =>
+            l.repId == rid &&
+            (sameDay(l.createdAt, day) ||
+                (l.confirmedAt != null && sameDay(l.confirmedAt!, day))))
+        .toList();
+    final dayMovements = c.movements
+        .where((m) => m.repId == rid && sameDay(m.createdAt, day))
+        .toList()
+      ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
+    final totals = rid.isEmpty ? <String, double>{} : c.dayTotals(rid, day);
+    final closing = c.closings
+        .where((x) => x.repId == rid && sameDay(x.date, day))
+        .fold<DayClosing?>(null, (a, b) => a ?? b);
+    final approved = closing?.status == ClosingStatus.approved;
+
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        Row(
+          children: [
+            IconButton.filledTonal(
+              icon: const Icon(Icons.chevron_right),
+              tooltip: 'اليوم اللي قبله',
+              onPressed: () =>
+                  setState(() => day = day.subtract(const Duration(days: 1))),
+            ),
+            Expanded(
+              child: TextButton.icon(
+                icon: const Icon(Icons.calendar_month_outlined),
+                label: Text('${fmtDate(day)}${isToday ? ' (النهارده)' : ''}',
+                    style: const TextStyle(
+                        fontSize: 18, fontWeight: FontWeight.bold)),
+                onPressed: () async {
+                  final picked = await showDatePicker(
+                    context: context,
+                    initialDate: day,
+                    firstDate: DateTime(2024),
+                    lastDate: cairoNow().add(const Duration(days: 1)),
+                  );
+                  if (picked != null) {
+                    setState(() =>
+                        day = DateTime(picked.year, picked.month, picked.day));
+                  }
+                },
+              ),
+            ),
+            IconButton.filledTonal(
+              icon: const Icon(Icons.chevron_left),
+              tooltip: 'اليوم اللي بعده',
+              onPressed: isToday
+                  ? null
+                  : () =>
+                      setState(() => day = day.add(const Duration(days: 1))),
+            ),
+          ],
+        ),
+        const Text('حد اليوم بتوقيت القاهرة', textAlign: TextAlign.center),
+        if (c.isSupplier && c.reps.isNotEmpty) ...[
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 8,
+            children: [
+              for (final r in c.reps)
+                ChoiceChip(
+                  label: Text(r.displayName),
+                  selected: rid == r.userId,
+                  onSelected: (_) => setState(() => repId = r.userId),
+                ),
+            ],
+          ),
+        ],
+        if (rid.isEmpty)
+          const EmptyState(
+              icon: Icons.people_outline,
+              title: 'مفيش مناديب',
+              subtitle: 'ادعُ مندوب الأول.')
+        else ...[
+          const SectionTitle('ملخص اليوم'),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                children: [
+                  _row(
+                      'اتحمّل واستلم', '${fmtQty(totals['loaded'] ?? 0)} وحدة'),
+                  _row('اتباع', '${fmtQty(totals['sold'] ?? 0)} وحدة'),
+                  _row('مرتجع من عملاء',
+                      '${fmtQty(totals['customer_return'] ?? 0)} وحدة'),
+                  _row('مرتجع للمورد',
+                      '${fmtQty(totals['supplier_return'] ?? 0)} وحدة'),
+                  _row('تالف', '${fmtQty(totals['damaged'] ?? 0)} وحدة'),
+                  const Divider(),
+                  _row('باقي في العربية آخر اليوم',
+                      '${fmtQty(_remainingAtDayEnd(rid))} وحدة',
+                      bold: true),
+                  _row('نقدي', fmtMoney(totals['cash'] ?? 0)),
+                  _row('آجل', fmtMoney(totals['credit'] ?? 0)),
+                  _row('تحصيل', fmtMoney(totals['collected'] ?? 0)),
+                  const Divider(),
+                  _row('حالة الإقفال', closing?.status.label ?? 'لسه ما اتقفلش',
+                      bold: true),
+                  if (approved)
+                    const Text(
+                        'اليوم ده معتمد ومقفول — أي تصحيح بيتم بحركة تصحيحية جديدة بسببها، مش بتعديل القديم.'),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton.icon(
+                  icon: const Icon(Icons.share_outlined),
+                  label: const Text('مشاركة / نسخ ملخص اليوم'),
+                  onPressed: () async {
+                    await Clipboard.setData(
+                        ClipboardData(text: _summaryText()));
+                    if (context.mounted) {
+                      showMsg(context, 'اتنسخ ملخص اليوم، الصقه في أي مكان');
+                    }
+                  },
+                ),
+              ),
+            ],
+          ),
+          if (!c.isSupplier && isToday && !approved) ...[
+            const SizedBox(height: 10),
+            FilledButton.icon(
+              icon: const Icon(Icons.fact_check_outlined),
+              label: const Text('اقفل يومية النهارده وابعتها للمدير'),
+              onPressed: () async {
+                final noteCtrl = TextEditingController();
+                final ok = await showDialog<bool>(
+                  context: context,
+                  builder: (ctx) => AlertDialog(
+                    title: const Text('إقفال اليومية'),
+                    content: TextField(
+                      controller: noteCtrl,
+                      decoration: const InputDecoration(
+                          labelText: 'ملاحظة / فروقات (اختياري)'),
+                      maxLines: 3,
+                    ),
+                    actions: [
+                      TextButton(
+                          onPressed: () => Navigator.pop(ctx, false),
+                          child: const Text('رجوع')),
+                      FilledButton(
+                          onPressed: () => Navigator.pop(ctx, true),
+                          child: const Text('ابعت الإقفال')),
+                    ],
+                  ),
+                );
+                if (ok != true || !context.mounted) return;
+                final err = await c.submitClosing(
+                    noteCtrl.text.trim().isEmpty ? null : noteCtrl.text.trim());
+                if (context.mounted) {
+                  showMsg(context, err ?? 'اتبعت الإقفال للمدير',
+                      error: err != null);
+                }
+              },
+            ),
+          ],
+          if (closing != null) ...[
+            const SectionTitle('إقفال اليوم ده'),
+            ClosingTile(c: c, closing: closing),
+          ],
+          const SectionTitle('تحميلات اليوم'),
+          if (dayLoads.isEmpty)
+            const EmptyState(
+                icon: Icons.add_box_outlined,
+                title: 'مفيش تحميلات في اليوم ده',
+                subtitle: '')
+          else
+            for (final l in dayLoads)
+              LoadTile(c: c, load: l, showRep: c.isSupplier),
+          const SectionTitle('حركات اليوم بالترتيب'),
+          if (dayMovements.isEmpty)
+            const EmptyState(
+                icon: Icons.receipt_long_outlined,
+                title: 'مفيش حركات في اليوم ده',
+                subtitle: '')
+          else
+            for (final m in dayMovements) MovementTile(c: c, m: m),
+        ],
+      ],
+    );
+  }
+
+  Widget _row(String label, String value, {bool bold = false}) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 5),
+      child: Row(
+        children: [
+          Expanded(child: Text(label)),
+          Text(value,
+              style: TextStyle(
+                  fontWeight: bold ? FontWeight.bold : FontWeight.w600,
+                  fontSize: 16)),
+        ],
+      ),
+    );
+  }
+}
+
+// ================= لوحة السوبر أدمن =================
+class AdminPage extends StatelessWidget {
+  final AppController c;
+  const AdminPage({super.key, required this.c});
+
+  int _count(String key) => (c.adminOverview?[key] as num?)?.toInt() ?? 0;
+  List<Map<String, dynamic>> _list(String key) =>
+      ((c.adminOverview?[key] as List?) ?? const [])
+          .map((e) => Map<String, dynamic>.from(e as Map))
+          .toList();
+
+  @override
+  Widget build(BuildContext context) {
+    final businesses = _list('businesses');
+    final users = _list('users');
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        GridView.count(
+          crossAxisCount: 2,
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          mainAxisSpacing: 10,
+          crossAxisSpacing: 10,
+          childAspectRatio: 1.25,
+          children: [
+            StatCard(
+                label: 'نشاطات',
+                value: '${_count('businesses_count')}',
+                icon: Icons.storefront_outlined),
+            StatCard(
+                label: 'مستخدمين',
+                value: '${_count('users_count')}',
+                icon: Icons.people_outline),
+            StatCard(
+                label: 'مدراء',
+                value: '${_count('managers_count')}',
+                icon: Icons.warehouse_outlined),
+            StatCard(
+                label: 'مناديب',
+                value: '${_count('reps_count')}',
+                icon: Icons.local_shipping_outlined),
+          ],
+        ),
+        const SectionTitle('النشاطات'),
+        if (businesses.isEmpty)
+          const EmptyState(
+              icon: Icons.storefront_outlined,
+              title: 'مفيش نشاطات لسه',
+              subtitle: '')
+        else
+          for (final b in businesses)
+            Card(
+              child: ListTile(
+                leading: const Icon(Icons.storefront_outlined),
+                title: Text(b['name']?.toString() ?? '',
+                    style: const TextStyle(fontWeight: FontWeight.bold)),
+                subtitle: Text(
+                    '${b['members_count'] ?? ''} عضو • ${b['active'] == false ? 'موقوف' : 'نشط'}'),
+                trailing: Switch(
+                  value: b['active'] != false,
+                  onChanged: (v) async {
+                    final err =
+                        await c.adminSetBusinessActive(b['id'].toString(), v);
+                    if (context.mounted) {
+                      showMsg(context,
+                          err ?? (v ? 'اتفعّل النشاط' : 'اتوقف النشاط'),
+                          error: err != null);
+                    }
+                  },
+                ),
+              ),
+            ),
+        const SectionTitle('المستخدمون والصلاحيات'),
+        if (users.isEmpty)
+          const EmptyState(
+              icon: Icons.people_outline, title: 'مفيش مستخدمين', subtitle: '')
+        else
+          for (final u in users) _userTile(context, u),
+        const SectionTitle('سجل التدخلات الإدارية'),
+        if (c.auditEntries.isEmpty)
+          const EmptyState(
+              icon: Icons.history,
+              title: 'مفيش تدخلات مسجلة',
+              subtitle: 'كل ترقية أو إيقاف هيتسجل هنا.')
+        else
+          for (final a in c.auditEntries)
+            Card(
+              child: ListTile(
+                leading: const Icon(Icons.history),
+                title: Text(a['action']?.toString() ?? ''),
+                subtitle:
+                    Text('${a['created_at'] ?? ''}\n${a['details'] ?? ''}'),
+                isThreeLine: true,
+              ),
+            ),
+      ],
+    );
+  }
+
+  Widget _userTile(BuildContext context, Map<String, dynamic> u) {
+    final userId = u['id']?.toString() ?? '';
+    final businessId = u['business_id']?.toString() ?? c.business?.id ?? '';
+    final role = u['role']?.toString();
+    final isManager = role == 'supplier';
+    final isSuper = u['is_super_admin'] == true;
+    final active = u['active'] != false;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                const CircleAvatar(child: Icon(Icons.person_outline)),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(u['display_name']?.toString() ?? 'بدون اسم',
+                          style: const TextStyle(fontWeight: FontWeight.bold)),
+                      Text([
+                        if ((u['email']?.toString() ?? '').isNotEmpty)
+                          u['email'].toString(),
+                        if (isSuper)
+                          'سوبر أدمن'
+                        else if (isManager)
+                          'مدير'
+                        else
+                          'مندوب',
+                        active ? 'نشط' : 'موقوف',
+                      ].join(' • ')),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                if (!isManager)
+                  FilledButton.tonalIcon(
+                    icon: const Icon(Icons.arrow_upward),
+                    label: const Text('ارفع لمدير'),
+                    onPressed: () async {
+                      final err = await c.adminPromote(userId, businessId);
+                      if (context.mounted) {
+                        showMsg(context, err ?? 'بقى مدير', error: err != null);
+                      }
+                    },
+                  )
+                else
+                  OutlinedButton.icon(
+                    icon: const Icon(Icons.arrow_downward),
+                    label: const Text('نزّل لمندوب'),
+                    onPressed: () async {
+                      final err = await c.adminDemote(userId, businessId);
+                      if (context.mounted) {
+                        showMsg(context, err ?? 'بقى مندوب',
+                            error: err != null);
+                      }
+                    },
+                  ),
+                OutlinedButton.icon(
+                  icon: Icon(active
+                      ? Icons.block_outlined
+                      : Icons.check_circle_outline),
+                  label: Text(active ? 'إيقاف' : 'تفعيل'),
+                  onPressed: () async {
+                    final err = await c.adminSetMemberActive(
+                        userId, businessId, !active);
+                    if (context.mounted) {
+                      showMsg(context, err ?? (active ? 'اتوقف' : 'اتفعّل'),
+                          error: err != null);
+                    }
+                  },
+                ),
+                OutlinedButton.icon(
+                  icon: const Icon(Icons.admin_panel_settings_outlined),
+                  label: Text(isSuper ? 'سحب سوبر أدمن' : 'منح سوبر أدمن'),
+                  onPressed: () async {
+                    final ok = await confirmDialog(
+                      context,
+                      isSuper ? 'سحب السوبر أدمن' : 'منح السوبر أدمن',
+                      'السوبر أدمن يقدر يدير كل النشاطات والصلاحيات. متأكد؟',
+                      'متأكد',
+                    );
+                    if (!ok || !context.mounted) return;
+                    final err = await c.adminSetSuperAdmin(userId, !isSuper);
+                    if (context.mounted) {
+                      showMsg(context, err ?? 'اتنفذت', error: err != null);
+                    }
+                  },
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

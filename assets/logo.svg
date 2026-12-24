@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024" role="img" aria-label="عهدة">
+  <defs>
+    <linearGradient id="badge" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0e6b5c"/>
+      <stop offset="1" stop-color="#073b42"/>
+    </linearGradient>
+    <clipPath id="badgeClip">
+      <rect x="92" y="92" width="840" height="840" rx="190"/>
+    </clipPath>
+  </defs>
+
+  <!-- light background (full bleed, safe for launcher masking) -->
+  <rect x="0" y="0" width="1024" height="1024" fill="#fff6e9"/>
+
+  <!-- badge -->
+  <rect x="92" y="92" width="840" height="840" rx="190" fill="url(#badge)"/>
+  <g clip-path="url(#badgeClip)">
+    <circle cx="512" cy="500" r="310" fill="#ffffff" opacity="0.08"/>
+  </g>
+
+  <!-- cargo box with a big check -->
+  <rect x="205" y="300" width="430" height="300" rx="36" fill="#fff6e9"/>
+  <polyline points="300,455 400,550 560,370" fill="none" stroke="#f07d2b"
+            stroke-width="64" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- cab -->
+  <path d="M635 600 V420 h95 l95 95 v85 z" fill="#f07d2b"/>
+  <polygon points="665,450 715,450 775,510 665,510" fill="#dff3ee"/>
+
+  <!-- chassis and wheels -->
+  <rect x="205" y="600" width="620" height="34" rx="17" fill="#073b42"/>
+  <circle cx="335" cy="670" r="72" fill="#073b42"/>
+  <circle cx="335" cy="670" r="30" fill="#fff6e9"/>
+  <circle cx="705" cy="670" r="72" fill="#073b42"/>
+  <circle cx="705" cy="670" r="30" fill="#fff6e9"/>
+
+  <!-- road dashes -->
+  <g fill="#fff6e9" opacity="0.55">
+    <rect x="250" y="778" width="110" height="22" rx="11"/>
+    <rect x="457" y="778" width="110" height="22" rx="11"/>
+    <rect x="664" y="778" width="110" height="22" rx="11"/>
+  </g>
+</svg>

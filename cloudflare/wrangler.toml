@@ -1,0 +1,13 @@
+# عهدة — Cloudflare Worker (landing page + health/version endpoints)
+# No secrets here. DOWNLOAD_URL is a public link, not a secret.
+name = "ohda"
+main = "src/index.js"
+compatibility_date = "2024-11-01"
+workers_dev = true
+
+[vars]
+# Public download link shown on the landing page and returned by /api/version.
+# Point it at the GitHub Releases page once the repo exists, e.g.:
+# DOWNLOAD_URL = "https://github.com/<owner>/<repo>/releases/latest"
+# Leave empty to hide the download button.
+DOWNLOAD_URL = ""

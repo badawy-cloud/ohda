@@ -1,0 +1,1473 @@
+-- ============================================================================
+-- عهدة (Ohda) — initial schema
+-- Supplier loads a sales rep's car; the rep confirms receipt, records
+-- sales / returns / damaged / collections, and submits a day closing
+-- that the supplier approves or returns.
+--
+-- Idempotent: safe to run twice (create table/index if not exists,
+-- drop policy/trigger if exists before create, create or replace functions).
+-- No secrets. Run in the Supabase SQL editor or via `supabase db push`.
+--
+-- RPC signatures (call these from the app, not direct writes, for anything
+-- that must enforce rules):
+--   create_business(p_name text, p_display_name text)            -> jsonb
+--   join_business(p_invite_code text, p_display_name text)       -> jsonb
+--   confirm_load(p_load_id uuid)                                 -> loads
+--   record_movement(p_business_id uuid, p_rep_id uuid, p_product_id uuid,
+--                   p_movement_type text, p_quantity numeric,
+--                   p_unit_price numeric default null,
+--                   p_total_amount numeric default null,
+--                   p_payment_type text default null,
+--                   p_customer_name text default null,
+--                   p_note text default null,
+--                   p_client_op_id text default null)            -> movements
+--   reverse_movement(p_movement_id uuid, p_note text default null)
+--                                                                -> movements
+--   submit_day_closing(p_business_id uuid, p_closing_date date,
+--                      p_totals jsonb default '{}', p_note text default null)
+--                                                                -> day_closings
+--   review_day_closing(p_closing_id uuid, p_approve boolean,
+--                      p_note text default null)                 -> day_closings
+--   get_car_balance(p_business_id uuid, p_rep_id uuid default null)
+--                                                                -> table
+--   view public.rep_stock_balances (security_invoker, RLS applies)
+--
+-- Movement quantity semantics:
+--   sale / customer_return / supplier_return / damaged : quantity > 0
+--   collection  : quantity = 0, product_id may be null, total_amount > 0
+--   adjustment  : quantity is signed (+ adds stock, - removes stock)
+--   reversal    : quantity is the signed stock delta that undoes the
+--                 original movement; total_amount is negated. Created only
+--                 by reverse_movement(). Movements are never updated/deleted.
+-- Car balance per rep/product =
+--   confirmed loads - sale + customer_return - supplier_return - damaged
+--   + adjustment + reversal
+-- ============================================================================
+
+-- ----------------------------------------------------------------------------
+-- Tables
+-- ----------------------------------------------------------------------------
+
+create table if not exists public.profiles (
+  id           uuid primary key references auth.users (id) on delete cascade,
+  display_name text check (display_name is null or char_length(btrim(display_name)) between 1 and 80),
+  phone        text check (phone is null or char_length(btrim(phone)) between 3 and 32),
+  created_at   timestamptz not null default now(),
+  updated_at   timestamptz not null default now()
+);
+
+create table if not exists public.businesses (
+  id          uuid primary key default gen_random_uuid(),
+  name        text not null check (char_length(btrim(name)) between 1 and 120),
+  owner_id    uuid not null references auth.users (id) on delete restrict,
+  invite_code text not null unique check (char_length(invite_code) between 8 and 32),
+  created_at  timestamptz not null default now(),
+  updated_at  timestamptz not null default now()
+);
+
+create table if not exists public.business_members (
+  business_id  uuid not null references public.businesses (id) on delete cascade,
+  user_id      uuid not null references auth.users (id) on delete cascade,
+  role         text not null check (role in ('supplier', 'rep')),
+  display_name text check (display_name is null or char_length(btrim(display_name)) between 1 and 80),
+  active       boolean not null default true,
+  created_at   timestamptz not null default now(),
+  updated_at   timestamptz not null default now(),
+  primary key (business_id, user_id)
+);
+
+create table if not exists public.products (
+  id          uuid primary key default gen_random_uuid(),
+  business_id uuid not null references public.businesses (id) on delete cascade,
+  name        text not null check (char_length(btrim(name)) between 1 and 160),
+  unit        text not null default 'قطعة' check (char_length(btrim(unit)) between 1 and 40),
+  sale_price  numeric(14, 2) check (sale_price is null or sale_price >= 0),
+  active      boolean not null default true,
+  created_by  uuid references auth.users (id) on delete set null default auth.uid(),
+  created_at  timestamptz not null default now(),
+  updated_at  timestamptz not null default now(),
+  -- target for composite FKs that keep product + business consistent
+  unique (business_id, id)
+);
+
+-- (business_id, rep_id) references business_members: a load/movement/closing
+-- can only exist for someone who is (or was) a member of that business.
+create table if not exists public.loads (
+  id           uuid primary key default gen_random_uuid(),
+  business_id  uuid not null,
+  rep_id       uuid not null,
+  created_by   uuid references auth.users (id) on delete set null default auth.uid(),
+  status       text not null default 'pending'
+               check (status in ('pending', 'confirmed', 'cancelled')),
+  note         text check (note is null or char_length(note) <= 1000),
+  created_at   timestamptz not null default now(),
+  confirmed_at timestamptz,
+  unique (business_id, id),
+  foreign key (business_id, rep_id)
+    references public.business_members (business_id, user_id) on delete restrict,
+  check (status = 'confirmed' or confirmed_at is null)
+);
+
+create table if not exists public.load_items (
+  id         uuid primary key default gen_random_uuid(),
+  load_id    uuid not null references public.loads (id) on delete cascade,
+  product_id uuid not null references public.products (id) on delete restrict,
+  quantity   numeric(14, 3) not null check (quantity > 0),
+  created_at timestamptz not null default now(),
+  unique (load_id, product_id)
+);
+
+create table if not exists public.movements (
+  id            uuid primary key default gen_random_uuid(),
+  business_id   uuid not null,
+  rep_id        uuid not null,
+  product_id    uuid,
+  type          text not null check (type in (
+                  'sale', 'customer_return', 'supplier_return', 'damaged',
+                  'collection', 'adjustment', 'reversal')),
+  quantity      numeric(14, 3) not null default 0,
+  unit_price    numeric(14, 2) check (unit_price is null or unit_price >= 0),
+  total_amount  numeric(14, 2),
+  payment_type  text check (payment_type is null or payment_type in ('cash', 'credit')),
+  customer_name text check (customer_name is null or char_length(btrim(customer_name)) between 1 and 160),
+  note          text check (note is null or char_length(note) <= 1000),
+  client_op_id  text unique check (client_op_id is null or char_length(btrim(client_op_id)) between 1 and 128),
+  reverses_id   uuid references public.movements (id) on delete restrict,
+  created_by    uuid references auth.users (id) on delete set null,
+  created_at    timestamptz not null default now(),
+  foreign key (business_id, rep_id)
+    references public.business_members (business_id, user_id) on delete restrict,
+  -- product must belong to the same business (skipped when product_id is null)
+  foreign key (business_id, product_id)
+    references public.products (business_id, id) on delete restrict,
+  check (type = 'collection' or product_id is not null),
+  check ((type = 'reversal') = (reverses_id is not null)),
+  check (
+    (type = 'collection' and quantity = 0)
+    or (type = 'adjustment' and quantity <> 0)
+    or (type = 'reversal')
+    or (type in ('sale', 'customer_return', 'supplier_return', 'damaged') and quantity > 0)
+  ),
+  check (type = 'reversal' or total_amount is null or total_amount >= 0)
+);
+
+create table if not exists public.day_closings (
+  id           uuid primary key default gen_random_uuid(),
+  business_id  uuid not null,
+  rep_id       uuid not null,
+  closing_date date not null,
+  status       text not null default 'submitted'
+               check (status in ('submitted', 'approved', 'returned')),
+  totals       jsonb not null default '{}'::jsonb
+               check (jsonb_typeof(totals) = 'object'),
+  note         text check (note is null or char_length(note) <= 1000),
+  review_note  text check (review_note is null or char_length(review_note) <= 1000),
+  submitted_at timestamptz not null default now(),
+  reviewed_at  timestamptz,
+  created_at   timestamptz not null default now(),
+  updated_at   timestamptz not null default now(),
+  unique (business_id, rep_id, closing_date),
+  foreign key (business_id, rep_id)
+    references public.business_members (business_id, user_id) on delete restrict
+);
+
+-- ----------------------------------------------------------------------------
+-- Indexes
+-- ----------------------------------------------------------------------------
+
+create index if not exists idx_businesses_owner
+  on public.businesses (owner_id);
+create index if not exists idx_business_members_user
+  on public.business_members (user_id);
+create index if not exists idx_business_members_business_role
+  on public.business_members (business_id, role) where active;
+create index if not exists idx_products_business_active
+  on public.products (business_id, active);
+create index if not exists idx_loads_business_rep_status
+  on public.loads (business_id, rep_id, status);
+create index if not exists idx_loads_rep_status
+  on public.loads (rep_id, status);
+create index if not exists idx_load_items_load
+  on public.load_items (load_id);
+create index if not exists idx_load_items_product
+  on public.load_items (product_id);
+create index if not exists idx_movements_business_rep_created
+  on public.movements (business_id, rep_id, created_at desc);
+create index if not exists idx_movements_business_created
+  on public.movements (business_id, created_at desc);
+create index if not exists idx_movements_rep_product
+  on public.movements (business_id, rep_id, product_id);
+-- a movement can be reversed at most once
+create unique index if not exists uq_movements_reverses
+  on public.movements (reverses_id) where reverses_id is not null;
+create index if not exists idx_day_closings_business_status_date
+  on public.day_closings (business_id, status, closing_date desc);
+create index if not exists idx_day_closings_rep_date
+  on public.day_closings (rep_id, closing_date desc);
+
+-- ----------------------------------------------------------------------------
+-- Helper functions (security definer, fixed empty search_path, fully qualified)
+-- Used by RLS policies, so they must bypass RLS themselves to avoid recursion.
+-- ----------------------------------------------------------------------------
+
+create or replace function public.is_member(p_business_id uuid)
+returns boolean
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+begin
+  if auth.uid() is null or p_business_id is null then
+    return false;
+  end if;
+  return exists (
+    select 1 from public.business_members bm
+    where bm.business_id = p_business_id
+      and bm.user_id = auth.uid()
+      and bm.active
+  );
+end;
+$$;
+
+create or replace function public.is_supplier(p_business_id uuid)
+returns boolean
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+begin
+  if auth.uid() is null or p_business_id is null then
+    return false;
+  end if;
+  return exists (
+    select 1 from public.business_members bm
+    where bm.business_id = p_business_id
+      and bm.user_id = auth.uid()
+      and bm.role = 'supplier'
+      and bm.active
+  );
+end;
+$$;
+
+-- Is p_user_id (default: caller) an active rep of the business?
+create or replace function public.is_rep(p_business_id uuid, p_user_id uuid default null)
+returns boolean
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+declare
+  v_user_id uuid := coalesce(p_user_id, auth.uid());
+begin
+  if v_user_id is null or p_business_id is null then
+    return false;
+  end if;
+  return exists (
+    select 1 from public.business_members bm
+    where bm.business_id = p_business_id
+      and bm.user_id = v_user_id
+      and bm.role = 'rep'
+      and bm.active
+  );
+end;
+$$;
+
+-- Internal: current car balance for one rep/product. NOT granted to
+-- authenticated (it would bypass RLS); only definer RPCs / the view call it.
+create or replace function public.rep_product_balance(
+  p_business_id uuid, p_rep_id uuid, p_product_id uuid)
+returns numeric
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+declare
+  v_loaded numeric;
+  v_moved  numeric;
+begin
+  select coalesce(sum(li.quantity), 0) into v_loaded
+  from public.loads l
+  join public.load_items li on li.load_id = l.id
+  where l.business_id = p_business_id
+    and l.rep_id = p_rep_id
+    and l.status = 'confirmed'
+    and li.product_id = p_product_id;
+
+  select coalesce(sum(case m.type
+           when 'sale'            then -m.quantity
+           when 'customer_return' then  m.quantity
+           when 'supplier_return' then -m.quantity
+           when 'damaged'         then -m.quantity
+           when 'collection'      then  0
+           when 'adjustment'      then  m.quantity
+           when 'reversal'        then  m.quantity
+           else 0 end), 0) into v_moved
+  from public.movements m
+  where m.business_id = p_business_id
+    and m.rep_id = p_rep_id
+    and m.product_id = p_product_id;
+
+  return v_loaded + v_moved;
+end;
+$$;
+
+-- ----------------------------------------------------------------------------
+-- Trigger functions
+-- ----------------------------------------------------------------------------
+
+create or replace function public.set_updated_at()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+begin
+  new.updated_at := now();
+  return new;
+end;
+$$;
+
+-- Create a profile row when a user signs up. Never blocks signup.
+create or replace function public.handle_new_user()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  begin
+    insert into public.profiles (id, display_name, phone)
+    values (
+      new.id,
+      nullif(btrim(coalesce(new.raw_user_meta_data ->> 'display_name',
+                            new.raw_user_meta_data ->> 'full_name', '')), ''),
+      nullif(btrim(coalesce(new.phone, '')), '')
+    )
+    on conflict (id) do nothing;
+  exception when others then
+    -- profile creation must never break auth signup; RPCs upsert it later
+    null;
+  end;
+  return new;
+end;
+$$;
+
+create or replace function public.guard_business_update()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+begin
+  if new.id <> old.id or new.owner_id <> old.owner_id then
+    raise exception 'business id/owner cannot be changed'
+      using errcode = '42501', hint = 'immutable_business_owner';
+  end if;
+  return new;
+end;
+$$;
+
+create or replace function public.guard_member_change()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+declare
+  v_is_owner boolean;
+  v_suppliers integer;
+begin
+  select exists (
+    select 1 from public.businesses b
+    where b.id = old.business_id and b.owner_id = old.user_id
+  ) into v_is_owner;
+
+  if tg_op = 'DELETE' then
+    if v_is_owner then
+      raise exception 'the business owner cannot be removed'
+        using errcode = '42501', hint = 'owner_cannot_be_removed';
+    end if;
+    return old;
+  end if;
+
+  if new.business_id <> old.business_id or new.user_id <> old.user_id then
+    raise exception 'membership identity cannot be changed'
+      using errcode = '42501', hint = 'immutable_membership';
+  end if;
+
+  if v_is_owner and (new.role <> 'supplier' or not new.active) then
+    raise exception 'the business owner must stay an active supplier'
+      using errcode = '42501', hint = 'owner_must_stay_supplier';
+  end if;
+
+  if old.role = 'supplier' and old.active
+     and (new.role <> 'supplier' or not new.active) then
+    select count(*) into v_suppliers
+    from public.business_members bm
+    where bm.business_id = old.business_id
+      and bm.role = 'supplier' and bm.active;
+    if v_suppliers <= 1 then
+      raise exception 'a business must keep at least one active supplier'
+        using errcode = '42501', hint = 'last_supplier';
+    end if;
+  end if;
+  return new;
+end;
+$$;
+
+create or replace function public.guard_load_update()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+begin
+  if new.id <> old.id or new.business_id <> old.business_id
+     or new.created_at <> old.created_at then
+    raise exception 'load identity cannot be changed'
+      using errcode = '42501', hint = 'immutable_load';
+  end if;
+  if old.status <> 'pending' then
+    raise exception 'a confirmed/cancelled load cannot be changed'
+      using errcode = '42501', hint = 'load_not_pending';
+  end if;
+  if new.status = 'confirmed' and old.status = 'pending' then
+    -- only the rep confirms receipt (service_role has no auth.uid())
+    if auth.uid() is not null and auth.uid() <> old.rep_id then
+      raise exception 'only the rep can confirm this load'
+        using errcode = '42501', hint = 'only_rep_confirms';
+    end if;
+    new.confirmed_at := coalesce(new.confirmed_at, now());
+  elsif new.status <> 'confirmed' then
+    new.confirmed_at := null;
+  end if;
+  return new;
+end;
+$$;
+
+create or replace function public.guard_load_item()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+declare
+  v_load public.loads;
+  v_product_business uuid;
+begin
+  select l.* into v_load
+  from public.loads l
+  where l.id = coalesce(new.load_id, old.load_id);
+  if not found then
+    return coalesce(new, old); -- let the FK raise the real error
+  end if;
+  if v_load.status <> 'pending' then
+    raise exception 'items of a confirmed/cancelled load cannot be changed'
+      using errcode = '42501', hint = 'load_not_pending';
+  end if;
+  if tg_op <> 'DELETE' then
+    select p.business_id into v_product_business
+    from public.products p where p.id = new.product_id;
+    if v_product_business is distinct from v_load.business_id then
+      raise exception 'product does not belong to the load business'
+        using errcode = '23514', hint = 'product_business_mismatch';
+    end if;
+    return new;
+  end if;
+  return old;
+end;
+$$;
+
+create or replace function public.guard_movement_immutable()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+begin
+  raise exception 'movements are immutable; use reverse_movement'
+    using errcode = '42501', hint = 'movement_immutable';
+end;
+$$;
+
+-- ----------------------------------------------------------------------------
+-- Triggers
+-- ----------------------------------------------------------------------------
+
+drop trigger if exists trg_profiles_updated_at on public.profiles;
+create trigger trg_profiles_updated_at
+  before update on public.profiles
+  for each row execute function public.set_updated_at();
+
+drop trigger if exists trg_businesses_updated_at on public.businesses;
+create trigger trg_businesses_updated_at
+  before update on public.businesses
+  for each row execute function public.set_updated_at();
+
+drop trigger if exists trg_businesses_guard on public.businesses;
+create trigger trg_businesses_guard
+  before update on public.businesses
+  for each row execute function public.guard_business_update();
+
+drop trigger if exists trg_business_members_updated_at on public.business_members;
+create trigger trg_business_members_updated_at
+  before update on public.business_members
+  for each row execute function public.set_updated_at();
+
+drop trigger if exists trg_business_members_guard on public.business_members;
+create trigger trg_business_members_guard
+  before update or delete on public.business_members
+  for each row execute function public.guard_member_change();
+
+drop trigger if exists trg_products_updated_at on public.products;
+create trigger trg_products_updated_at
+  before update on public.products
+  for each row execute function public.set_updated_at();
+
+drop trigger if exists trg_loads_guard on public.loads;
+create trigger trg_loads_guard
+  before update on public.loads
+  for each row execute function public.guard_load_update();
+
+drop trigger if exists trg_load_items_guard on public.load_items;
+create trigger trg_load_items_guard
+  before insert or update or delete on public.load_items
+  for each row execute function public.guard_load_item();
+
+drop trigger if exists trg_movements_immutable on public.movements;
+create trigger trg_movements_immutable
+  before update or delete on public.movements
+  for each row execute function public.guard_movement_immutable();
+
+drop trigger if exists trg_day_closings_updated_at on public.day_closings;
+create trigger trg_day_closings_updated_at
+  before update on public.day_closings
+  for each row execute function public.set_updated_at();
+
+-- Profile on signup + backfill for existing users (only if auth exists and
+-- we are allowed to touch it; otherwise skip with a notice).
+do $$
+begin
+  if to_regclass('auth.users') is not null then
+    begin
+      execute 'drop trigger if exists ohda_on_auth_user_created on auth.users';
+      execute 'create trigger ohda_on_auth_user_created
+                 after insert on auth.users
+                 for each row execute function public.handle_new_user()';
+    exception when insufficient_privilege then
+      raise notice 'ohda: cannot create auth.users trigger (insufficient privilege); profiles will be created by RPCs';
+    end;
+    execute $sql$
+      insert into public.profiles (id, display_name, phone)
+      select u.id,
+             nullif(btrim(coalesce(u.raw_user_meta_data ->> 'display_name',
+                                   u.raw_user_meta_data ->> 'full_name', '')), ''),
+             nullif(btrim(coalesce(u.phone, '')), '')
+      from auth.users u
+      on conflict (id) do nothing
+    $sql$;
+  end if;
+end;
+$$;
+
+-- ----------------------------------------------------------------------------
+-- Row Level Security
+-- Direct writes are allowed only where column-level abuse is impossible.
+-- Movements and day closings have NO direct write policies: they go through
+-- the RPCs below, which validate balance / role / state.
+-- ----------------------------------------------------------------------------
+
+alter table public.profiles         enable row level security;
+alter table public.businesses       enable row level security;
+alter table public.business_members enable row level security;
+alter table public.products         enable row level security;
+alter table public.loads            enable row level security;
+alter table public.load_items       enable row level security;
+alter table public.movements        enable row level security;
+alter table public.day_closings      enable row level security;
+
+-- profiles: own row only (member display names live on business_members)
+drop policy if exists ohda_profiles_select on public.profiles;
+create policy ohda_profiles_select on public.profiles
+  for select to authenticated using (id = auth.uid());
+drop policy if exists ohda_profiles_insert on public.profiles;
+create policy ohda_profiles_insert on public.profiles
+  for insert to authenticated with check (id = auth.uid());
+drop policy if exists ohda_profiles_update on public.profiles;
+create policy ohda_profiles_update on public.profiles
+  for update to authenticated
+  using (id = auth.uid()) with check (id = auth.uid());
+
+-- businesses: members read; supplier edits (name / invite code rotation).
+-- Creation only via create_business(); no direct insert/delete.
+drop policy if exists ohda_businesses_select on public.businesses;
+create policy ohda_businesses_select on public.businesses
+  for select to authenticated using (public.is_member(id));
+drop policy if exists ohda_businesses_update on public.businesses;
+create policy ohda_businesses_update on public.businesses
+  for update to authenticated
+  using (public.is_supplier(id)) with check (public.is_supplier(id));
+
+-- business_members: members see the roster; supplier manages it.
+-- Joining only via join_business() (invite code checked there).
+drop policy if exists ohda_members_select on public.business_members;
+create policy ohda_members_select on public.business_members
+  for select to authenticated using (public.is_member(business_id));
+drop policy if exists ohda_members_insert on public.business_members;
+create policy ohda_members_insert on public.business_members
+  for insert to authenticated with check (public.is_supplier(business_id));
+drop policy if exists ohda_members_update on public.business_members;
+create policy ohda_members_update on public.business_members
+  for update to authenticated
+  using (public.is_supplier(business_id))
+  with check (public.is_supplier(business_id));
+drop policy if exists ohda_members_delete on public.business_members;
+create policy ohda_members_delete on public.business_members
+  for delete to authenticated using (public.is_supplier(business_id));
+
+-- products: members read; supplier manages.
+drop policy if exists ohda_products_select on public.products;
+create policy ohda_products_select on public.products
+  for select to authenticated using (public.is_member(business_id));
+drop policy if exists ohda_products_insert on public.products;
+create policy ohda_products_insert on public.products
+  for insert to authenticated
+  with check (public.is_supplier(business_id) and created_by = auth.uid());
+drop policy if exists ohda_products_update on public.products;
+create policy ohda_products_update on public.products
+  for update to authenticated
+  using (public.is_supplier(business_id))
+  with check (public.is_supplier(business_id));
+drop policy if exists ohda_products_delete on public.products;
+create policy ohda_products_delete on public.products
+  for delete to authenticated using (public.is_supplier(business_id));
+
+-- loads: supplier sees all in the business; rep sees only his own.
+-- Supplier creates (pending only, for an active rep) and may edit/cancel a
+-- pending load. Confirmation only via confirm_load() by the rep.
+drop policy if exists ohda_loads_select on public.loads;
+create policy ohda_loads_select on public.loads
+  for select to authenticated
+  using (public.is_supplier(business_id)
+         or (rep_id = auth.uid() and public.is_member(business_id)));
+drop policy if exists ohda_loads_insert on public.loads;
+create policy ohda_loads_insert on public.loads
+  for insert to authenticated
+  with check (
+    public.is_supplier(business_id)
+    and created_by = auth.uid()
+    and status = 'pending'
+    and confirmed_at is null
+    and public.is_rep(business_id, rep_id)
+  );
+drop policy if exists ohda_loads_update on public.loads;
+create policy ohda_loads_update on public.loads
+  for update to authenticated
+  using (public.is_supplier(business_id) and status = 'pending')
+  with check (
+    public.is_supplier(business_id)
+    and status in ('pending', 'cancelled')
+    and confirmed_at is null
+    -- cancelling stays possible even if the rep was deactivated meanwhile
+    and (status = 'cancelled' or public.is_rep(business_id, rep_id))
+  );
+
+-- load_items: visible with their load; supplier edits while load is pending.
+drop policy if exists ohda_load_items_select on public.load_items;
+create policy ohda_load_items_select on public.load_items
+  for select to authenticated
+  using (exists (
+    select 1 from public.loads l
+    where l.id = load_id
+      and (public.is_supplier(l.business_id)
+           or (l.rep_id = auth.uid() and public.is_member(l.business_id)))
+  ));
+drop policy if exists ohda_load_items_insert on public.load_items;
+create policy ohda_load_items_insert on public.load_items
+  for insert to authenticated
+  with check (exists (
+    select 1 from public.loads l
+    where l.id = load_id and l.status = 'pending'
+      and public.is_supplier(l.business_id)
+  ));
+drop policy if exists ohda_load_items_update on public.load_items;
+create policy ohda_load_items_update on public.load_items
+  for update to authenticated
+  using (exists (
+    select 1 from public.loads l
+    where l.id = load_id and l.status = 'pending'
+      and public.is_supplier(l.business_id)
+  ))
+  with check (exists (
+    select 1 from public.loads l
+    where l.id = load_id and l.status = 'pending'
+      and public.is_supplier(l.business_id)
+  ));
+drop policy if exists ohda_load_items_delete on public.load_items;
+create policy ohda_load_items_delete on public.load_items
+  for delete to authenticated
+  using (exists (
+    select 1 from public.loads l
+    where l.id = load_id and l.status = 'pending'
+      and public.is_supplier(l.business_id)
+  ));
+
+-- movements: supplier sees all in the business; rep sees only his own.
+-- No insert/update/delete policies at all (RPC + reversal only).
+drop policy if exists ohda_movements_select on public.movements;
+create policy ohda_movements_select on public.movements
+  for select to authenticated
+  using (public.is_supplier(business_id)
+         or (rep_id = auth.uid() and public.is_member(business_id)));
+
+-- day_closings: supplier sees all; rep sees his own. Writes via RPCs only.
+drop policy if exists ohda_day_closings_select on public.day_closings;
+create policy ohda_day_closings_select on public.day_closings
+  for select to authenticated
+  using (public.is_supplier(business_id)
+         or (rep_id = auth.uid() and public.is_member(business_id)));
+
+-- ----------------------------------------------------------------------------
+-- RPCs (security definer; every one re-checks auth.uid() and role itself)
+-- ----------------------------------------------------------------------------
+
+create or replace function public.create_business(p_name text, p_display_name text)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_uid      uuid := auth.uid();
+  v_business public.businesses;
+  v_code     text;
+  v_attempt  integer := 0;
+  -- 31 unambiguous characters (no I, L, O, 0, 1); 12 chars ~= 59 bits
+  v_alphabet constant text := 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+begin
+  if v_uid is null then
+    raise exception 'لازم تسجل دخول الأول'
+      using errcode = '42501', hint = 'not_authenticated';
+  end if;
+  if p_name is null or char_length(btrim(p_name)) not between 1 and 120 then
+    raise exception 'اسم النشاط مطلوب' using errcode = '22023', hint = 'invalid_name';
+  end if;
+  if p_display_name is null or char_length(btrim(p_display_name)) not between 1 and 80 then
+    raise exception 'اسمك مطلوب' using errcode = '22023', hint = 'invalid_display_name';
+  end if;
+
+  loop
+    v_attempt := v_attempt + 1;
+    select string_agg(
+             substr(v_alphabet,
+                    (('x' || substr(md5(gen_random_uuid()::text), g * 2 - 1, 2))::bit(8)::integer % 31) + 1,
+                    1),
+             '')
+      into v_code
+      from generate_series(1, 12) as g;
+    begin
+      insert into public.businesses (name, owner_id, invite_code)
+      values (btrim(p_name), v_uid, v_code)
+      returning * into v_business;
+      exit;
+    exception when unique_violation then
+      if v_attempt >= 20 then
+        raise exception 'تعذر إنشاء كود دعوة، حاول تاني'
+          using errcode = 'P0001', hint = 'invite_code_generation_failed';
+      end if;
+    end;
+  end loop;
+
+  insert into public.business_members (business_id, user_id, role, display_name, active)
+  values (v_business.id, v_uid, 'supplier', btrim(p_display_name), true);
+
+  insert into public.profiles (id, display_name)
+  values (v_uid, btrim(p_display_name))
+  on conflict (id) do update
+    set display_name = excluded.display_name, updated_at = now();
+
+  return jsonb_build_object(
+    'business_id', v_business.id,
+    'name', v_business.name,
+    'invite_code', v_business.invite_code,
+    'role', 'supplier'
+  );
+end;
+$$;
+
+create or replace function public.join_business(p_invite_code text, p_display_name text)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_uid      uuid := auth.uid();
+  v_code     text;
+  v_business public.businesses;
+  v_member   public.business_members;
+begin
+  if v_uid is null then
+    raise exception 'لازم تسجل دخول الأول'
+      using errcode = '42501', hint = 'not_authenticated';
+  end if;
+  if p_display_name is null or char_length(btrim(p_display_name)) not between 1 and 80 then
+    raise exception 'اسمك مطلوب' using errcode = '22023', hint = 'invalid_display_name';
+  end if;
+
+  -- accept codes typed with spaces/dashes/lowercase
+  v_code := upper(regexp_replace(coalesce(p_invite_code, ''), '[^A-Za-z0-9]', '', 'g'));
+  if char_length(v_code) < 8 then
+    raise exception 'كود الدعوة غير صحيح' using errcode = '22023', hint = 'invalid_invite_code';
+  end if;
+
+  select b.* into v_business
+  from public.businesses b where b.invite_code = v_code;
+  if not found then
+    raise exception 'كود الدعوة غير صحيح' using errcode = '22023', hint = 'invalid_invite_code';
+  end if;
+
+  select bm.* into v_member
+  from public.business_members bm
+  where bm.business_id = v_business.id and bm.user_id = v_uid;
+  if found then
+    if not v_member.active then
+      -- a deactivated member cannot sneak back in with the code
+      raise exception 'عضويتك موقوفة، كلم المورد'
+        using errcode = '42501', hint = 'membership_inactive';
+    end if;
+    return jsonb_build_object(
+      'business_id', v_business.id, 'name', v_business.name,
+      'role', v_member.role, 'already_member', true);
+  end if;
+
+  begin
+    insert into public.business_members (business_id, user_id, role, display_name, active)
+    values (v_business.id, v_uid, 'rep', btrim(p_display_name), true);
+  exception when unique_violation then
+    -- concurrent join of the same user: treat as already a member
+    select bm.* into v_member
+    from public.business_members bm
+    where bm.business_id = v_business.id and bm.user_id = v_uid;
+    return jsonb_build_object(
+      'business_id', v_business.id, 'name', v_business.name,
+      'role', v_member.role, 'already_member', true);
+  end;
+
+  insert into public.profiles (id, display_name)
+  values (v_uid, btrim(p_display_name))
+  on conflict (id) do update
+    set display_name = excluded.display_name, updated_at = now();
+
+  return jsonb_build_object(
+    'business_id', v_business.id, 'name', v_business.name,
+    'role', 'rep', 'already_member', false);
+end;
+$$;
+
+create or replace function public.confirm_load(p_load_id uuid)
+returns public.loads
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_uid  uuid := auth.uid();
+  v_load public.loads;
+begin
+  if v_uid is null then
+    raise exception 'لازم تسجل دخول الأول'
+      using errcode = '42501', hint = 'not_authenticated';
+  end if;
+
+  select l.* into v_load
+  from public.loads l where l.id = p_load_id
+  for update;
+  -- same error whether it does not exist or is not his load
+  if not found or v_load.rep_id <> v_uid then
+    raise exception 'التحميلة مش موجودة' using errcode = 'P0002', hint = 'load_not_found';
+  end if;
+  if v_load.status = 'confirmed' then
+    return v_load; -- idempotent retry
+  end if;
+  if v_load.status = 'cancelled' then
+    raise exception 'التحميلة دي ملغية' using errcode = 'P0001', hint = 'load_cancelled';
+  end if;
+  if not public.is_rep(v_load.business_id, v_uid) then
+    raise exception 'عضويتك موقوفة، كلم المورد'
+      using errcode = '42501', hint = 'membership_inactive';
+  end if;
+
+  update public.loads
+     set status = 'confirmed', confirmed_at = now()
+   where id = p_load_id
+   returning * into v_load;
+  return v_load;
+end;
+$$;
+
+create or replace function public.record_movement(
+  p_business_id   uuid,
+  p_rep_id        uuid,
+  p_product_id    uuid,
+  p_movement_type text,
+  p_quantity      numeric,
+  p_unit_price    numeric default null,
+  p_total_amount  numeric default null,
+  p_payment_type  text default null,
+  p_customer_name text default null,
+  p_note          text default null,
+  p_client_op_id  text default null
+)
+returns public.movements
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_uid        uuid := auth.uid();
+  v_existing   public.movements;
+  v_product    public.products;
+  v_movement   public.movements;
+  v_quantity   numeric;
+  v_unit_price numeric;
+  v_total      numeric;
+  v_available  numeric;
+  v_needed     numeric;
+begin
+  if v_uid is null then
+    raise exception 'لازم تسجل دخول الأول'
+      using errcode = '42501', hint = 'not_authenticated';
+  end if;
+  if p_client_op_id is null or char_length(btrim(p_client_op_id)) not between 1 and 128 then
+    raise exception 'client_op_id مطلوب عشان ما تتكررش الحركة'
+      using errcode = '22023', hint = 'client_op_id_required';
+  end if;
+  -- the rep records his own movements; a supplier may record on his behalf
+  -- (created_by keeps who actually entered it)
+  if not (public.is_supplier(p_business_id)
+          or (v_uid = p_rep_id and public.is_rep(p_business_id, v_uid))) then
+    raise exception 'مش مسموح تسجل حركة هنا'
+      using errcode = '42501', hint = 'not_authorized';
+  end if;
+
+  v_quantity := case when p_movement_type = 'collection' then 0 else p_quantity end;
+
+  -- idempotent retry: same client_op_id + same core payload returns the row
+  select m.* into v_existing
+  from public.movements m where m.client_op_id = btrim(p_client_op_id);
+  if found then
+    if v_existing.business_id = p_business_id
+       and v_existing.rep_id = p_rep_id
+       and v_existing.type = p_movement_type
+       and v_existing.product_id is not distinct from p_product_id
+       and v_existing.quantity = v_quantity then
+      return v_existing;
+    end if;
+    raise exception 'client_op_id مستخدم في حركة مختلفة'
+      using errcode = '23505', hint = 'client_op_id_conflict';
+  end if;
+
+  if p_movement_type is null or p_movement_type not in (
+       'sale', 'customer_return', 'supplier_return', 'damaged',
+       'collection', 'adjustment') then
+    raise exception 'نوع حركة غير صحيح (العكس من reverse_movement)'
+      using errcode = '22023', hint = 'invalid_movement_type';
+  end if;
+  if not public.is_rep(p_business_id, p_rep_id) then
+    raise exception 'المندوب مش عضو نشط في النشاط'
+      using errcode = '42501', hint = 'rep_not_active';
+  end if;
+  if p_payment_type is not null and p_payment_type not in ('cash', 'credit') then
+    raise exception 'طريقة دفع غير صحيحة' using errcode = '22023', hint = 'invalid_payment_type';
+  end if;
+  if (p_unit_price is not null and p_unit_price < 0)
+     or (p_total_amount is not null and p_total_amount < 0) then
+    raise exception 'السعر/الإجمالي لا يمكن يكون سالب'
+      using errcode = '22023', hint = 'invalid_amount';
+  end if;
+
+  if p_movement_type = 'collection' then
+    if p_total_amount is null or p_total_amount <= 0 then
+      raise exception 'مبلغ التحصيل مطلوب وأكبر من صفر'
+        using errcode = '22023', hint = 'collection_amount_required';
+    end if;
+  elsif p_movement_type = 'adjustment' then
+    if p_quantity is null or p_quantity = 0 then
+      raise exception 'كمية التسوية لازم تكون غير صفر (موجبة أو سالبة)'
+        using errcode = '22023', hint = 'invalid_quantity';
+    end if;
+  else
+    if p_quantity is null or p_quantity <= 0 then
+      raise exception 'الكمية لازم تكون أكبر من صفر'
+        using errcode = '22023', hint = 'invalid_quantity';
+    end if;
+  end if;
+
+  if p_product_id is not null then
+    select p.* into v_product
+    from public.products p
+    where p.id = p_product_id and p.business_id = p_business_id;
+    if not found then
+      raise exception 'المنتج مش موجود في النشاط ده'
+        using errcode = 'P0002', hint = 'product_not_found';
+    end if;
+  elsif p_movement_type <> 'collection' then
+    raise exception 'المنتج مطلوب لنوع الحركة ده'
+      using errcode = '22023', hint = 'product_required';
+  end if;
+
+  if p_movement_type = 'collection' then
+    v_unit_price := p_unit_price;
+    v_total := p_total_amount;
+  else
+    v_unit_price := coalesce(p_unit_price, v_product.sale_price);
+    v_total := coalesce(p_total_amount,
+                        case when v_unit_price is not null
+                             then abs(v_quantity) * v_unit_price end);
+  end if;
+
+  -- serialize stock-affecting writes per rep/product so two concurrent
+  -- sales cannot both pass the balance check
+  if p_product_id is not null then
+    perform pg_advisory_xact_lock(
+      hashtextextended(p_business_id::text || ':' || p_rep_id::text
+                       || ':' || p_product_id::text, 0));
+  end if;
+
+  if p_movement_type in ('sale', 'supplier_return', 'damaged')
+     or (p_movement_type = 'adjustment' and p_quantity < 0) then
+    v_needed := case when p_movement_type = 'adjustment'
+                     then -p_quantity else p_quantity end;
+    v_available := public.rep_product_balance(p_business_id, p_rep_id, p_product_id);
+    if v_needed > v_available then
+      raise exception 'الكمية أكبر من الرصيد المتاح في العربية'
+        using errcode = 'P0001',
+              hint = 'insufficient_stock: available=' || v_available::text
+                     || ' requested=' || v_needed::text;
+    end if;
+  end if;
+
+  begin
+    insert into public.movements (
+      business_id, rep_id, product_id, type, quantity,
+      unit_price, total_amount, payment_type, customer_name, note,
+      client_op_id, created_by)
+    values (
+      p_business_id, p_rep_id, p_product_id, p_movement_type, v_quantity,
+      v_unit_price, v_total, p_payment_type,
+      nullif(btrim(coalesce(p_customer_name, '')), ''),
+      nullif(btrim(coalesce(p_note, '')), ''),
+      btrim(p_client_op_id), v_uid)
+    returning * into v_movement;
+  exception when unique_violation then
+    -- concurrent retry with the same client_op_id won the race
+    select m.* into v_existing
+    from public.movements m where m.client_op_id = btrim(p_client_op_id);
+    if found and v_existing.business_id = p_business_id
+       and v_existing.rep_id = p_rep_id
+       and v_existing.type = p_movement_type then
+      return v_existing;
+    end if;
+    raise;
+  end;
+  return v_movement;
+end;
+$$;
+
+create or replace function public.reverse_movement(
+  p_movement_id uuid, p_note text default null)
+returns public.movements
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_uid       uuid := auth.uid();
+  v_orig      public.movements;
+  v_existing  public.movements;
+  v_reversal  public.movements;
+  v_delta     numeric;
+  v_rev_qty   numeric;
+  v_available numeric;
+begin
+  if v_uid is null then
+    raise exception 'لازم تسجل دخول الأول'
+      using errcode = '42501', hint = 'not_authenticated';
+  end if;
+
+  select m.* into v_orig
+  from public.movements m where m.id = p_movement_id
+  for update;
+  if not found
+     or not (public.is_supplier(v_orig.business_id)
+             or (v_orig.rep_id = v_uid and public.is_member(v_orig.business_id))) then
+    raise exception 'الحركة مش موجودة' using errcode = 'P0002', hint = 'movement_not_found';
+  end if;
+  if v_orig.type = 'reversal' then
+    raise exception 'حركة العكس نفسها لا يمكن عكسها'
+      using errcode = 'P0001', hint = 'cannot_reverse_reversal';
+  end if;
+
+  select m.* into v_existing
+  from public.movements m where m.reverses_id = v_orig.id;
+  if found then
+    return v_existing; -- already reversed: idempotent
+  end if;
+
+  v_delta := case v_orig.type
+               when 'sale'            then -v_orig.quantity
+               when 'customer_return' then  v_orig.quantity
+               when 'supplier_return' then -v_orig.quantity
+               when 'damaged'         then -v_orig.quantity
+               when 'collection'      then  0
+               when 'adjustment'      then  v_orig.quantity
+               else 0 end;
+  v_rev_qty := -v_delta;
+
+  if v_orig.product_id is not null then
+    perform pg_advisory_xact_lock(
+      hashtextextended(v_orig.business_id::text || ':' || v_orig.rep_id::text
+                       || ':' || v_orig.product_id::text, 0));
+    if v_rev_qty < 0 then
+      v_available := public.rep_product_balance(
+        v_orig.business_id, v_orig.rep_id, v_orig.product_id);
+      if v_available + v_rev_qty < 0 then
+        raise exception 'العكس هيخلي رصيد العربية بالسالب'
+          using errcode = 'P0001',
+                hint = 'insufficient_stock_to_reverse: available='
+                       || v_available::text;
+      end if;
+    end if;
+  end if;
+
+  begin
+    insert into public.movements (
+      business_id, rep_id, product_id, type, quantity,
+      unit_price, total_amount, payment_type, customer_name, note,
+      client_op_id, reverses_id, created_by)
+    values (
+      v_orig.business_id, v_orig.rep_id, v_orig.product_id, 'reversal',
+      v_rev_qty, v_orig.unit_price,
+      case when v_orig.total_amount is null then null else -v_orig.total_amount end,
+      v_orig.payment_type, v_orig.customer_name,
+      coalesce(nullif(btrim(coalesce(p_note, '')), ''), 'عكس حركة'),
+      'reversal:' || v_orig.id::text, v_orig.id, v_uid)
+    returning * into v_reversal;
+  exception when unique_violation then
+    select m.* into v_existing
+    from public.movements m where m.reverses_id = v_orig.id;
+    if found then
+      return v_existing;
+    end if;
+    raise;
+  end;
+  return v_reversal;
+end;
+$$;
+
+create or replace function public.submit_day_closing(
+  p_business_id  uuid,
+  p_closing_date date,
+  p_totals       jsonb default '{}'::jsonb,
+  p_note         text default null
+)
+returns public.day_closings
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_uid     uuid := auth.uid();
+  v_closing public.day_closings;
+begin
+  if v_uid is null then
+    raise exception 'لازم تسجل دخول الأول'
+      using errcode = '42501', hint = 'not_authenticated';
+  end if;
+  if not public.is_rep(p_business_id, v_uid) then
+    raise exception 'مش مسموح تقفل يوم هنا'
+      using errcode = '42501', hint = 'not_authorized';
+  end if;
+  if p_closing_date is null or p_closing_date > current_date + 1
+     or p_closing_date < date '2020-01-01' then
+    raise exception 'تاريخ الإقفال غير صحيح'
+      using errcode = '22023', hint = 'invalid_closing_date';
+  end if;
+  if p_totals is not null and jsonb_typeof(p_totals) <> 'object' then
+    raise exception 'الإجماليات لازم تكون object'
+      using errcode = '22023', hint = 'invalid_totals';
+  end if;
+
+  insert into public.day_closings (
+    business_id, rep_id, closing_date, status, totals, note, submitted_at)
+  values (
+    p_business_id, v_uid, p_closing_date, 'submitted',
+    coalesce(p_totals, '{}'::jsonb),
+    nullif(btrim(coalesce(p_note, '')), ''), now())
+  on conflict (business_id, rep_id, closing_date) do update
+    set totals = excluded.totals,
+        note = excluded.note,
+        status = 'submitted',
+        submitted_at = now(),
+        reviewed_at = null,
+        updated_at = now()
+    where day_closings.status <> 'approved'
+  returning * into v_closing;
+
+  if v_closing.id is null then
+    raise exception 'إقفال اليوم ده اتعتمد خلاص ومينفعش يتعدل'
+      using errcode = 'P0001', hint = 'closing_already_approved';
+  end if;
+  return v_closing;
+end;
+$$;
+
+create or replace function public.review_day_closing(
+  p_closing_id uuid, p_approve boolean, p_note text default null)
+returns public.day_closings
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_uid     uuid := auth.uid();
+  v_closing public.day_closings;
+begin
+  if v_uid is null then
+    raise exception 'لازم تسجل دخول الأول'
+      using errcode = '42501', hint = 'not_authenticated';
+  end if;
+  if p_approve is null then
+    raise exception 'حدد اعتماد أو إرجاع' using errcode = '22023', hint = 'invalid_decision';
+  end if;
+
+  select dc.* into v_closing
+  from public.day_closings dc where dc.id = p_closing_id
+  for update;
+  if not found or not public.is_supplier(v_closing.business_id) then
+    raise exception 'الإقفال مش موجود' using errcode = 'P0002', hint = 'closing_not_found';
+  end if;
+
+  if v_closing.status = 'approved' and p_approve then
+    return v_closing; -- idempotent repeat
+  end if;
+  if v_closing.status = 'returned' and not p_approve then
+    return v_closing; -- idempotent repeat
+  end if;
+  if v_closing.status <> 'submitted' then
+    raise exception 'الإقفال ده مش مستني مراجعة (المندوب يعيد الإرسال الأول)'
+      using errcode = 'P0001', hint = 'closing_not_submitted';
+  end if;
+
+  update public.day_closings
+     set status = case when p_approve then 'approved' else 'returned' end,
+         review_note = nullif(btrim(coalesce(p_note, '')), ''),
+         reviewed_at = now(),
+         updated_at = now()
+   where id = p_closing_id
+   returning * into v_closing;
+  return v_closing;
+end;
+$$;
+
+-- Car balance for one rep (default: caller). A rep can only ask for himself;
+-- a supplier can ask for any rep in his business.
+create or replace function public.get_car_balance(
+  p_business_id uuid, p_rep_id uuid default null)
+returns table (
+  product_id   uuid,
+  product_name text,
+  unit         text,
+  sale_price   numeric,
+  active       boolean,
+  balance      numeric
+)
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_rep uuid := coalesce(p_rep_id, auth.uid());
+begin
+  if v_uid is null or not public.is_member(p_business_id) then
+    raise exception 'مش عضو في النشاط ده'
+      using errcode = '42501', hint = 'not_authorized';
+  end if;
+  if v_rep <> v_uid and not public.is_supplier(p_business_id) then
+    raise exception 'تقدر تشوف رصيد عربيتك بس'
+      using errcode = '42501', hint = 'not_authorized';
+  end if;
+  if not exists (
+    select 1 from public.business_members bm
+    where bm.business_id = p_business_id and bm.user_id = v_rep
+      and bm.role = 'rep'
+  ) then
+    raise exception 'المندوب مش موجود في النشاط ده'
+      using errcode = 'P0002', hint = 'rep_not_found';
+  end if;
+
+  return query
+    select p.id, p.name, p.unit, p.sale_price, p.active,
+           public.rep_product_balance(p_business_id, v_rep, p.id)
+    from public.products p
+    where p.business_id = p_business_id
+    order by p.active desc, p.name;
+end;
+$$;
+
+-- ----------------------------------------------------------------------------
+-- Balance view (security_invoker: the caller's RLS applies, and the WHERE
+-- clause keeps a rep to his own rows while a supplier sees every rep)
+-- ----------------------------------------------------------------------------
+
+create or replace view public.rep_stock_balances
+with (security_invoker = true) as
+select
+  bm.business_id,
+  bm.user_id       as rep_id,
+  bm.display_name  as rep_name,
+  p.id             as product_id,
+  p.name           as product_name,
+  p.unit,
+  p.sale_price,
+  p.active         as product_active,
+  coalesce(loaded.qty, 0) + coalesce(moved.qty, 0) as balance
+from public.business_members bm
+join public.products p
+  on p.business_id = bm.business_id
+left join lateral (
+  select sum(li.quantity) as qty
+  from public.loads l
+  join public.load_items li on li.load_id = l.id
+  where l.business_id = bm.business_id
+    and l.rep_id = bm.user_id
+    and l.status = 'confirmed'
+    and li.product_id = p.id
+) loaded on true
+left join lateral (
+  select sum(case m.type
+           when 'sale'            then -m.quantity
+           when 'customer_return' then  m.quantity
+           when 'supplier_return' then -m.quantity
+           when 'damaged'         then -m.quantity
+           when 'collection'      then  0
+           when 'adjustment'      then  m.quantity
+           when 'reversal'        then  m.quantity
+           else 0 end) as qty
+  from public.movements m
+  where m.business_id = bm.business_id
+    and m.rep_id = bm.user_id
+    and m.product_id = p.id
+) moved on true
+where bm.role = 'rep'
+  and (public.is_supplier(bm.business_id) or bm.user_id = auth.uid());
+
+-- ----------------------------------------------------------------------------
+-- Realtime (idempotent: only add tables not already in the publication)
+-- ----------------------------------------------------------------------------
+
+alter table public.business_members replica identity full;
+alter table public.products         replica identity full;
+alter table public.loads            replica identity full;
+alter table public.day_closings      replica identity full;
+
+do $$
+declare
+  t text;
+begin
+  if exists (select 1 from pg_publication where pubname = 'supabase_realtime') then
+    foreach t in array array[
+      'businesses', 'business_members', 'products', 'loads',
+      'load_items', 'movements', 'day_closings'
+    ] loop
+      if not exists (
+        select 1 from pg_publication_tables
+        where pubname = 'supabase_realtime'
+          and schemaname = 'public'
+          and tablename = t
+      ) then
+        execute format('alter publication supabase_realtime add table public.%I', t);
+      end if;
+    end loop;
+  end if;
+end;
+$$;
+
+-- ----------------------------------------------------------------------------
+-- Grants (RLS above is the real gate; anon gets nothing)
+-- ----------------------------------------------------------------------------
+
+revoke all on public.profiles, public.businesses, public.business_members,
+              public.products, public.loads, public.load_items,
+              public.movements, public.day_closings,
+              public.rep_stock_balances
+  from public, anon;
+
+grant select, insert, update on public.profiles to authenticated;
+grant select, update on public.businesses to authenticated;
+grant select, insert, update, delete on public.business_members to authenticated;
+grant select, insert, update, delete on public.products to authenticated;
+grant select, insert, update on public.loads to authenticated;
+grant select, insert, update, delete on public.load_items to authenticated;
+grant select on public.movements to authenticated;
+grant select on public.day_closings to authenticated;
+grant select on public.rep_stock_balances to authenticated;
+
+revoke execute on function
+  public.is_member(uuid),
+  public.is_supplier(uuid),
+  public.is_rep(uuid, uuid),
+  public.rep_product_balance(uuid, uuid, uuid),
+  public.create_business(text, text),
+  public.join_business(text, text),
+  public.confirm_load(uuid),
+  public.record_movement(uuid, uuid, uuid, text, numeric, numeric, numeric,
+                         text, text, text, text),
+  public.reverse_movement(uuid, text),
+  public.submit_day_closing(uuid, date, jsonb, text),
+  public.review_day_closing(uuid, boolean, text),
+  public.get_car_balance(uuid, uuid),
+  public.handle_new_user(),
+  public.set_updated_at(),
+  public.guard_business_update(),
+  public.guard_member_change(),
+  public.guard_load_update(),
+  public.guard_load_item(),
+  public.guard_movement_immutable()
+from public, anon;
+
+grant execute on function
+  public.is_member(uuid),
+  public.is_supplier(uuid),
+  public.is_rep(uuid, uuid),
+  public.create_business(text, text),
+  public.join_business(text, text),
+  public.confirm_load(uuid),
+  public.record_movement(uuid, uuid, uuid, text, numeric, numeric, numeric,
+                         text, text, text, text),
+  public.reverse_movement(uuid, text),
+  public.submit_day_closing(uuid, date, jsonb, text),
+  public.review_day_closing(uuid, boolean, text),
+  public.get_car_balance(uuid, uuid)
+to authenticated;
+-- rep_product_balance / trigger functions stay ungranted on purpose:
+-- definer RPCs run as the owner and can still call them internally.
+
+do $$
+begin
+  if exists (select 1 from pg_roles where rolname = 'service_role') then
+    execute 'grant all on public.profiles, public.businesses,
+             public.business_members, public.products, public.loads,
+             public.load_items, public.movements, public.day_closings,
+             public.rep_stock_balances to service_role';
+  end if;
+end;
+$$;
+
+comment on table public.movements is
+  'Immutable ledger. Corrections only via reverse_movement(). client_op_id makes offline retries idempotent.';
+comment on view public.rep_stock_balances is
+  'Car balance per rep/product: confirmed loads - sale + customer_return - supplier_return - damaged + adjustment + reversal.';
+comment on function public.record_movement(uuid, uuid, uuid, text, numeric, numeric, numeric, text, text, text, text) is
+  'Records a movement after checking available car stock for sale/supplier_return/damaged/negative adjustment. Idempotent by client_op_id.';
