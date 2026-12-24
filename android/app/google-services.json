@@ -1,0 +1,39 @@
+{
+  "project_info": {
+    "project_number": "349199818505",
+    "project_id": "ohda-6957d",
+    "storage_bucket": "ohda-6957d.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:349199818505:android:ba18b7707c17898e823dd8",
+        "android_client_info": {
+          "package_name": "com.badawy.ohda"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "349199818505-cbo25e9d5kj1e2m0um0gjturpcgmp8jr.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDEA5QfDajE2j61LNsdByBrvng9GOpMwnw"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "349199818505-9ukqmthq0h6ap5a8vtgbe5ucorvphsf9.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

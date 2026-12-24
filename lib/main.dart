@@ -15,8 +15,8 @@ import 'update_ui.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  // Firebase Ohda (ohda-6957d): بدون google-services.json التهيئة
-  // تفشل بهدوء، وCrashlytics/FCM يفضلوا غير مفعّلين بلا مفاتيح مخترعة.
+  // Firebase Ohda (ohda-6957d) مهيأ بـgoogle-services.json؛
+  // FCM وCrashlytics يشتغلوا، وأي فشل تهيئة لا يعطّل فتح التطبيق.
   final firebaseReady = await Crash.tryInitFirebase();
   await NotificationService.instance.init(firebaseReady: firebaseReady);
   runApp(const OhdaApp());

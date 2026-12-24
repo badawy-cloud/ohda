@@ -26,15 +26,16 @@
 - أثناء أول جلب/إعادة حساب: skeleton في الرئيسية/العملاء/الكتالوج/العهدة، أزرار بيع/تأكيد/تسليم/تعديل مقفولة بـloading، والتصفح متاح — التطبيق مش مقفول كله.
 - رفع الطابور واحدة واحدة بالترتيب؛ double-submit ممنوع بحالة busy على الزر.
 
-## إشعارات وCrash
-- قنوات Android بأصوات/اهتزاز مميز: delivery/custody/closing/stock/sync (`res/raw/ohda_*.wav`)، foreground local notification، tap يفتح الشاشة الصحيحة، رفض مزامنة إشعار محلي.
-- تسجيل توكن عبر `register_device_token` وفكّه عند الخروج؛ outbox السيرفر جاهز.
-- Crash: طبقة قابلة للتبديل، breadcrumbs منقّاة من الأسرار/الهواتف، أخطاء sync مرتبطة.
+## إشعارات وCrash — Firebase مفعّل في التطبيق
+- `android/app/google-services.json` مضمّن ومتحقق منه: مشروع `ohda-6957d`، حزمة `com.badawy.ohda`. Gradle plugins ‏google-services + Crashlytics مطبقة.
+- قنوات Android بأصوات/اهتزاز مميز: delivery/custody/closing/stock/sync (`res/raw/ohda_*.wav`). Foreground يعرض إشعارًا محليًا، وbackground/terminated tap يفتح الشاشة الصحيحة، وdata-only في الخلفية يعرض محليًا من غير تكرار notification payload.
+- تسجيل/تحديث توكن FCM عبر `register_device_token` وفكّه عند الخروج.
+- Crashlytics مفعّل في release؛ breadcrumbs منقّاة من الأسرار/الهواتف، وأخطاء sync مرتبطة.
 
-## الناقص بدقة — Firebase
-- لا يوجد `android/app/google-services.json` (باقة `com.badawy.ohda`، مشروع `ohda-6957d`) ولم تُخترع مفاتيح.
-- الكود والmanifest جاهزان ومحروسين: بدون الملف FCM/Crashlytics غير مفعّلين والتطبيق يشتغل عادي.
-- عند توفر الملف: ضعه في `android/app/google-services.json` وفعّل Gradle plugins ‏google-services + Crashlytics (غير مطبقة حاليًا حتى لا ينكسر البناء).
+## إرسال Push السيرفري — يحتاج سرين فقط
+- Edge Function `supabase/functions/send-push` تصرّف `notification_events` outbox بـclaim ذري (`claim_notification_events`، service_role فقط)، ترسل FCM HTTP v1 على القناة/الصوت الصحيحين، تحدّث sent/failed/backoff، وتعطّل التوكنات غير المسجلة.
+- لازم سرّان في Supabase Edge Function secrets (أو GitHub Secrets بنفس الاسمين ليزامنهما workflow النشر): `FCM_SERVICE_ACCOUNT_JSON` و`PUSH_DISPATCH_SECRET`. من غيرهما الدالة ترجع 503 ولا يُدّعى أن Push السيرفري شغال.
+- المجدول ينادي الدالة POST كل دقيقة بهيدر `x-ohda-push-secret` (pg_cron+pg_net أو cron خارجي) بعد ضبط السرين.
 
 ## Drift codegen
 - `app_database.g.dart` مولّد؛ إعادة التوليد في المشروع الرئيسي بتفشل بسبب build hooks في تبعيات، فاتولّد في مشروع معزول minimal بنفس إصدارات drift/sqlite3. لو السكيما اتغيرت كرر نفس الطريقة.

@@ -320,6 +320,10 @@ void main() {
       final parsed = NotificationTarget.fromPayload(target.toPayload());
       expect(parsed?.type, 'delivery_new');
       expect(parsed?.entityId, 'd1');
+      final fromFcm = NotificationTarget.fromData(
+          {'type': 'delivery_cancelled', 'delivery_id': 'd2'});
+      expect(fromFcm.type, 'delivery_cancelled');
+      expect(fromFcm.entityId, 'd2');
     });
 
     test('breadcrumbs تحجب الأسرار والهواتف', () {

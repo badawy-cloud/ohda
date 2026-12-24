@@ -100,11 +100,13 @@ abstract final class Crash {
       reporter.recordError(error, stack, reason: reason, fatal: fatal);
 
   /// محاولة تهيئة Firebase (مشروع Ohda: ohda-6957d).
-  /// بدون google-services.json التهيئة تفشل بهدوء ويبقى Noop —
-  /// لا مفاتيح مخترعة في الكود. يرجع true لو Firebase اشتغل.
+  /// google-services.json مضمّن لمشروع ohda-6957d. لو التهيئة فشلت
+  /// لأي سبب يبقى Noop والتطبيق يكمل. يرجع true لو Firebase اشتغل.
   static Future<bool> tryInitFirebase() async {
     try {
       await Firebase.initializeApp();
+      await FirebaseCrashlytics.instance
+          .setCrashlyticsCollectionEnabled(!kDebugMode);
       reporter = FirebaseCrashReporter();
       FlutterError.onError = (details) {
         FlutterError.presentError(details);

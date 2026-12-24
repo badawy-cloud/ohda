@@ -5,12 +5,13 @@
 ///   بأصوات مميزة واهتزاز لكل نوع: توصيل/عهدة/تقفل/مخزون/مزامنة.
 /// - foreground: إشعار محلي؛ tap يفتح الشاشة الصحيحة عبر callback.
 /// - فشل/رفض مزامنة: إشعار محلي على قناة sync.
-/// بدون google-services.json: FCM صامت، والمحلي شغال عادي.
+/// google-services.json مضمّن لمشروع ohda-6957d وحزمة com.badawy.ohda.
 library;
 
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
@@ -25,6 +26,16 @@ class NotificationTarget {
   const NotificationTarget(this.type, {this.entityId});
 
   String toPayload() => jsonEncode({'type': type, 'entity_id': entityId});
+
+  factory NotificationTarget.fromData(Map<String, dynamic> data) {
+    final entity = data['entity_id'] ??
+        data['delivery_id'] ??
+        data['order_id'] ??
+        data['closing_id'] ??
+        data['id'];
+    return NotificationTarget(data['type']?.toString() ?? 'sync',
+        entityId: entity?.toString());
+  }
   static NotificationTarget? fromPayload(String? payload) {
     if (payload == null || payload.isEmpty) return null;
     try {
@@ -42,9 +53,26 @@ typedef NotificationTapHandler = void Function(NotificationTarget target);
 
 @pragma('vm:entry-point')
 Future<void> ohdaFcmBackgroundHandler(RemoteMessage message) async {
-  // إشعارات notification payload يعرضها النظام بنفسه؛ هنا breadcrumb بس.
+  // isolate الخلفية مستقل، فلازم Firebase يتهيأ هنا قبل أي استخدام.
+  try {
+    await Firebase.initializeApp();
+  } catch (_) {
+    // لو مهيأ أصلًا أو غير متاح، لا نكسر معالجة الرسالة.
+  }
   Crash.breadcrumb('fcm_background',
       data: {'type': message.data['type']?.toString() ?? 'unknown'});
+  // notification payload يعرضه النظام على القناة/الصوت المرسلين من السيرفر.
+  // data-only فقط نعرضه محليًا هنا عشان ما يحصلش إشعار مكرر.
+  if (message.notification == null &&
+      (message.data['title'] != null || message.data['body'] != null)) {
+    final target = NotificationTarget.fromData(message.data);
+    await NotificationService.instance.showLocal(
+      type: target.type,
+      title: message.data['title']?.toString() ?? 'عهدة',
+      body: message.data['body']?.toString() ?? '',
+      entityId: target.entityId,
+    );
+  }
 }
 
 class NotificationService {
@@ -96,6 +124,13 @@ class NotificationService {
     if (firebaseReady && !kIsWeb) {
       try {
         FirebaseMessaging.onBackgroundMessage(ohdaFcmBackgroundHandler);
+        await FirebaseMessaging.instance.setAutoInitEnabled(true);
+        await FirebaseMessaging.instance
+            .setForegroundNotificationPresentationOptions(
+          alert: true,
+          badge: true,
+          sound: true,
+        );
         final settings = await FirebaseMessaging.instance
             .requestPermission(alert: true, badge: true, sound: true);
         Crash.breadcrumb('fcm_permission',
@@ -109,14 +144,11 @@ class NotificationService {
           unawaited(_register());
         });
         FirebaseMessaging.onMessage.listen(_onForeground);
-        FirebaseMessaging.onMessageOpenedApp.listen((m) => _handleTap(
-            NotificationTarget(m.data['type']?.toString() ?? 'sync',
-                entityId: m.data['entity_id']?.toString())));
+        FirebaseMessaging.onMessageOpenedApp
+            .listen((m) => _handleTap(NotificationTarget.fromData(m.data)));
         final initial = await FirebaseMessaging.instance.getInitialMessage();
         if (initial != null) {
-          _handleTap(NotificationTarget(
-              initial.data['type']?.toString() ?? 'sync',
-              entityId: initial.data['entity_id']?.toString()));
+          _handleTap(NotificationTarget.fromData(initial.data));
         }
         await _register();
       } catch (e, st) {
@@ -201,7 +233,7 @@ class NotificationService {
       type: type,
       title: title.toString(),
       body: body.toString(),
-      entityId: message.data['entity_id']?.toString(),
+      entityId: NotificationTarget.fromData(message.data).entityId,
     ));
   }
 
