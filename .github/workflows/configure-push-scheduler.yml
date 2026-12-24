@@ -109,5 +109,26 @@ jobs:
               raise SystemExit("Scheduler verification failed")
           if int(rows[0].get("vault_secret_count") or 0) != 1:
               raise SystemExit("Vault secret verification failed")
+
+          runs_sql = """
+          select status, start_time, end_time
+          from cron.job_run_details
+          where jobid = (select jobid from cron.job where jobname = 'ohda-send-push-every-minute')
+          order by start_time desc
+          limit 3;
+          """
+          status, run_rows = run_query(runs_sql)
+          print(f"Recent cron runs query: HTTP {status}")
+          print(json.dumps(run_rows, ensure_ascii=False, default=str))
+
+          responses_sql = """
+          select status_code, created
+          from net._http_response
+          order by created desc
+          limit 3;
+          """
+          status, response_rows = run_query(responses_sql)
+          print(f"Recent pg_net responses query: HTTP {status}")
+          print(json.dumps(response_rows, ensure_ascii=False, default=str))
           print("Ohda push scheduler configured: pg_cron every minute, secret in Vault.")
           PY
