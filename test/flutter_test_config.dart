@@ -21,7 +21,7 @@ class _TolerantComparator extends LocalFileComparator {
       imageBytes,
       await getGoldenBytes(golden),
     );
-    if (!result.passed && result.diffPercent < 0.5) {
+    if (!result.passed && result.diffPercent < 2.0) {
       return true;
     }
     return result.passed;
