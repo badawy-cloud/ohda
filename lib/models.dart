@@ -3,6 +3,8 @@ library;
 
 import 'dart:typed_data';
 
+import 'core/utils/money.dart';
+
 enum Role { supplier, rep }
 
 extension RoleX on Role {
@@ -66,7 +68,7 @@ extension MovementTypeX on MovementType {
       };
 
   /// أثر الحركة على رصيد العربية (للكمية الواحدة).
-  double get balanceSign => switch (this) {
+  int get balanceSign => switch (this) {
         MovementType.sale => -1,
         MovementType.customerReturn => 1,
         MovementType.supplierReturn => -1,
@@ -128,47 +130,66 @@ class Member {
 
 class Product {
   final String id, name, unit;
-  final double? salePrice;
+
+  /// سعر القطعة بالقروش (الوحدات وأسعارها في product_units).
+  final int? salePricePiasters;
   final bool active;
   const Product(
       {required this.id,
       required this.name,
       required this.unit,
-      this.salePrice,
+      this.salePricePiasters,
       this.active = true});
   factory Product.fromJson(Map<String, dynamic> j) => Product(
         id: j['id'] as String,
         name: j['name'] as String? ?? '',
         unit: j['unit'] as String? ?? 'قطعة',
-        salePrice: (j['sale_price'] as num?)?.toDouble(),
+        // sale_price مهجور في السيرفر (null دايمًا) — الأسعار في product_units
+        salePricePiasters: (j['sale_price_piasters'] as num?)?.toInt(),
         active: j['active'] as bool? ?? true,
       );
   Map<String, dynamic> toJson() => {
         'id': id,
         'name': name,
         'unit': unit,
-        'sale_price': salePrice,
+        'sale_price_piasters': salePricePiasters,
         'active': active
       };
   Product copyWith(
-          {String? name, String? unit, double? salePrice, bool? active}) =>
+          {String? name, String? unit, int? salePricePiasters, bool? active}) =>
       Product(
           id: id,
           name: name ?? this.name,
           unit: unit ?? this.unit,
-          salePrice: salePrice ?? this.salePrice,
+          salePricePiasters: salePricePiasters ?? this.salePricePiasters,
           active: active ?? this.active);
 }
 
 class LoadItem {
   final String productId;
-  final double quantity;
-  const LoadItem({required this.productId, required this.quantity});
+  final int quantity; // قطع
+  final String? unitId;
+  final String? unitName;
+  final int? quantityUnits;
+  const LoadItem(
+      {required this.productId,
+      required this.quantity,
+      this.unitId,
+      this.unitName,
+      this.quantityUnits});
   factory LoadItem.fromJson(Map<String, dynamic> j) => LoadItem(
       productId: j['product_id'] as String,
-      quantity: (j['quantity'] as num?)?.toDouble() ?? 0);
-  Map<String, dynamic> toJson() =>
-      {'product_id': productId, 'quantity': quantity};
+      quantity: ((j['quantity_pieces'] ?? j['quantity']) as num?)?.round() ?? 0,
+      unitId: j['unit_id'] as String?,
+      unitName: j['unit_name'] as String?,
+      quantityUnits: (j['quantity_units'] as num?)?.round());
+  Map<String, dynamic> toJson() => {
+        'product_id': productId,
+        'quantity': quantity,
+        'unit_id': unitId,
+        'unit_name': unitName,
+        'quantity_units': quantityUnits,
+      };
 }
 
 class LoadOrder {
@@ -187,7 +208,7 @@ class LoadOrder {
     required this.createdAt,
     this.confirmedAt,
   });
-  double get totalQty => items.fold(0, (s, i) => s + i.quantity);
+  int get totalQty => items.fold(0, (s, i) => s + i.quantity);
   factory LoadOrder.fromJson(Map<String, dynamic> j) => LoadOrder(
         id: j['id'] as String,
         repId: j['rep_id'] as String,
@@ -222,11 +243,12 @@ class LoadOrder {
 class Movement {
   final String id, repId, productId;
   final MovementType type;
-  final double quantity;
-  final double? unitPrice;
-  final double? totalAmount;
+  final int quantity; // قطع صحيحة (موقعة في reversal/adjustment)
+  final int? unitPricePiasters;
+  final int? totalPiasters;
   final String? paymentType; // cash | credit
   final String? customerName, note, reversesId, clientOpId;
+  final String? orderId, customerId, deliveryOrderId;
   final DateTime createdAt;
   final bool pendingSync;
   const Movement({
@@ -235,30 +257,43 @@ class Movement {
     required this.productId,
     required this.type,
     required this.quantity,
-    this.unitPrice,
-    this.totalAmount,
+    this.unitPricePiasters,
+    this.totalPiasters,
     this.paymentType,
     this.customerName,
     this.note,
     this.reversesId,
     this.clientOpId,
+    this.orderId,
+    this.customerId,
+    this.deliveryOrderId,
     required this.createdAt,
     this.pendingSync = false,
   });
-  double get total => totalAmount ?? (unitPrice ?? 0) * quantity;
+  int get totalPiastersCalc =>
+      totalPiasters ?? (unitPricePiasters ?? 0) * quantity;
   factory Movement.fromJson(Map<String, dynamic> j) => Movement(
         id: j['id'] as String,
         repId: j['rep_id'] as String,
         productId: j['product_id'] as String? ?? '',
         type: MovementTypeX.fromDb(j['type'] as String?),
-        quantity: (j['quantity'] as num?)?.toDouble() ?? 0,
-        unitPrice: (j['unit_price'] as num?)?.toDouble(),
-        totalAmount: (j['total_amount'] as num?)?.toDouble(),
+        quantity:
+            ((j['quantity_pieces'] ?? j['quantity']) as num?)?.round() ?? 0,
+        // unit_price في السيرفر bigint قروش
+        unitPricePiasters:
+            ((j['unit_price_piasters'] ?? j['unit_price']) as num?)?.toInt(),
+        totalPiasters: ((j['total_piasters'] ??
+                j['total_amount_piasters'] ??
+                j['total_amount']) as num?)
+            ?.toInt(),
         paymentType: j['payment_type'] as String?,
         customerName: j['customer_name'] as String?,
         note: j['note'] as String?,
         reversesId: j['reverses_id'] as String?,
         clientOpId: j['client_op_id'] as String?,
+        orderId: j['order_id'] as String?,
+        customerId: j['customer_id'] as String?,
+        deliveryOrderId: j['delivery_order_id'] as String?,
         createdAt: DateTime.tryParse(j['created_at'] as String? ?? '') ??
             DateTime.now(),
         pendingSync: j['pending_sync'] as bool? ?? false,
@@ -269,13 +304,16 @@ class Movement {
         'product_id': productId,
         'type': type.db,
         'quantity': quantity,
-        'unit_price': unitPrice,
-        'total_amount': totalAmount,
+        'unit_price_piasters': unitPricePiasters,
+        'total_piasters': totalPiasters,
         'payment_type': paymentType,
         'customer_name': customerName,
         'note': note,
         'reverses_id': reversesId,
         'client_op_id': clientOpId,
+        'order_id': orderId,
+        'customer_id': customerId,
+        'delivery_order_id': deliveryOrderId,
         'created_at': createdAt.toIso8601String(),
         'pending_sync': pendingSync,
       };
@@ -301,7 +339,8 @@ class DayClosing {
   final DateTime date;
   final ClosingStatus status;
   final Map<String, dynamic> totals;
-  final String? note, reviewNote;
+  final String? note, reviewNote, clientOpId;
+  final bool needsReapproval;
   const DayClosing({
     required this.id,
     required this.repId,
@@ -310,16 +349,55 @@ class DayClosing {
     required this.totals,
     this.note,
     this.reviewNote,
+    this.clientOpId,
+    this.needsReapproval = false,
   });
+  DayClosing copyWith({ClosingStatus? status, String? reviewNote}) =>
+      DayClosing(
+        id: id,
+        repId: repId,
+        date: date,
+        status: status ?? this.status,
+        totals: totals,
+        note: note,
+        reviewNote: reviewNote ?? this.reviewNote,
+        clientOpId: clientOpId,
+        needsReapproval: needsReapproval,
+      );
   factory DayClosing.fromJson(Map<String, dynamic> j) => DayClosing(
         id: j['id'] as String,
         repId: j['rep_id'] as String,
         date: DateTime.tryParse(j['closing_date'] as String? ?? '') ??
             DateTime.now(),
         status: ClosingStatusX.fromDb(j['status'] as String?),
-        totals: Map<String, dynamic>.from(j['totals'] as Map? ?? const {}),
+        totals: {
+          ...Map<String, dynamic>.from(j['totals'] as Map? ?? const {}),
+          for (final k in const [
+            'cash_sales_piasters',
+            'transfer_sales_piasters',
+            'credit_sales_piasters',
+            'delivery_cash_piasters',
+            'delivery_transfer_piasters',
+            'delivery_credit_piasters',
+            'collections_cash_piasters',
+            'collections_transfer_piasters',
+            'collections_total_piasters',
+            'expenses_piasters',
+            'expenses_submitted_piasters',
+            'expenses_approved_piasters',
+            'gross_cash_piasters',
+            'net_cash_due_piasters',
+            'transfer_total_piasters',
+            'credit_total_piasters'
+          ])
+            if (j[k] != null) k: (j[k] as num).toInt(),
+          if (j['custody_snapshot'] != null)
+            'custody_snapshot': j['custody_snapshot'],
+        },
         note: j['note'] as String?,
         reviewNote: j['review_note'] as String?,
+        clientOpId: j['client_op_id'] as String?,
+        needsReapproval: j['needs_reapproval'] == true,
       );
   Map<String, dynamic> toJson() => {
         'id': id,
@@ -329,19 +407,21 @@ class DayClosing {
         'totals': totals,
         'note': note,
         'review_note': reviewNote,
+        'client_op_id': clientOpId,
+        'needs_reapproval': needsReapproval,
       };
 }
 
 /// تنسيق أرقام عربي مبسط: 12 / 12.5 من غير كسور زائدة.
-String fmtQty(double v) {
-  if (v == v.roundToDouble()) return v.toInt().toString();
+String fmtQty(num v) {
+  if (v == v.round()) return v.toInt().toString();
   return v
       .toStringAsFixed(2)
       .replaceAll(RegExp(r'0+$'), '')
       .replaceAll(RegExp(r'\.$'), '');
 }
 
-String fmtMoney(double v) => '${fmtQty(v)} ج';
+String fmtMoney(int piasters) => '${piastersToText(piasters)} ج';
 
 String fmtDate(DateTime d) => '${d.day}/${d.month}/${d.year}';
 String fmtTime(DateTime d) {
@@ -383,7 +463,7 @@ class Invoice {
   final String id, repId, shopName;
   final DateTime date;
   final String? invoiceNumber, note, imagePath, reviewNote, clientOpId;
-  final double totalAmount, paidAmount;
+  final int totalPiasters, paidPiasters;
   final InvoiceStatus status;
   final bool pendingSync;
   final Uint8List? imageBytes;
@@ -397,13 +477,13 @@ class Invoice {
     this.imagePath,
     this.reviewNote,
     this.clientOpId,
-    required this.totalAmount,
-    required this.paidAmount,
+    required this.totalPiasters,
+    required this.paidPiasters,
     this.status = InvoiceStatus.pending,
     this.pendingSync = false,
     this.imageBytes,
   });
-  double get remaining => totalAmount - paidAmount;
+  int get remainingPiasters => totalPiasters - paidPiasters;
   factory Invoice.fromJson(Map<String, dynamic> j) => Invoice(
         id: j['id'] as String,
         repId: j['rep_id'] as String,
@@ -415,8 +495,12 @@ class Invoice {
         imagePath: j['image_path'] as String?,
         reviewNote: j['review_note'] as String?,
         clientOpId: j['client_op_id'] as String?,
-        totalAmount: (j['total_amount'] as num?)?.toDouble() ?? 0,
-        paidAmount: (j['paid_amount'] as num?)?.toDouble() ?? 0,
+        totalPiasters: j['total_piasters'] != null
+            ? (j['total_piasters'] as num).toInt()
+            : piastersFromPounds(j['total_amount']),
+        paidPiasters: j['paid_piasters'] != null
+            ? (j['paid_piasters'] as num).toInt()
+            : piastersFromPounds(j['paid_amount']),
         status: InvoiceStatusX.fromDb(j['status'] as String?),
         pendingSync: j['pending_sync'] as bool? ?? false,
       );
@@ -430,8 +514,8 @@ class Invoice {
         'image_path': imagePath,
         'review_note': reviewNote,
         'client_op_id': clientOpId,
-        'total_amount': totalAmount,
-        'paid_amount': paidAmount,
+        'total_piasters': totalPiasters,
+        'paid_piasters': paidPiasters,
         'status': status.name,
         'pending_sync': pendingSync,
       };
@@ -450,8 +534,8 @@ class Invoice {
         imagePath: imagePath ?? this.imagePath,
         reviewNote: reviewNote ?? this.reviewNote,
         clientOpId: clientOpId,
-        totalAmount: totalAmount,
-        paidAmount: paidAmount,
+        totalPiasters: totalPiasters,
+        paidPiasters: paidPiasters,
         status: status ?? this.status,
         pendingSync: pendingSync ?? this.pendingSync,
         imageBytes: imageBytes,

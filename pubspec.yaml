@@ -1,7 +1,7 @@
 name: ohda
 description: "عهدة — دفتر عربية المندوب والمورد بدل كراسة السجلات"
 publish_to: "none"
-version: 0.3.1+4
+version: 0.4.0+5
 
 environment:
   sdk: ">=3.4.0 <4.0.0"
@@ -19,14 +19,45 @@ dependencies:
   crypto: ^3.0.8
   shorebird_code_push: ^2.0.7
   http: ^1.7.0
+  flutter_riverpod: ^2.6.1
+  connectivity_plus: ^7.3.2
+  uuid: ^4.7.0
+  url_launcher: ^6.3.2
+  intl: ^0.20.2
+  flutter_animate: ^4.5.2
+  animations: ^2.2.0
+  shimmer: ^3.0.0
+  drift: ^2.28.0
+  path: ^1.9.1
+  firebase_core: ^5.1.0
+  firebase_messaging: ^17.0.1
+  firebase_crashlytics: ^6.0.1
+  flutter_local_notifications: ^22.3.3
+  sqlite3: ^2.9.4
+  sqlite3_flutter_libs: ^0.6.0+eol
+  audioplayers: ^6.7.1
 
 dev_dependencies:
   flutter_test:
     sdk: flutter
   flutter_lints: ^5.0.0
+  drift_dev: ^2.28.0
+  build_runner: ^2.4.13
 
 flutter:
   uses-material-design: true
   assets:
     - assets/logo.png
+    - assets/sounds/sale_success.wav
     - shorebird.yaml
+  fonts:
+    - family: Cairo
+      fonts:
+        - asset: assets/fonts/Cairo-Regular.ttf
+          weight: 400
+        - asset: assets/fonts/Cairo-SemiBold.ttf
+          weight: 600
+        - asset: assets/fonts/Cairo-Bold.ttf
+          weight: 700
+        - asset: assets/fonts/Cairo-ExtraBold.ttf
+          weight: 800

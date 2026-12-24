@@ -1,0 +1,397 @@
+/// خدمة المزامنة دون اتصال (offline-first):
+/// - طابور drift بترتيب صارم FIFO (seq) — عملية ما تتخطاش اللي قبلها.
+/// - كل عملية uuid `client_op_id` = idempotency عند السيرفر ومحليًا.
+/// - خطأ عابر (شبكة/5xx): retry بـ backoff متزايد، والطابور يقف عندها.
+/// - رفض دائم (قاعدة عمل/تعارض): العملية تتعلم rejected وتفضل ظاهرة
+///   في السجل + إشعار محلي، والطابور يكمل للي بعدها.
+/// - صور في طابور منفصل (image_queue) لا تعطّل العمليات.
+library;
+
+import 'dart:async';
+import 'dart:io';
+
+import 'package:connectivity_plus/connectivity_plus.dart';
+import 'package:flutter/foundation.dart';
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
+import 'package:uuid/uuid.dart';
+
+import '../../data/local_db/app_database.dart';
+import '../../data/models/sync_op.dart';
+import '../constants/app_constants.dart';
+import 'crash_reporting.dart';
+import 'notification_service.dart';
+
+typedef SyncExecutor = Future<void> Function(SyncOp op);
+typedef ImageExecutor = Future<void> Function(ImageOp op);
+typedef RejectedHandler = void Function(SyncOp op, Object error);
+
+/// خطأ رفض دائم من السيرفر (قاعدة عمل/تعارض/صلاحية) — لا retry.
+class SyncRejectedException implements Exception {
+  final String message;
+  final bool isConflict;
+  const SyncRejectedException(this.message, {this.isConflict = false});
+  @override
+  String toString() => message;
+}
+
+class SyncState {
+  final bool online;
+  final bool syncing;
+  final int pendingCount;
+  final int rejectedCount;
+  final int pendingImages;
+  final DateTime? lastSyncedAt;
+  const SyncState({
+    this.online = true,
+    this.syncing = false,
+    this.pendingCount = 0,
+    this.rejectedCount = 0,
+    this.pendingImages = 0,
+    this.lastSyncedAt,
+  });
+
+  SyncState copyWith(
+          {bool? online,
+          bool? syncing,
+          int? pendingCount,
+          int? rejectedCount,
+          int? pendingImages,
+          DateTime? lastSyncedAt}) =>
+      SyncState(
+        online: online ?? this.online,
+        syncing: syncing ?? this.syncing,
+        pendingCount: pendingCount ?? this.pendingCount,
+        rejectedCount: rejectedCount ?? this.rejectedCount,
+        pendingImages: pendingImages ?? this.pendingImages,
+        lastSyncedAt: lastSyncedAt ?? this.lastSyncedAt,
+      );
+}
+
+class SyncService extends ChangeNotifier {
+  SyncService({
+    required AppDatabase db,
+    SyncExecutor? executor,
+    ImageExecutor? imageExecutor,
+    Stream<List<ConnectivityResult>>? connectivityStream,
+    Future<bool> Function()? onlineCheck,
+    bool notifyOnReject = true,
+  })  : _db = db,
+        _executor = executor,
+        _imageExecutor = imageExecutor,
+        _connectivityStream = connectivityStream,
+        _onlineCheck = onlineCheck,
+        _notifyOnReject = notifyOnReject;
+
+  final AppDatabase _db;
+  SyncExecutor? _executor;
+  ImageExecutor? _imageExecutor;
+  RejectedHandler? onRejected;
+  final Stream<List<ConnectivityResult>>? _connectivityStream;
+  final Future<bool> Function()? _onlineCheck;
+  final bool _notifyOnReject;
+
+  final List<SyncOp> _queue = []; // pending بترتيب seq
+  final List<SyncOp> _rejected = [];
+  final List<SyncOp> _recentSynced = [];
+  final List<ImageOp> _images = [];
+  SyncState _state = const SyncState();
+  StreamSubscription<List<ConnectivityResult>>? _sub;
+  Timer? _retryTimer;
+  Timer? _backoffTimer;
+  bool _flushing = false;
+  bool _flushingImages = false;
+  bool _started = false;
+  bool _disposed = false;
+
+  SyncState get state => _state;
+  List<SyncOp> get pending => List.unmodifiable(_queue);
+  List<SyncOp> get rejected => List.unmodifiable(_rejected);
+  List<SyncOp> get recentSynced => List.unmodifiable(_recentSynced);
+  List<ImageOp> get pendingImages => List.unmodifiable(_images);
+  bool get isOnline => _state.online;
+
+  static String newClientOpId() => const Uuid().v4();
+
+  void setExecutor(SyncExecutor executor) => _executor = executor;
+  void setImageExecutor(ImageExecutor executor) => _imageExecutor = executor;
+
+  Future<void> start() async {
+    if (_started) return;
+    _started = true;
+    await _loadPersisted();
+    try {
+      final stream =
+          _connectivityStream ?? Connectivity().onConnectivityChanged;
+      _sub = stream.listen((results) {
+        final online = results.any((r) => r != ConnectivityResult.none);
+        _setOnline(online);
+        if (online) {
+          unawaited(flush());
+          unawaited(flushImages());
+        }
+      }, onError: (_) {});
+    } catch (_) {
+      // منصة بلا connectivity (اختبارات) — المؤقّت يكفي.
+    }
+    if (_onlineCheck != null) {
+      try {
+        _setOnline(await _onlineCheck());
+      } catch (_) {}
+    }
+    _retryTimer = Timer.periodic(const Duration(seconds: 45), (_) {
+      if (_queue.isNotEmpty) unawaited(flush());
+      if (_images.isNotEmpty) unawaited(flushImages());
+    });
+    unawaited(flush());
+    unawaited(flushImages());
+  }
+
+  Future<void> _loadPersisted() async {
+    try {
+      final ops = await _db.loadSyncOps();
+      _queue
+        ..clear()
+        ..addAll(ops.where((o) => o.status == SyncStatus.pending));
+      _rejected
+        ..clear()
+        ..addAll(ops.where((o) => o.status == SyncStatus.rejected));
+      _images
+        ..clear()
+        ..addAll((await _db.loadImageOps())
+            .where((o) => o.status == SyncStatus.pending));
+      final synced = await _db.getCache<List<dynamic>>(CacheKeys.recentSynced);
+      if (synced != null) {
+        _recentSynced
+          ..clear()
+          ..addAll(synced.map(
+              (e) => SyncOp.fromJson(Map<String, dynamic>.from(e as Map))));
+      }
+    } catch (e, st) {
+      await Crash.recordError(e, st, reason: 'sync_load_persisted');
+    }
+    _publish();
+  }
+
+  void _setOnline(bool online) {
+    if (_state.online == online) return;
+    _state = _state.copyWith(online: online);
+    Crash.breadcrumb(online ? 'online' : 'offline');
+    if (!_disposed) notifyListeners();
+  }
+
+  @visibleForTesting
+  void setOnlineForTest(bool online) => _setOnline(online);
+
+  void _publish() {
+    _state = _state.copyWith(
+      pendingCount: _queue.length,
+      rejectedCount: _rejected.length,
+      pendingImages: _images.length,
+    );
+    if (!_disposed) notifyListeners();
+  }
+
+  /// إضافة عملية للطابور — نفس clientOpId لا يتكرر أبدًا.
+  Future<SyncOp> enqueue({
+    required String type,
+    required Map<String, dynamic> payload,
+    String? clientOpId,
+  }) async {
+    final id = clientOpId ?? newClientOpId();
+    final existing = _queue.where((o) => o.clientOpId == id);
+    if (existing.isNotEmpty) return existing.first;
+    final op = SyncOp(
+      clientOpId: id,
+      type: type,
+      payload: payload,
+      createdAt: DateTime.now(),
+      seq: await _db.nextSeq(),
+    );
+    _queue.add(op);
+    _queue.sort((a, b) => a.seq.compareTo(b.seq));
+    await _db.upsertSyncOp(op);
+    Crash.breadcrumb('sync_enqueue', data: {'type': type});
+    _publish();
+    unawaited(flush());
+    return op;
+  }
+
+  /// حذف عملية معلّقة (إلغاء محلي قبل المزامنة).
+  Future<bool> removePending(String clientOpId) async {
+    final i = _queue.indexWhere((o) => o.clientOpId == clientOpId);
+    if (i < 0) return false;
+    _queue.removeAt(i);
+    await _db.deleteSyncOp(clientOpId);
+    _publish();
+    return true;
+  }
+
+  bool isPending(String clientOpId) =>
+      _queue.any((o) => o.clientOpId == clientOpId);
+
+  /// إعادة محاولة عملية مرفوضة يدويًا (بعد تصحيح السبب).
+  Future<void> retryRejected(String clientOpId) async {
+    final i = _rejected.indexWhere((o) => o.clientOpId == clientOpId);
+    if (i < 0) return;
+    final op = _rejected
+        .removeAt(i)
+        .copyWith(status: SyncStatus.pending, attempts: 0, lastError: null);
+    _queue.add(op);
+    _queue.sort((a, b) => a.seq.compareTo(b.seq));
+    await _db.upsertSyncOp(op);
+    _publish();
+    unawaited(flush());
+  }
+
+  /// تجاهل عملية مرفوضة نهائيًا (قرار واعٍ من المستخدم/المدير).
+  Future<void> dismissRejected(String clientOpId) async {
+    _rejected.removeWhere((o) => o.clientOpId == clientOpId);
+    await _db.deleteSyncOp(clientOpId);
+    _publish();
+  }
+
+  static Duration backoffFor(int attempts) {
+    final seconds = [2, 5, 15, 30, 60, 120][attempts.clamp(0, 5)];
+    return Duration(seconds: seconds);
+  }
+
+  /// تنفيذ الطابور بالترتيب الصارم.
+  Future<void> flush() async {
+    if (_disposed || _flushing || _executor == null) return;
+    _flushing = true;
+    _state = _state.copyWith(syncing: true);
+    if (!_disposed) notifyListeners();
+    try {
+      while (_queue.isNotEmpty) {
+        final op = _queue.first;
+        try {
+          await _executor!(op);
+          _queue.removeAt(0);
+          await _db.deleteSyncOp(op.clientOpId);
+          _recentSynced.insert(
+              0, op.copyWith(status: SyncStatus.synced, lastError: null));
+          if (_recentSynced.length > 30) _recentSynced.removeLast();
+          await _db.putCache(CacheKeys.recentSynced,
+              _recentSynced.map((o) => o.toJson()).toList());
+          _state = _state.copyWith(lastSyncedAt: DateTime.now());
+          _setOnline(true);
+          Crash.breadcrumb('sync_ok', data: {'type': op.type});
+          _publish();
+        } on SyncRejectedException catch (e, st) {
+          // رفض دائم: ظاهر في السجل + إشعار، والطابور يكمل
+          _queue.removeAt(0);
+          final rejectedOp = op.copyWith(
+              status: SyncStatus.rejected,
+              attempts: op.attempts + 1,
+              lastError: e.message);
+          _rejected.insert(0, rejectedOp);
+          await _db.upsertSyncOp(rejectedOp);
+          await Crash.recordError(e, st, reason: 'sync_rejected:${op.type}');
+          onRejected?.call(rejectedOp, e);
+          if (_notifyOnReject) {
+            unawaited(NotificationService.instance.showSyncRejected(
+                SyncOpTypes.labels[op.type] ?? op.type, e.message));
+          }
+          _publish();
+        } catch (e, st) {
+          // خطأ عابر: نقف عند العملية (ترتيب صارم) ونعيد بعد backoff
+          final updated =
+              op.copyWith(attempts: op.attempts + 1, lastError: '$e');
+          _queue[0] = updated;
+          await _db.upsertSyncOp(updated);
+          _setOnline(false);
+          await Crash.recordError(e, st, reason: 'sync_transient:${op.type}');
+          _backoffTimer?.cancel();
+          _backoffTimer =
+              Timer(backoffFor(updated.attempts), () => unawaited(flush()));
+          _publish();
+          break;
+        }
+      }
+    } finally {
+      _flushing = false;
+      _state = _state.copyWith(syncing: false);
+      if (!_disposed) notifyListeners();
+    }
+  }
+
+  // ---------- طابور الصور المنفصل ----------
+  /// حفظ الصورة ملفًا محليًا + إضافتها لطابور الصور.
+  Future<ImageOp> enqueueImage({
+    required String kind,
+    required String storagePath,
+    required Uint8List bytes,
+    String? linkedOpId,
+  }) async {
+    final id = newClientOpId();
+    final dir = await getApplicationDocumentsDirectory();
+    final folder = Directory(p.join(dir.path, 'ohda_images'));
+    await folder.create(recursive: true);
+    final localPath = p.join(folder.path, '$id.jpg');
+    await File(localPath).writeAsBytes(bytes, flush: true);
+    final op = ImageOp(
+      id: id,
+      kind: kind,
+      storagePath: storagePath,
+      localPath: localPath,
+      linkedOpId: linkedOpId,
+      createdAt: DateTime.now(),
+    );
+    _images.add(op);
+    await _db.upsertImageOp(op);
+    _publish();
+    unawaited(flushImages());
+    return op;
+  }
+
+  Future<void> flushImages() async {
+    if (_disposed || _flushingImages || _imageExecutor == null) return;
+    _flushingImages = true;
+    try {
+      while (_images.isNotEmpty) {
+        final op = _images.first;
+        try {
+          await _imageExecutor!(op);
+          _images.removeAt(0);
+          await _db.deleteImageOp(op.id);
+          try {
+            await File(op.localPath).delete();
+          } catch (_) {}
+          Crash.breadcrumb('image_upload_ok', data: {'kind': op.kind});
+          _publish();
+        } on SyncRejectedException catch (e, st) {
+          _images.removeAt(0);
+          await _db.upsertImageOp(op.copyWith(
+              status: SyncStatus.rejected,
+              attempts: op.attempts + 1,
+              lastError: e.message));
+          await Crash.recordError(e, st, reason: 'image_rejected');
+          if (_notifyOnReject) {
+            unawaited(NotificationService.instance
+                .showSyncRejected('رفع صورة', e.message));
+          }
+          _publish();
+        } catch (e, st) {
+          final updated =
+              op.copyWith(attempts: op.attempts + 1, lastError: '$e');
+          _images[0] = updated;
+          await _db.upsertImageOp(updated);
+          await Crash.recordError(e, st, reason: 'image_transient');
+          break;
+        }
+      }
+    } finally {
+      _flushingImages = false;
+    }
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    _sub?.cancel();
+    _retryTimer?.cancel();
+    _backoffTimer?.cancel();
+    super.dispose();
+  }
+}

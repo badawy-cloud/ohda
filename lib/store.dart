@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
@@ -8,9 +9,24 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'core/constants/app_constants.dart';
+import 'core/network/rpc_gateway.dart';
+import 'core/services/crash_reporting.dart';
+import 'core/services/notification_service.dart';
+import 'core/services/sale_sound_service.dart';
+import 'core/services/sync_service.dart';
+import 'data/local_db/app_database.dart';
+import 'data/models/catalog.dart';
+import 'data/models/customer.dart';
+import 'data/models/operations.dart';
+import 'data/models/orders.dart';
+import 'data/models/sync_op.dart';
+import 'data/repositories/ohda_repository.dart';
 import 'models.dart';
 import 'update_installer.dart';
 import 'updates.dart';
+
+part 'store_ops.dart';
 
 // مفاتيح عامة للعميل (publishable) — آمنة مع RLS، وليست أسرارًا.
 // يمكن تجاوزها عند البناء بـ --dart-define.
@@ -31,7 +47,25 @@ String newId() {
 }
 
 class AppController extends ChangeNotifier {
+  AppController({AppDatabase? database, SyncService? syncService})
+      : db = database ?? AppDatabase.open() {
+    sync = syncService ?? SyncService(db: db);
+  }
+
   bool loading = true;
+
+  /// جلب/إعادة حساب من الداتابيز شغال: skeleton يظهر وأزرار الإرسال
+  /// تتقفل، لكن التصفح متاح والتطبيق مش مقفول كله.
+  bool fetching = false;
+  int _fetchDepth = 0;
+
+  /// عمليات إرسال شغالة حاليًا (منع double-submit لكل عملية).
+  final Set<String> busyOps = {};
+
+  /// قفل أزرار البيع/التأكيد/الإرسال/التعديل أثناء جلب حرج.
+  bool get actionsLocked => fetching;
+  bool isBusy(String key) => busyOps.contains(key);
+
   String? error;
   bool demoMode = false;
   bool signedIn = false;
@@ -47,12 +81,42 @@ class AppController extends ChangeNotifier {
   List<Movement> movements = [];
   List<DayClosing> closings = [];
   List<Invoice> invoices = [];
+  List<Customer> customers = [];
+  List<ProductUnit> productUnits = [];
+  List<CustomerOrder> orders = [];
+  List<DeliveryOrder> deliveryOrders = [];
+  List<Expense> expenses = [];
+  List<StockAlert> stockAlerts = [];
+  List<RouteVisit> routeVisits = [];
+  List<LedgerEntry> ledger = [];
+  bool newBackendReady = false;
+
+  /// قاعدة drift المحلية + خدمة المزامنة (تُحقن في الاختبارات).
+  final AppDatabase db;
+  late final SyncService sync;
+  Timer? _syncReloadTimer;
 
   SupabaseClient? _sb;
   RealtimeChannel? _channel;
   Timer? _reloadTimer;
 
   bool get isSupplier => me?.role == Role.supplier;
+
+  /// مدير أو سوبر (توصيل، أسعار وحدات، تعديل دين، دفتر).
+  void refreshUi() => notifyListeners();
+
+  bool get isManager => isSupplier || isSuperAdmin;
+
+  /// مدير النشاط فقط — صرف عهدة، دعوة مندوب، اعتماد/إرجاع تقفيل.
+  /// السوبر لا يقوم بها.
+  bool get isManagerOnly => isSupplier;
+
+  /// موقوف مرفوض: عضو موقوف أو نشاط موقوف (السوبر لا يُحجب).
+  bool get isSuspended =>
+      !isSuperAdmin &&
+      signedIn &&
+      business != null &&
+      (me?.active == false || business!.active == false);
   bool isSuperAdmin = false;
   bool canCreateBusiness = false;
   String? currentEmail;
@@ -108,8 +172,8 @@ class AppController extends ChangeNotifier {
   }
 
   // ---------- الرصيد ----------
-  double balance(String repId, String productId) {
-    var total = 0.0;
+  int balance(String repId, String productId) {
+    var total = 0;
     for (final l in loads) {
       if (l.repId != repId || l.status != LoadStatus.confirmed) continue;
       for (final i in l.items) {
@@ -123,17 +187,17 @@ class AppController extends ChangeNotifier {
     return total;
   }
 
-  double _movementEffect(Movement m) {
+  int _movementEffect(Movement m) {
     if (m.type == MovementType.reversal) {
       // كمية الحركة العكسية هي دلتا المخزون الموقّعة (نفس اتفاق السيرفر)
       return m.quantity;
     }
-    return m.type.balanceSign * m.quantity;
+    return (m.type.balanceSign * m.quantity).round();
   }
 
   /// رصيد العربية في نهاية يوم معين (للسجل اليومي).
-  double balanceAt(String repId, String productId, DateTime dayEnd) {
-    var total = 0.0;
+  int balanceAt(String repId, String productId, DateTime dayEnd) {
+    var total = 0;
     for (final l in loads) {
       if (l.repId != repId || l.status != LoadStatus.confirmed) continue;
       if (l.confirmedAt != null && l.confirmedAt!.isAfter(dayEnd)) continue;
@@ -152,8 +216,8 @@ class AppController extends ChangeNotifier {
   bool isReversed(Movement m) => movements
       .any((x) => x.type == MovementType.reversal && x.reversesId == m.id);
 
-  Map<Product, double> balancesFor(String repId) {
-    final out = <Product, double>{};
+  Map<Product, int> balancesFor(String repId) {
+    final out = <Product, int>{};
     for (final p in activeProducts) {
       final b = balance(repId, p.id);
       if (b != 0) out[p] = b;
@@ -166,9 +230,11 @@ class AppController extends ChangeNotifier {
       .toList()
     ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
 
-  Map<String, double> dayTotals(String repId, DateTime day) {
-    double loaded = 0, sold = 0, custRet = 0, supRet = 0, damaged = 0;
-    double cash = 0, credit = 0, collected = 0;
+  /// إجماليات اليوم: كميات بالقطعة وفلوس قروش.
+  /// كاش التقفيل = المحصّل − المصاريف.
+  Map<String, num> dayTotals(String repId, DateTime day) {
+    var loaded = 0, sold = 0, custRet = 0, supRet = 0, damaged = 0;
+    var cash = 0, credit = 0, collected = 0;
     for (final l in loads) {
       if (l.repId == repId &&
           l.status == LoadStatus.confirmed &&
@@ -179,13 +245,15 @@ class AppController extends ChangeNotifier {
     }
     for (final m in movements) {
       if (m.repId != repId || !sameDay(m.createdAt, day)) continue;
+      // حركات مولّدة من طلب/توصيل تُحسب من الطلب نفسه — لا ازدواج
+      if (m.orderId != null || m.deliveryOrderId != null) continue;
       switch (m.type) {
         case MovementType.sale:
           sold += m.quantity;
           if (m.paymentType == 'credit') {
-            credit += m.total;
+            credit += m.totalPiastersCalc;
           } else {
-            cash += m.total;
+            cash += m.totalPiastersCalc;
           }
         case MovementType.customerReturn:
           custRet += m.quantity;
@@ -194,12 +262,40 @@ class AppController extends ChangeNotifier {
         case MovementType.damaged:
           damaged += m.quantity;
         case MovementType.collection:
-          collected += m.total > 0 ? m.total : m.quantity;
+          collected += m.totalPiastersCalc;
         default:
           break;
       }
     }
-    final remaining = balancesFor(repId).values.fold(0.0, (s, v) => s + v);
+    // طلبات/توصيل اليوم (المبيعات الميدانية) فوق الحركات القديمة
+    for (final o in orders) {
+      if (o.repId != repId ||
+          !sameDay(o.createdAt, day) ||
+          o.isCancelled ||
+          o.syncError != null) {
+        continue;
+      }
+      sold += o.items.fold(0, (sum, i) => sum + i.baseQuantity);
+      cash += o.cashCollectedPiasters;
+      credit += o.debtAddedPiasters;
+      collected += o.oldDebtCollectedPiasters;
+    }
+    for (final d in deliveryOrders) {
+      if (d.repId != repId ||
+          d.deliveredAt == null ||
+          !sameDay(d.deliveredAt!, day)) {
+        continue;
+      }
+      cash += d.paidPiasters;
+      credit += d.remainingPiasters;
+    }
+    final expensesTotal = expenses
+        .where((e) =>
+            e.repId == repId &&
+            sameDay(e.expenseDate, day) &&
+            e.status != 'rejected')
+        .fold(0, (sum, e) => sum + e.amountPiasters);
+    final remaining = balancesFor(repId).values.fold(0, (s, v) => s + v);
     return {
       'loaded': loaded,
       'sold': sold,
@@ -207,9 +303,15 @@ class AppController extends ChangeNotifier {
       'supplier_return': supRet,
       'damaged': damaged,
       'remaining': remaining,
-      'cash': cash,
-      'credit': credit,
-      'collected': collected,
+      'cash_piasters': cash,
+      'credit_piasters': credit,
+      'collected_piasters': collected,
+      'expenses_piasters': expensesTotal,
+      'closing_cash_piasters': cash - expensesTotal,
+      // توافق قراءة قديمة (جنيهات) للتقارير السابقة
+      'cash': cash / 100,
+      'credit': credit / 100,
+      'collected': collected / 100,
     };
   }
 
@@ -232,12 +334,18 @@ class AppController extends ChangeNotifier {
     } catch (_) {
       // نسخة pubspec الافتراضية أعلاه تفضل موجودة لو قراءة الحزمة فشلت.
     }
+    _wireSync();
     if (supabaseConfigured) {
       await Supabase.initialize(
           url: supabaseUrl, publishableKey: supabaseAnonKey);
       _sb = Supabase.instance.client;
       signedIn = _sb!.auth.currentSession != null;
       currentEmail = _sb!.auth.currentUser?.email;
+      if (signedIn) {
+        // جلسة محفوظة أوفلاين: الكاش يفتح التطبيق قبل وصول السيرفر
+        await _restoreCache();
+        _registerDeviceToken();
+      }
       _authSub = _sb!.auth.onAuthStateChange.listen((state) async {
         signedIn = state.session != null;
         currentEmail = state.session?.user.email;
@@ -248,6 +356,8 @@ class AppController extends ChangeNotifier {
           canCreateBusiness = false;
           business = null;
           me = null;
+          unawaited(db.deleteCache(CacheKeys.session));
+          unawaited(db.deleteCache(CacheKeys.snapshot));
         }
         notifyListeners();
       });
@@ -264,7 +374,18 @@ class AppController extends ChangeNotifier {
   void dispose() {
     _authSub?.cancel();
     _reloadTimer?.cancel();
+    _syncReloadTimer?.cancel();
     super.dispose();
+  }
+
+  void _registerDeviceToken() {
+    if (_sb == null || demoMode) return;
+    NotificationService.instance.setRegistrar((token) => RpcGateway(_sb!)
+        .registerDeviceToken(
+            businessId: business?.id,
+            token: token,
+            platform: Platform.isAndroid ? 'android' : 'ios',
+            appVersion: currentAppVersion.full));
   }
 
   Future<void> toggleTheme() async {
@@ -559,6 +680,7 @@ class AppController extends ChangeNotifier {
       }
     } else {
       _seedDemo();
+      _seedDemoNew();
     }
     if (role == null) {
       isSuperAdmin = true;
@@ -622,15 +744,29 @@ class AppController extends ChangeNotifier {
       Member(userId: 'demo-rep', displayName: 'محمود المندوب', role: Role.rep),
       Member(userId: 'demo-rep2', displayName: 'كريم المندوب', role: Role.rep),
     ];
+    // المخزون بالقطعة وسعر القطعة بالقروش
     products = const [
       Product(
-          id: 'p1', name: 'مياه معدنية ٦٠٠ مل', unit: 'كرتونة', salePrice: 95),
+          id: 'p1',
+          name: 'مياه معدنية ٦٠٠ مل',
+          unit: 'قطعة',
+          salePricePiasters: 500),
       Product(
-          id: 'p2', name: 'عصير برتقال ١ لتر', unit: 'كرتونة', salePrice: 240),
-      Product(id: 'p3', name: 'شيبس ملح', unit: 'كرتونة', salePrice: 180),
-      Product(id: 'p4', name: 'بسكويت شوكولاتة', unit: 'علبة', salePrice: 65),
+          id: 'p2',
+          name: 'عصير برتقال ١ لتر',
+          unit: 'قطعة',
+          salePricePiasters: 2200),
+      Product(id: 'p3', name: 'شيبس ملح', unit: 'قطعة', salePricePiasters: 800),
       Product(
-          id: 'p5', name: 'مشروب غازي كانز', unit: 'كرتونة', salePrice: 210),
+          id: 'p4',
+          name: 'بسكويت شوكولاتة',
+          unit: 'علبة',
+          salePricePiasters: 6500),
+      Product(
+          id: 'p5',
+          name: 'مشروب غازي كانز',
+          unit: 'قطعة',
+          salePricePiasters: 1000),
     ];
     final now = DateTime.now();
     loads = [
@@ -639,9 +775,9 @@ class AppController extends ChangeNotifier {
         repId: 'demo-rep',
         status: LoadStatus.confirmed,
         items: const [
-          LoadItem(productId: 'p1', quantity: 40),
-          LoadItem(productId: 'p2', quantity: 25),
-          LoadItem(productId: 'p3', quantity: 30),
+          LoadItem(productId: 'p1', quantity: 960), // 40 كرتونة × 24
+          LoadItem(productId: 'p2', quantity: 300), // 25 × 12
+          LoadItem(productId: 'p3', quantity: 720), // 30 × 24
           LoadItem(productId: 'p4', quantity: 20),
         ],
         createdAt: now.subtract(const Duration(hours: 5)),
@@ -652,8 +788,8 @@ class AppController extends ChangeNotifier {
         repId: 'demo-rep',
         status: LoadStatus.pending,
         items: const [
-          LoadItem(productId: 'p5', quantity: 15),
-          LoadItem(productId: 'p1', quantity: 10)
+          LoadItem(productId: 'p5', quantity: 360),
+          LoadItem(productId: 'p1', quantity: 240)
         ],
         note: 'تحميل إضافي لخط وسط البلد',
         createdAt: now.subtract(const Duration(minutes: 20)),
@@ -663,8 +799,8 @@ class AppController extends ChangeNotifier {
         repId: 'demo-rep2',
         status: LoadStatus.confirmed,
         items: const [
-          LoadItem(productId: 'p2', quantity: 18),
-          LoadItem(productId: 'p5', quantity: 22)
+          LoadItem(productId: 'p2', quantity: 216),
+          LoadItem(productId: 'p5', quantity: 528)
         ],
         createdAt: now.subtract(const Duration(hours: 4)),
         confirmedAt: now.subtract(const Duration(hours: 4)),
@@ -676,8 +812,8 @@ class AppController extends ChangeNotifier {
           repId: 'demo-rep',
           productId: 'p1',
           type: MovementType.sale,
-          quantity: 12,
-          unitPrice: 95,
+          quantity: 288,
+          unitPricePiasters: 500,
           paymentType: 'cash',
           customerName: 'سوبر ماركت السلام',
           createdAt: now.subtract(const Duration(hours: 3))),
@@ -686,8 +822,8 @@ class AppController extends ChangeNotifier {
           repId: 'demo-rep',
           productId: 'p2',
           type: MovementType.sale,
-          quantity: 8,
-          unitPrice: 240,
+          quantity: 96,
+          unitPricePiasters: 2200,
           paymentType: 'credit',
           customerName: 'كشك الحاج علي',
           createdAt: now.subtract(const Duration(hours: 2))),
@@ -696,8 +832,8 @@ class AppController extends ChangeNotifier {
           repId: 'demo-rep',
           productId: 'p3',
           type: MovementType.sale,
-          quantity: 10,
-          unitPrice: 180,
+          quantity: 240,
+          unitPricePiasters: 800,
           paymentType: 'cash',
           customerName: 'محل النور',
           createdAt: now.subtract(const Duration(hours: 1))),
@@ -706,8 +842,8 @@ class AppController extends ChangeNotifier {
           repId: 'demo-rep2',
           productId: 'p5',
           type: MovementType.sale,
-          quantity: 9,
-          unitPrice: 210,
+          quantity: 216,
+          unitPricePiasters: 1000,
           paymentType: 'cash',
           customerName: 'سوبر ماركت الأمل',
           createdAt: now.subtract(const Duration(hours: 2))),
@@ -720,8 +856,8 @@ class AppController extends ChangeNotifier {
         shopName: 'سوبر ماركت السلام',
         date: now,
         invoiceNumber: '1042',
-        totalAmount: 1140,
-        paidAmount: 1140,
+        totalPiasters: 114000,
+        paidPiasters: 114000,
         status: InvoiceStatus.approved,
         note: 'فاتورة بيع نقدي',
       ),
@@ -731,14 +867,15 @@ class AppController extends ChangeNotifier {
         shopName: 'كشك الحاج علي',
         date: now,
         invoiceNumber: '1043',
-        totalAmount: 1920,
-        paidAmount: 500,
+        totalPiasters: 192000,
+        paidPiasters: 50000,
         note: 'باقي آجل على المحل',
       ),
     ];
   }
 
   void _restoreDemo(Map<String, dynamic> j) {
+    _restoreDemoNew(j);
     business =
         Business.fromJson(Map<String, dynamic>.from(j['business'] as Map));
     members = (j['members'] as List)
@@ -774,6 +911,7 @@ class AppController extends ChangeNotifier {
           'movements': movements.map((m) => m.toJson()).toList(),
           'closings': closings.map((c) => c.toJson()).toList(),
           'invoices': invoices.map((i) => i.toJson()).toList(),
+          ..._demoNewJson(),
         }));
   }
 
@@ -866,6 +1004,12 @@ class AppController extends ChangeNotifier {
   }
 
   Future<void> signOut() async {
+    final token = NotificationService.instance.token;
+    if (!demoMode && _sb != null && token != null) {
+      try {
+        await RpcGateway(_sb!).unregisterDeviceToken(token);
+      } catch (_) {}
+    }
     if (!demoMode) await _sb?.auth.signOut();
     _channel?.unsubscribe();
     demoMode = false;
@@ -885,10 +1029,37 @@ class AppController extends ChangeNotifier {
     movements = [];
     closings = [];
     invoices = [];
+    customers = [];
+    productUnits = [];
+    orders = [];
+    deliveryOrders = [];
+    expenses = [];
+    stockAlerts = [];
+    routeVisits = [];
+    ledger = [];
+    await db.deleteCache(CacheKeys.session);
+    await db.deleteCache(CacheKeys.snapshot);
+    await db.deleteCache(CacheKeys.customers);
     notifyListeners();
   }
 
   Future<void> _loadFromSupabase() async {
+    _fetchDepth++;
+    fetching = true;
+    notifyListeners();
+    try {
+      await _loadFromSupabaseInner();
+    } finally {
+      _fetchDepth--;
+      if (_fetchDepth <= 0) {
+        _fetchDepth = 0;
+        fetching = false;
+      }
+      notifyListeners();
+    }
+  }
+
+  Future<void> _loadFromSupabaseInner() async {
     final sb = _sb!;
     final uid = sb.auth.currentUser?.id;
     if (uid == null) return;
@@ -985,8 +1156,15 @@ class AppController extends ChangeNotifier {
       online = true;
       error = null;
       _subscribeRealtime(bizId);
-      await _flushQueue();
-      await _flushInvoiceQueue();
+      await _loadNewData(bizId);
+      _registerDeviceToken();
+      await _migrateLegacyQueues();
+      unawaited(sync.flush());
+      unawaited(sync.flushImages());
+      if (isSuspended) {
+        error = 'الحساب موقوف — العمليات مرفوضة، كلم المدير';
+        Crash.breadcrumb('suspended_account');
+      }
     } catch (e) {
       online = false;
       error = 'مش قادر أوصل للبيانات دلوقتي';
@@ -1215,7 +1393,14 @@ class AppController extends ChangeNotifier {
       'products',
       'day_closings',
       'business_members',
-      'invoices'
+      'invoices',
+      'customers',
+      'product_units',
+      'orders',
+      'delivery_orders',
+      'expenses',
+      'stock_alerts',
+      'route_visits',
     ]) {
       _channel!.onPostgresChanges(
         event: PostgresChangeEvent.all,
@@ -1243,53 +1428,6 @@ class AppController extends ChangeNotifier {
     await _loadFromSupabase();
   }
 
-  // طابور العمليات دون اتصال (بيع/مرتجع/تحصيل)
-  Future<List<Map<String, dynamic>>> _queue() async {
-    final prefs = await SharedPreferences.getInstance();
-    final raw = prefs.getString('ohda_queue_v1');
-    if (raw == null) return [];
-    return (jsonDecode(raw) as List)
-        .map((e) => Map<String, dynamic>.from(e as Map))
-        .toList();
-  }
-
-  Future<void> _saveQueue(List<Map<String, dynamic>> q) async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString('ohda_queue_v1', jsonEncode(q));
-    pendingOps = q.length;
-  }
-
-  Future<void> _flushQueue() async {
-    if (demoMode || _sb == null) return;
-    final q = await _queue();
-    pendingOps = q.length;
-    if (q.isEmpty) return;
-    final remaining = <Map<String, dynamic>>[];
-    for (final op in q) {
-      try {
-        await _sb!.rpc('record_movement', params: op);
-      } catch (_) {
-        remaining.add(op);
-      }
-    }
-    await _saveQueue(remaining);
-    if (remaining.length < q.length) {
-      // أعد التحميل مرة واحدة بعد نجاح المزامنة
-      final bizId = business?.id;
-      if (bizId != null) {
-        final rows = await _sb!
-            .from('movements')
-            .select()
-            .eq('business_id', bizId)
-            .order('created_at', ascending: false)
-            .limit(500);
-        movements = (rows as List)
-            .map((e) => Movement.fromJson(Map<String, dynamic>.from(e as Map)))
-            .toList();
-      }
-    }
-  }
-
   // ---------- عمليات ----------
   Future<String?> createBusiness(String name, String displayName) async {
     try {
@@ -1304,47 +1442,96 @@ class AppController extends ChangeNotifier {
     }
   }
 
+  /// استبدال كود دعوة مرة واحدة صالح 48 ساعة.
   Future<String?> joinBusiness(String code, String displayName) async {
     try {
-      await _sb!.rpc('join_business', params: {
-        'p_invite_code': code.trim().toUpperCase(),
-        'p_display_name': displayName
+      await _sb!.rpc('redeem_invite_code', params: {
+        'p_code': code.trim().toUpperCase(),
+        'p_display_name': displayName,
+        'p_client_created_at': DateTime.now().toUtc().toIso8601String(),
       });
       await _loadFromSupabase();
       return business == null
           ? 'كود الدعوة مش مظبوط أو البيانات ما ظهرتش'
           : null;
+    } on PostgrestException catch (e) {
+      return e.message;
     } catch (e) {
       return 'ما قدرناش نضمّك: تأكد من كود الدعوة';
     }
   }
 
-  Future<String?> addProduct(String name, String unit, double? price) async {
+  /// إنشاء كود دعوة مندوب — مدير فقط، مرة واحدة، 48 ساعة.
+  /// يرجع (code, expiresAt) أو رسالة خطأ في code.
+  Future<({String? code, DateTime? expiresAt, String? error})>
+      managerCreateInviteCode() async {
+    if (!isManagerOnly && !demoMode) {
+      return (
+        code: null,
+        expiresAt: null,
+        error: 'إنشاء الدعوة لمدير النشاط بس'
+      );
+    }
+    if (demoMode) {
+      return (
+        code: 'DEMO-${newId().substring(0, 6).toUpperCase()}',
+        expiresAt: DateTime.now().add(const Duration(hours: 48)),
+        error: null
+      );
+    }
+    try {
+      final res = await _sb!.rpc('manager_create_invite_code', params: {
+        'p_business_id': business!.id,
+        'p_client_created_at': DateTime.now().toUtc().toIso8601String(),
+      });
+      final map = Map<String, dynamic>.from(res as Map);
+      return (
+        code: (map['invite_code'] ?? map['code'])?.toString(),
+        expiresAt: DateTime.tryParse(map['expires_at']?.toString() ?? ''),
+        error: null
+      );
+    } on PostgrestException catch (e) {
+      return (code: null, expiresAt: null, error: e.message);
+    } catch (_) {
+      return (code: null, expiresAt: null, error: 'ما قدرناش نعمل كود الدعوة');
+    }
+  }
+
+  /// إنشاء صنف للسوبر فقط (super_create_product) بسعر قطعة قروش.
+  Future<String?> addProduct(
+      String name, String unit, int? pricePiasters) async {
     if (demoMode) {
       products = [
         ...products,
-        Product(id: newId(), name: name, unit: unit, salePrice: price)
+        Product(
+            id: newId(),
+            name: name,
+            unit: 'قطعة',
+            salePricePiasters: pricePiasters)
       ];
       await _saveDemo();
       notifyListeners();
       return null;
     }
+    if (!isSuperAdmin) return 'إنشاء الأصناف للسوبر أدمن بس';
     try {
-      await _sb!.from('products').insert({
-        'business_id': business!.id,
-        'name': name,
-        'unit': unit,
-        'sale_price': price,
-        'created_by': me!.userId,
+      await _sb!.rpc('super_create_product', params: {
+        'p_business_id': business!.id,
+        'p_name': name,
+        'p_piece_price_piasters': pricePiasters ?? 0,
+        'p_client_created_at': DateTime.now().toUtc().toIso8601String(),
       });
       await _loadFromSupabase();
       return null;
+    } on PostgrestException catch (e) {
+      return e.message;
     } catch (_) {
       return 'ما قدرناش نضيف المنتج';
     }
   }
 
   Future<String?> setProductActive(Product p, bool active) async {
+    if (!demoMode && !isSuperAdmin) return 'تعديل الأصناف للسوبر أدمن بس';
     if (demoMode) {
       products = products
           .map((x) => x.id == p.id ? x.copyWith(active: active) : x)
@@ -1362,47 +1549,53 @@ class AppController extends ChangeNotifier {
     }
   }
 
+  /// صرف عهدة — مدير فقط، عبر الطابور (idempotent).
+  /// البنود بوحداتها؛ السيرفر يحوّل لقطع ويسعّر.
   Future<String?> createLoad(
       String repId, List<LoadItem> items, String? note) async {
     if (items.isEmpty) return 'اختار منتج واحد على الأقل';
+    if (!isManagerOnly && !demoMode) return 'صرف العهدة لمدير النشاط بس';
+    final opId = SyncService.newClientOpId();
+    loads = [
+      LoadOrder(
+          id: opId,
+          repId: repId,
+          status: LoadStatus.pending,
+          items: items,
+          note: note,
+          createdAt: DateTime.now()),
+      ...loads,
+    ];
     if (demoMode) {
-      loads = [
-        LoadOrder(
-            id: newId(),
-            repId: repId,
-            status: LoadStatus.pending,
-            items: items,
-            note: note,
-            createdAt: DateTime.now()),
-        ...loads,
-      ];
       await _saveDemo();
       notifyListeners();
       return null;
     }
-    try {
-      final row = await _sb!
-          .from('loads')
-          .insert({
-            'business_id': business!.id,
-            'rep_id': repId,
-            'created_by': me!.userId,
-            'note': note,
-          })
-          .select()
-          .single();
-      await _sb!.from('load_items').insert(items
-          .map((i) => {
-                'load_id': row['id'],
-                'product_id': i.productId,
-                'quantity': i.quantity
-              })
-          .toList());
-      await _loadFromSupabase();
-      return null;
-    } catch (_) {
-      return 'ما قدرناش نعمل التحميل';
-    }
+    await sync.enqueue(
+      type: SyncOpTypes.custody,
+      clientOpId: opId,
+      payload: {
+        'business_id': business!.id,
+        'rep_id': repId,
+        'items': items
+            .map((i) => {
+                  'product_id': i.productId,
+                  'unit_id': i.unitId,
+                  'unit_name': i.unitName ?? 'قطعة',
+                  'quantity': i.quantityUnits ?? i.quantity,
+                  'pieces_per_unit':
+                      i.quantityUnits == null || i.quantityUnits == 0
+                          ? 1
+                          : (i.quantity / i.quantityUnits!).round(),
+                  'unit_price_piasters': 0,
+                })
+            .toList(),
+        'note': note,
+      },
+    );
+    _cacheSnapshot();
+    notifyListeners();
+    return null;
   }
 
   Future<String?> confirmLoad(LoadOrder load) async {
@@ -1417,8 +1610,14 @@ class AppController extends ChangeNotifier {
       notifyListeners();
       return null;
     }
+    if (closingSubmittedToday(me!.userId)) {
+      return 'اليوم اتقفل خلاص — لازم المدير يرجّع التقفيل الأول';
+    }
     try {
-      await _sb!.rpc('confirm_load', params: {'p_load_id': load.id});
+      await _sb!.rpc('confirm_load', params: {
+        'p_load_id': load.id,
+        'p_client_created_at': DateTime.now().toUtc().toIso8601String(),
+      });
       await _loadFromSupabase();
       return null;
     } catch (_) {
@@ -1436,6 +1635,7 @@ class AppController extends ChangeNotifier {
       notifyListeners();
       return null;
     }
+    if (!isManagerOnly) return 'إلغاء العهدة لمدير النشاط بس';
     try {
       await _sb!
           .from('loads')
@@ -1447,7 +1647,8 @@ class AppController extends ChangeNotifier {
     }
   }
 
-  /// تسجيل حركة. يرجّع رسالة خطأ أو null عند النجاح (أو الحفظ في الطابور).
+  /// تسجيل حركة عهدة بالقطعة — offline-first عبر طابور المزامنة.
+  /// [amountPiasters] للتحصيل فقط (قروش).
   Future<String?> recordMovement({
     required String repId,
     required Product product,
@@ -1456,85 +1657,77 @@ class AppController extends ChangeNotifier {
     String? paymentType,
     String? customerName,
     String? note,
-    double? amount,
+    int? amountPiasters,
   }) async {
-    if (quantity <= 0) return 'الكمية لازم تكون أكبر من صفر';
+    if (isSuspended) return 'الحساب موقوف — العمليات مرفوضة';
+    if (closingSubmittedToday(repId)) {
+      return 'اليوم اتقفل خلاص — لازم المدير يرجّع التقفيل الأول';
+    }
+    if (type == MovementType.sale || type == MovementType.collection) {
+      return 'البيع والتحصيل من طلب العميل عشان الدين يتسجل صح';
+    }
+    if (type != MovementType.collection && quantity <= 0) {
+      return 'الكمية لازم تكون أكبر من صفر';
+    }
+    if (quantity != quantity.roundToDouble() &&
+        type != MovementType.collection) {
+      return 'المخزون بالقطعة — اكتب عدد قطع صحيح';
+    }
     final needsStock = type == MovementType.sale ||
         type == MovementType.supplierReturn ||
         type == MovementType.damaged;
     if (needsStock) {
-      final available = balance(repId, product.id);
+      final available = availablePieces(repId, product.id);
       if (quantity > available) {
-        return 'المتاح في العربية ${fmtQty(available)} ${product.unit} بس، ما ينفعش تسجل ${fmtQty(quantity)}';
+        return 'المتاح في العربية $available قطعة بس، ما ينفعش تسجل ${fmtQty(quantity)}';
       }
     }
-    final unitPrice = type == MovementType.collection
-        ? (amount != null && quantity > 0 ? amount / quantity : amount)
-        : product.salePrice;
+    final opId = SyncService.newClientOpId();
     final movement = Movement(
-      id: newId(),
+      id: opId,
       repId: repId,
       productId: product.id,
       type: type,
-      quantity: quantity,
-      unitPrice: unitPrice,
+      quantity: type == MovementType.collection ? 0 : quantity.round(),
+      unitPricePiasters:
+          type == MovementType.collection ? null : product.salePricePiasters,
+      totalPiasters: type == MovementType.collection ? amountPiasters : null,
       paymentType: paymentType,
       customerName: customerName,
       note: note,
-      clientOpId: newId(),
+      clientOpId: opId,
       createdAt: DateTime.now(),
+      pendingSync: !demoMode,
     );
+    movements = [movement, ...movements];
     if (demoMode) {
-      movements = [movement, ...movements];
       await _saveDemo();
       notifyListeners();
       return null;
     }
-    final params = <String, dynamic>{
-      'p_business_id': business!.id,
-      'p_rep_id': repId,
-      'p_product_id': product.id,
-      'p_movement_type': type.db,
-      'p_quantity': type == MovementType.collection ? 0 : quantity,
-      'p_unit_price': type == MovementType.collection ? null : unitPrice,
-      'p_total_amount': type == MovementType.collection ? amount : null,
-      'p_payment_type': paymentType,
-      'p_customer_name': customerName,
-      'p_note': note,
-      'p_client_op_id': movement.clientOpId,
-    };
-    try {
-      await _sb!.rpc('record_movement', params: params);
-      online = true;
-      await _loadFromSupabase();
-      return null;
-    } on PostgrestException catch (e) {
-      // رفض من السيرفر (رصيد/صلاحية) — لا يُحفظ في الطابور
-      return e.message;
-    } catch (_) {
-      // دون اتصال: حفظ محلي + طابور مزامنة
-      online = false;
-      final queued = Movement(
-        id: movement.id,
-        repId: repId,
-        productId: product.id,
-        type: type,
-        quantity: quantity,
-        unitPrice: unitPrice,
-        paymentType: paymentType,
-        customerName: customerName,
-        note: note,
-        clientOpId: movement.clientOpId,
-        createdAt: movement.createdAt,
-        pendingSync: true,
-      );
-      movements = [queued, ...movements];
-      final q = await _queue();
-      q.add(params);
-      await _saveQueue(q);
-      notifyListeners();
-      return null;
-    }
+    await sync.enqueue(
+      type: SyncOpTypes.movement,
+      clientOpId: opId,
+      payload: {
+        'p_business_id': business!.id,
+        'p_rep_id': repId,
+        'p_product_id': product.id,
+        'p_movement_type': type.db,
+        'p_quantity_pieces':
+            type == MovementType.collection ? 0 : quantity.round(),
+        'p_unit_price_piasters':
+            type == MovementType.collection ? null : product.salePricePiasters,
+        'p_total_amount_piasters':
+            type == MovementType.collection ? amountPiasters : null,
+        'p_payment_type': paymentType,
+        'p_customer_name': customerName,
+        'p_note': note,
+        'p_client_op_id': opId,
+      },
+    );
+    _cacheSnapshot();
+    notifyListeners();
+    return null;
   }
 
   Future<String?> reverseMovement(Movement m, String? note) async {
@@ -1547,7 +1740,7 @@ class AppController extends ChangeNotifier {
             productId: m.productId,
             type: MovementType.reversal,
             quantity: -m.type.balanceSign * m.quantity,
-            unitPrice: m.unitPrice,
+            unitPricePiasters: m.unitPricePiasters,
             note: note,
             reversesId: m.id,
             createdAt: DateTime.now()),
@@ -1558,8 +1751,11 @@ class AppController extends ChangeNotifier {
       return null;
     }
     try {
-      await _sb!.rpc('reverse_movement',
-          params: {'p_movement_id': m.id, 'p_note': note});
+      await _sb!.rpc('reverse_movement', params: {
+        'p_movement_id': m.id,
+        'p_note': note,
+        'p_client_created_at': DateTime.now().toUtc().toIso8601String(),
+      });
       await _loadFromSupabase();
       return null;
     } catch (_) {
@@ -1574,131 +1770,71 @@ class AppController extends ChangeNotifier {
           i.status != InvoiceStatus.cancelled)
       .toList();
 
+  /// فاتورة محل لليوم — الصورة طابور منفصل، والعملية طابور مزامنة.
   Future<String?> submitInvoice({
     required String repId,
     required DateTime date,
     required String shopName,
     String? invoiceNumber,
-    required double totalAmount,
-    required double paidAmount,
+    required int totalPiasters,
+    required int paidPiasters,
     String? note,
     Uint8List? imageBytes,
   }) async {
+    if (isSuspended) return 'الحساب موقوف — العمليات مرفوضة';
     if (shopName.trim().isEmpty) return 'اكتب اسم المحل';
-    if (totalAmount < 0 || paidAmount < 0) return 'المبالغ ما ينفعش تكون سالبة';
-    if (paidAmount > totalAmount) return 'المدفوع أكبر من إجمالي الفاتورة';
+    if (totalPiasters < 0 || paidPiasters < 0) {
+      return 'المبالغ ما ينفعش تكون سالبة';
+    }
+    if (paidPiasters > totalPiasters) return 'المدفوع أكبر من إجمالي الفاتورة';
+    final opId = SyncService.newClientOpId();
     final inv = Invoice(
-      id: newId(),
+      id: opId,
       repId: repId,
       shopName: shopName.trim(),
       date: date,
       invoiceNumber: invoiceNumber,
       note: note,
-      clientOpId: newId(),
-      totalAmount: totalAmount,
-      paidAmount: paidAmount,
+      clientOpId: opId,
+      totalPiasters: totalPiasters,
+      paidPiasters: paidPiasters,
+      pendingSync: !demoMode,
       imageBytes: imageBytes,
     );
+    invoices = [inv, ...invoices];
     if (demoMode) {
-      invoices = [inv, ...invoices];
       await _saveDemo();
       notifyListeners();
       return null;
     }
-    try {
-      String? imagePath;
-      if (imageBytes != null) {
-        imagePath = '${business!.id}/$repId/${inv.id}.jpg';
-        await _sb!.storage.from('invoices').uploadBinary(
-              imagePath,
-              imageBytes,
-              fileOptions:
-                  const FileOptions(contentType: 'image/jpeg', upsert: false),
-            );
-      }
-      await _sb!.rpc('submit_invoice', params: {
-        'p_business_id': business!.id,
-        'p_invoice_date': date.toIso8601String().substring(0, 10),
-        'p_shop_name': inv.shopName,
-        'p_invoice_number': invoiceNumber,
-        'p_total_amount': totalAmount,
-        'p_paid_amount': paidAmount,
-        'p_note': note,
-        'p_image_path': imagePath,
-        'p_client_op_id': inv.clientOpId,
-        'p_rep_id': repId,
-      });
-      online = true;
-      await _loadFromSupabase();
-      return null;
-    } on PostgrestException catch (e) {
-      return e.message;
-    } catch (_) {
-      // دون اتصال: حفظ محلي مع الصورة ومزامنة لاحقة
-      online = false;
-      invoices = [inv.copyWith(pendingSync: true), ...invoices];
-      final prefs = await SharedPreferences.getInstance();
-      final raw = prefs.getString('ohda_invoice_queue_v1');
-      final q = raw == null
-          ? <Map<String, dynamic>>[]
-          : (jsonDecode(raw) as List)
-              .map((e) => Map<String, dynamic>.from(e as Map))
-              .toList();
-      q.add({
-        ...inv.toJson(),
-        'image_base64': imageBytes == null ? null : base64Encode(imageBytes)
-      });
-      await prefs.setString('ohda_invoice_queue_v1', jsonEncode(q));
-      pendingOps += 1;
-      notifyListeners();
-      return null;
+    String? imagePath;
+    if (imageBytes != null && business != null) {
+      imagePath = '${business!.id}/$repId/${inv.id}.jpg';
+      await sync.enqueueImage(
+        kind: 'invoice',
+        storagePath: imagePath,
+        bytes: imageBytes,
+        linkedOpId: opId,
+      );
     }
-  }
-
-  Future<void> _flushInvoiceQueue() async {
-    if (demoMode || _sb == null || business == null) return;
-    final prefs = await SharedPreferences.getInstance();
-    final raw = prefs.getString('ohda_invoice_queue_v1');
-    if (raw == null) return;
-    final q = (jsonDecode(raw) as List)
-        .map((e) => Map<String, dynamic>.from(e as Map))
-        .toList();
-    if (q.isEmpty) return;
-    final remaining = <Map<String, dynamic>>[];
-    for (final item in q) {
-      try {
-        final inv = Invoice.fromJson(item);
-        String? imagePath;
-        final b64 = item['image_base64'] as String?;
-        if (b64 != null) {
-          imagePath = '${business!.id}/${inv.repId}/${inv.id}.jpg';
-          await _sb!.storage.from('invoices').uploadBinary(
-                imagePath,
-                base64Decode(b64),
-                fileOptions:
-                    const FileOptions(contentType: 'image/jpeg', upsert: false),
-              );
-        }
-        await _sb!.rpc('submit_invoice', params: {
-          'p_business_id': business!.id,
-          'p_invoice_date': inv.date.toIso8601String().substring(0, 10),
-          'p_shop_name': inv.shopName,
-          'p_invoice_number': inv.invoiceNumber,
-          'p_total_amount': inv.totalAmount,
-          'p_paid_amount': inv.paidAmount,
-          'p_note': inv.note,
-          'p_image_path': imagePath,
-          'p_client_op_id': inv.clientOpId,
-          'p_rep_id': inv.repId,
-        });
-      } catch (_) {
-        remaining.add(item);
-      }
-    }
-    await prefs.setString('ohda_invoice_queue_v1', jsonEncode(remaining));
-    if (remaining.length < q.length) {
-      await _loadFromSupabase();
-    }
+    await sync.enqueue(
+      type: SyncOpTypes.invoice,
+      clientOpId: opId,
+      payload: {
+        'business_id': business?.id,
+        'rep_id': repId,
+        'invoice_date': date.toIso8601String().substring(0, 10),
+        'shop_name': inv.shopName,
+        'invoice_number': invoiceNumber,
+        'total_piasters': totalPiasters,
+        'paid_piasters': paidPiasters,
+        'note': note,
+        'image_path': imagePath,
+      },
+    );
+    _cacheSnapshot();
+    notifyListeners();
+    return null;
   }
 
   Future<String?> reviewInvoice(Invoice inv, bool approve, String? note) async {
@@ -1763,37 +1899,44 @@ class AppController extends ChangeNotifier {
     }
   }
 
+  /// إرسال تقفيل اليوم (سيرفر يحسب) — يقفل يوم المندوب فورًا
+  /// لحد ما المدير يرجّعه. عبر الطابور دون اتصال.
   Future<String?> submitClosing(String? note) async {
     final repId = me!.userId;
-    final totals = dayTotals(repId, DateTime.now());
+    if (isSuspended) return 'الحساب موقوف — العمليات مرفوضة';
+    if (closingSubmittedToday(repId)) {
+      return 'التقفيل اتبعت أصلًا واليوم مقفول لحد مراجعة المدير';
+    }
+    final today = cairoNow();
+    final totals = dayTotals(repId, today);
+    final opId = SyncService.newClientOpId();
+    closings = [
+      DayClosing(
+          id: opId,
+          repId: repId,
+          date: today,
+          status: ClosingStatus.submitted,
+          totals: totals,
+          note: note),
+      ...closings.where((c) => !(c.repId == repId && sameDay(c.date, today))),
+    ];
     if (demoMode) {
-      closings = [
-        DayClosing(
-            id: newId(),
-            repId: repId,
-            date: DateTime.now(),
-            status: ClosingStatus.submitted,
-            totals: totals,
-            note: note),
-        ...closings.where(
-            (c) => !(c.repId == repId && sameDay(c.date, DateTime.now()))),
-      ];
       await _saveDemo();
       notifyListeners();
       return null;
     }
-    try {
-      await _sb!.rpc('submit_day_closing', params: {
-        'p_business_id': business!.id,
-        'p_closing_date': DateTime.now().toIso8601String().substring(0, 10),
-        'p_totals': totals,
-        'p_note': note,
-      });
-      await _loadFromSupabase();
-      return null;
-    } catch (_) {
-      return 'ما قدرناش نبعت الإقفال';
-    }
+    await sync.enqueue(
+      type: SyncOpTypes.closing,
+      clientOpId: opId,
+      payload: {
+        'business_id': business!.id,
+        'closing_date': today.toIso8601String().substring(0, 10),
+        'note': note,
+      },
+    );
+    _cacheSnapshot();
+    notifyListeners();
+    return null;
   }
 
   Future<String?> reviewClosing(
@@ -1816,9 +1959,14 @@ class AppController extends ChangeNotifier {
       notifyListeners();
       return null;
     }
+    if (!isManagerOnly) return 'اعتماد/إرجاع التقفيل لمدير النشاط بس';
     try {
-      await _sb!.rpc('review_day_closing',
-          params: {'p_closing_id': c.id, 'p_approve': approve, 'p_note': note});
+      await _sb!.rpc('manager_approve_closing', params: {
+        'p_closing_id': c.id,
+        'p_approve': approve,
+        'p_note': note,
+        'p_client_created_at': DateTime.now().toUtc().toIso8601String(),
+      });
       await _loadFromSupabase();
       return null;
     } catch (_) {

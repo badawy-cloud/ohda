@@ -1,0 +1,54 @@
+/// الفلوس في التطبيق كله **قروش صحيحة (int piasters)** — لا double أبدًا.
+/// السيرفر (Supabase numeric) بيخزن جنيهات عشرية، والتحويل بيحصل
+/// عند حد الـ RPC/القراءة فقط: piasters = round(pounds * 100).
+library;
+
+/// جنيهات (من السيرفر) → قروش.
+int piastersFromPounds(Object? v) {
+  if (v == null) return 0;
+  if (v is int) return v * 100;
+  final n = v is num ? v.toDouble() : double.tryParse(v.toString()) ?? 0;
+  return (n * 100).round();
+}
+
+/// قروش → جنيهات عشرية لباراميترات RPC (قيمتين عشريتين بالظبط).
+double poundsFromPiasters(int piasters) => piasters / 100;
+
+/// قراءة مبلغ كتبه المستخدم بالجنيه (يقبل 12 / 12.5 / 12,50 / أرقام عربية)
+/// وترجعه قروشًا صحيحة، أو null لو مش رقم صالح أو سالب أو أكتر من قرشين.
+int? parsePiasters(String input) {
+  var s = input.trim();
+  if (s.isEmpty) return null;
+  const arabicDigits = '٠١٢٣٤٥٦٧٨٩';
+  for (var i = 0; i < arabicDigits.length; i++) {
+    s = s.replaceAll(arabicDigits[i], '$i');
+  }
+  s = s.replaceAll('٫', '.').replaceAll('٬', '').replaceAll(' ', '');
+  // فاصلة عشرية عربية/مصرية: 12,50 → 12.50 (لو مفيش نقطة أصلًا)
+  if (!s.contains('.') && s.contains(',')) {
+    final parts = s.split(',');
+    if (parts.length == 2 && parts[1].length <= 2) {
+      s = '${parts[0]}.${parts[1]}';
+    } else {
+      s = s.replaceAll(',', '');
+    }
+  } else {
+    s = s.replaceAll(',', '');
+  }
+  final match = RegExp(r'^(\d+)(?:\.(\d{1,2}))?$').firstMatch(s);
+  if (match == null) return null;
+  final pounds = int.parse(match.group(1)!);
+  final frac = (match.group(2) ?? '').padRight(2, '0');
+  return pounds * 100 + int.parse(frac);
+}
+
+/// عرض قروش كنص جنيهات: 1250 → "12.50"، و1200 → "12".
+String piastersToText(int piasters) {
+  final sign = piasters < 0 ? '-' : '';
+  final abs = piasters.abs();
+  final pounds = abs ~/ 100;
+  final rest = abs % 100;
+  if (rest == 0) return '$sign$pounds';
+  final frac = rest.toString().padLeft(2, '0').replaceAll(RegExp(r'0$'), '');
+  return '$sign$pounds.$frac';
+}

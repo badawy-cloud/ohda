@@ -1,0 +1,1583 @@
+part of 'store.dart';
+
+/// عمليات المبيعات الميدانية داخل AppController:
+/// عملاء/وحدات/طلبات/توصيل/مصاريف/تنبيهات/ledger + ربط SyncService.
+/// قواعد ملزمة: فلوس قروش، مخزون بالقطعة، دستة=12، لا خصومات،
+/// تحصيل لا يتجاوز الدين، توصيل منفصل لا يخصم عهدة، عميل المندوب
+/// صاحبه فقط، رصيد افتتاحي أي حد مع ledger، إلغاء نفس اليوم قبل
+/// التقفيل، مصاريف تتخصم من كاش التقفيل، موقوف مرفوض.
+extension OhdaOps on AppController {
+  // ---------- ربط المزامنة ----------
+  void _wireSync() {
+    sync.setExecutor((op) async {
+      if (demoMode) return;
+      final sb = _sb;
+      if (sb == null || business == null) {
+        throw StateError('لسه مش مربوط بنشاط');
+      }
+      if (isSuspended) {
+        throw const SyncRejectedException('الحساب موقوف — العمليات مرفوضة');
+      }
+      await RpcGateway(sb).execute(op);
+      online = true;
+      _syncReloadTimer?.cancel();
+      _syncReloadTimer = Timer(const Duration(milliseconds: 900), () {
+        if (!demoMode && business != null) _loadFromSupabase();
+      });
+    });
+    sync.setImageExecutor((op) async {
+      if (demoMode) return;
+      final sb = _sb;
+      if (sb == null) throw StateError('لسه مش مربوط');
+      final bytes = await File(op.localPath).readAsBytes();
+      try {
+        await sb.storage.from('invoices').uploadBinary(
+              op.storagePath,
+              bytes,
+              fileOptions:
+                  const FileOptions(contentType: 'image/jpeg', upsert: true),
+            );
+      } on StorageException catch (e) {
+        if (e.statusCode == '403' || e.statusCode == '400') {
+          throw SyncRejectedException('رفع الصورة اترفض: ${e.message}');
+        }
+        rethrow;
+      }
+      // ربط الصورة بالمصروف بعد رفعها (الفاتورة مربوطة من الأول بمسارها)
+      if (op.kind == 'expense' && op.linkedOpId != null) {
+        try {
+          await sb
+              .from('expenses')
+              .update({'image_path': op.storagePath}).eq('id', op.linkedOpId!);
+        } catch (_) {
+          // المصروف نفسه لسه في الطابور؛ المسار محفوظ في حمولته أصلًا
+        }
+        expenses = expenses
+            .map((e) => e.clientOpId == op.linkedOpId
+                ? e.copyWith(imagePath: op.storagePath, imagePending: false)
+                : e)
+            .toList();
+        refreshUi();
+      }
+    });
+    sync.onRejected = _onSyncRejected;
+    sync.addListener(() {
+      pendingOps = sync.state.pendingCount;
+      online = sync.state.online;
+      refreshUi();
+    });
+    unawaited(sync.start());
+  }
+
+  /// رفض دائم: نرجّع الحالة المتفائلة لصورتها الصحيحة ونظهر السبب.
+  void _onSyncRejected(SyncOp op, Object error) {
+    final message = error is SyncRejectedException ? error.message : '$error';
+    final isConflict = error is SyncRejectedException && error.isConflict;
+    switch (op.type) {
+      case SyncOpTypes.delivery:
+        // تعارض توصيل ملغاة: يظهر ملغيًا ولا يُسلَّم، والدين يرجع
+        final deliveryId = op.payload['delivery_order_id']?.toString();
+        final paid = (op.payload['paid_piasters'] as num?)?.toInt() ?? 0;
+        final total = (op.payload['total_piasters'] as num?)?.toInt() ?? 0;
+        deliveryOrders = deliveryOrders
+            .map((d) => d.id == deliveryId
+                ? d.copyWith(
+                    status: isConflict ? 'cancelled' : 'pending',
+                    paidPiasters: 0,
+                    pendingSync: false,
+                    clearDeliveredAt: true,
+                    conflictError: message,
+                  )
+                : d)
+            .toList();
+        final customerId = op.payload['customer_id']?.toString();
+        if (customerId != null) {
+          _applyDebtDelta(customerId, -(total - paid));
+        }
+      case SyncOpTypes.deliveryCreate:
+        deliveryOrders = deliveryOrders
+            .map((d) => d.clientOpId == op.clientOpId
+                ? d.copyWith(
+                    status: 'cancelled',
+                    pendingSync: false,
+                    conflictError: message)
+                : d)
+            .toList();
+      case SyncOpTypes.order:
+        final rejectedOrder =
+            orders.where((o) => o.clientOpId == op.clientOpId).firstOrNull;
+        orders = orders
+            .map((o) => o.clientOpId == op.clientOpId
+                ? o.copyWith(
+                    status: 'cancelled', pendingSync: false, syncError: message)
+                : o)
+            .toList();
+        if (rejectedOrder != null && !rejectedOrder.isCancelled) {
+          _applyDebtDelta(
+              rejectedOrder.customerId,
+              -(rejectedOrder.debtAddedPiasters -
+                  rejectedOrder.oldDebtCollectedPiasters));
+        }
+      case SyncOpTypes.orderEdit:
+        // رفض تعديل فاتورة: نرجّع الفاتورة والدين لما قبل التعديل،
+        // والسبب يظهر على الفاتورة نفسها.
+        final restore = op.payload['_restore_order'];
+        final delta = (op.payload['_debt_delta'] as num?)?.toInt() ?? 0;
+        if (restore is Map) {
+          final original =
+              CustomerOrder.fromJson(Map<String, dynamic>.from(restore));
+          orders = orders
+              .map((o) => o.id == original.id
+                  ? original.copyWith(pendingSync: false, syncError: message)
+                  : o)
+              .toList();
+          _applyDebtDelta(original.customerId, -delta);
+        }
+      case SyncOpTypes.orderCancel:
+        final orderId = op.payload['order_id']?.toString();
+        orders = orders
+            .map((o) => o.id == orderId
+                ? o.copyWith(
+                    status: 'completed', pendingSync: false, syncError: message)
+                : o)
+            .toList();
+      case SyncOpTypes.expense:
+        expenses = expenses
+            .map((e) => e.clientOpId == op.clientOpId
+                ? e.copyWith(pendingSync: false, status: 'rejected')
+                : e)
+            .toList();
+      case SyncOpTypes.collection:
+        final cid = op.payload['customer_id']?.toString();
+        final amt = (op.payload['amount_piasters'] as num?)?.toInt() ?? 0;
+        if (cid != null) _applyDebtDelta(cid, amt);
+      case SyncOpTypes.debtAdjust:
+        unawaited(_loadFromSupabase());
+      case SyncOpTypes.closing:
+        closings = closings
+            .map((cl) => cl.clientOpId == op.clientOpId
+                ? cl.copyWith(
+                    status: ClosingStatus.returned, reviewNote: message)
+                : cl)
+            .toList();
+      case SyncOpTypes.customer:
+        customers = customers
+            .map((c) => c.id == op.payload['customer_id']
+                ? c.copyWith(pendingSync: false)
+                : c)
+            .toList();
+    }
+    error = 'عملية اترفضت في المزامنة: $message';
+    _cacheSnapshot();
+    refreshUi();
+  }
+
+  /// ترحيل طوابير SharedPreferences القديمة إلى drift مرة واحدة.
+  Future<void> _migrateLegacyQueues() async {
+    final prefs = await SharedPreferences.getInstance();
+    final rawMovements = prefs.getString('ohda_queue_v1');
+    if (rawMovements != null) {
+      try {
+        for (final e in jsonDecode(rawMovements) as List) {
+          final params = Map<String, dynamic>.from(e as Map);
+          await sync.enqueue(
+            type: SyncOpTypes.movement,
+            payload: params,
+            clientOpId: params['p_client_op_id']?.toString(),
+          );
+        }
+      } catch (_) {}
+      await prefs.remove('ohda_queue_v1');
+    }
+    final rawInvoices = prefs.getString('ohda_invoice_queue_v1');
+    if (rawInvoices != null) {
+      try {
+        for (final e in jsonDecode(rawInvoices) as List) {
+          final item = Map<String, dynamic>.from(e as Map);
+          final inv = Invoice.fromJson(item);
+          final b64 = item['image_base64'] as String?;
+          String? imagePath;
+          if (b64 != null && business != null) {
+            imagePath = '${business!.id}/${inv.repId}/${inv.id}.jpg';
+            await sync.enqueueImage(
+              kind: 'invoice',
+              storagePath: imagePath,
+              bytes: base64Decode(b64),
+              linkedOpId: inv.clientOpId,
+            );
+          }
+          await sync.enqueue(
+            type: SyncOpTypes.invoice,
+            clientOpId: inv.clientOpId,
+            payload: {
+              'business_id': business?.id,
+              'rep_id': inv.repId,
+              'invoice_date': inv.date.toIso8601String().substring(0, 10),
+              'shop_name': inv.shopName,
+              'invoice_number': inv.invoiceNumber,
+              'total_piasters': inv.totalPiasters,
+              'paid_piasters': inv.paidPiasters,
+              'note': inv.note,
+              'image_path': imagePath,
+            },
+          );
+        }
+      } catch (_) {}
+      await prefs.remove('ohda_invoice_queue_v1');
+    }
+  }
+
+  // ---------- تحميل + كاش drift ----------
+  Future<void> _loadNewData(String bizId) async {
+    final snap =
+        await OhdaRepository(_sb!).fetchAll(bizId, includeLedger: isManager);
+    newBackendReady = snap.backendReady;
+    _applySnapshot(snap);
+    _cacheSnapshot();
+  }
+
+  void _applySnapshot(OhdaSnapshot snap) {
+    final pendingIds = sync.pending.map((o) => o.clientOpId).toSet();
+    final pendingCustomerIds = sync.pending
+        .map((o) => o.payload['customer_id']?.toString())
+        .whereType<String>()
+        .toSet();
+
+    final localDebt = {for (final c in customers) c.id: c.currentDebtPiasters};
+    final serverCustomerIds = snap.customers.map((c) => c.id).toSet();
+    customers = [
+      // عملاء محليين لسه في الطابور وما وصلوش السيرفر
+      ...customers.where((c) =>
+          c.pendingSync &&
+          pendingCustomerIds.contains(c.id) &&
+          !serverCustomerIds.contains(c.id)),
+      ...snap.customers.map((c) =>
+          pendingCustomerIds.contains(c.id) && localDebt[c.id] != null
+              ? c.copyWith(currentDebtPiasters: localDebt[c.id])
+              : c),
+    ]..sort((a, b) => a.routeOrder.compareTo(b.routeOrder));
+    productUnits = snap.productUnits;
+
+    List<T> merge<T>(List<T> server, List<T> local, String? Function(T) opId,
+        bool Function(T) isPending) {
+      final serverOps = server.map(opId).whereType<String>().toSet();
+      final keptLocal = local.where((e) =>
+          isPending(e) &&
+          opId(e) != null &&
+          pendingIds.contains(opId(e)) &&
+          !serverOps.contains(opId(e)));
+      return [...keptLocal, ...server];
+    }
+
+    orders =
+        merge(snap.orders, orders, (o) => o.clientOpId, (o) => o.pendingSync);
+    expenses = merge(
+        snap.expenses, expenses, (e) => e.clientOpId, (e) => e.pendingSync);
+    stockAlerts = merge(snap.stockAlerts, stockAlerts, (a) => a.clientOpId,
+        (a) => a.pendingSync);
+    routeVisits = merge(snap.routeVisits, routeVisits, (v) => v.clientOpId,
+        (v) => v.pendingSync);
+
+    // توصيل: النسخة المحلية (تسليم معلّق) تتقدم، لكن لو السيرفر لغاه
+    // التعارض يظهر ملغيًا ولا يُسلَّم.
+    final localDelivery = {for (final d in deliveryOrders) d.id: d};
+    deliveryOrders = [
+      ...deliveryOrders.where((d) =>
+          d.pendingSync &&
+          d.clientOpId != null &&
+          pendingIds.contains(d.clientOpId) &&
+          !snap.deliveryOrders.any((s) => s.id == d.id)),
+      ...snap.deliveryOrders.map((d) {
+        final local = localDelivery[d.id];
+        if (local == null || !local.pendingSync) return d;
+        if (d.isCancelled) {
+          return d.copyWith(
+              conflictError: 'اتلغى من المدير قبل ما التسليم يتزامن');
+        }
+        return local;
+      }),
+    ];
+    if (isManager) ledger = snap.ledger;
+  }
+
+  void _cacheSnapshot() {
+    if (demoMode) return;
+    unawaited(db.putCache(CacheKeys.catalog, {
+      'products': products.map((p) => p.toJson()).toList(),
+      'product_units': productUnits.map((u) => u.toJson()).toList(),
+    }));
+    unawaited(db.putCache(
+        CacheKeys.customers, customers.map((c) => c.toJson()).toList()));
+    unawaited(db.putCache(CacheKeys.snapshot, {
+      'business': business?.toJson(),
+      'me': me?.toJson(),
+      'members': members.map((m) => m.toJson()).toList(),
+      'loads': loads.map((l) => l.toJson()).toList(),
+      'movements': movements.map((m) => m.toJson()).toList(),
+      'closings': closings.map((c) => c.toJson()).toList(),
+      'invoices': invoices.map((i) => i.toJson()).toList(),
+      'orders': orders.map((o) => o.toJson()).toList(),
+      'delivery_orders': deliveryOrders.map((d) => d.toJson()).toList(),
+      'expenses': expenses.map((e) => e.toJson()).toList(),
+      'stock_alerts': stockAlerts.map((a) => a.toJson()).toList(),
+      'route_visits': routeVisits.map((v) => v.toJson()).toList(),
+      'is_super_admin': isSuperAdmin,
+      'can_create_business': canCreateBusiness,
+      'email': currentEmail,
+    }));
+    if (signedIn && me != null) {
+      unawaited(db.putCache(CacheKeys.session, {
+        'user_id': me!.userId,
+        'email': currentEmail,
+        'business_id': business?.id,
+        'saved_at': DateTime.now().toIso8601String(),
+      }));
+    }
+  }
+
+  /// استرجاع الكاش عند فتح التطبيق دون اتصال — جلسة محفوظة أوفلاين.
+  Future<void> _restoreCache() async {
+    try {
+      final catalog =
+          await db.getCache<Map<String, dynamic>>(CacheKeys.catalog);
+      if (catalog != null) {
+        products = ((catalog['products'] as List?) ?? const [])
+            .map((e) => Product.fromJson(Map<String, dynamic>.from(e as Map)))
+            .toList();
+        productUnits = ((catalog['product_units'] as List?) ?? const [])
+            .map((e) =>
+                ProductUnit.fromJson(Map<String, dynamic>.from(e as Map)))
+            .toList();
+      }
+      final cachedCustomers =
+          await db.getCache<List<dynamic>>(CacheKeys.customers);
+      if (cachedCustomers != null) {
+        customers = cachedCustomers
+            .map((e) => Customer.fromJson(Map<String, dynamic>.from(e as Map)))
+            .toList();
+      }
+      final snap = await db.getCache<Map<String, dynamic>>(CacheKeys.snapshot);
+      if (snap != null) {
+        List<T> parse<T>(String key, T Function(Map<String, dynamic>) f) =>
+            ((snap[key] as List?) ?? const [])
+                .map((e) => f(Map<String, dynamic>.from(e as Map)))
+                .toList();
+        if (snap['business'] != null) {
+          business = Business.fromJson(
+              Map<String, dynamic>.from(snap['business'] as Map));
+        }
+        if (snap['me'] != null) {
+          me = Member.fromJson(Map<String, dynamic>.from(snap['me'] as Map));
+        }
+        members = parse('members', Member.fromJson);
+        loads = parse('loads', LoadOrder.fromJson);
+        movements = parse('movements', Movement.fromJson);
+        closings = parse('closings', DayClosing.fromJson);
+        invoices = parse('invoices', Invoice.fromJson);
+        orders = parse('orders', CustomerOrder.fromJson);
+        deliveryOrders = parse('delivery_orders', DeliveryOrder.fromJson);
+        expenses = parse('expenses', Expense.fromJson);
+        stockAlerts = parse('stock_alerts', StockAlert.fromJson);
+        routeVisits = parse('route_visits', RouteVisit.fromJson);
+        isSuperAdmin = snap['is_super_admin'] == true;
+        canCreateBusiness = snap['can_create_business'] == true;
+        currentEmail = snap['email'] as String? ?? currentEmail;
+        if (business != null) newBackendReady = true;
+      }
+    } catch (e, st) {
+      await Crash.recordError(e, st, reason: 'restore_cache');
+    }
+  }
+
+  // ---------- استعلامات للشاشات ----------
+  Customer? customerById(String id) {
+    for (final c in customers) {
+      if (c.id == id) return c;
+    }
+    return null;
+  }
+
+  /// وحدات صنف مرتبة كرتونة/دستة/قطعة؛ الافتراضي وحدة القطعة.
+  List<ProductUnit> unitsFor(Product p) {
+    final units = productUnits
+        .where((u) => u.productId == p.id && u.active)
+        .toList()
+      ..sort((a, b) => b.piecesPerUnit.compareTo(a.piecesPerUnit));
+    return units.isEmpty ? [ProductUnit.baseOf(p)] : units;
+  }
+
+  /// عميل المندوب صاحبه فقط؛ المدير/السوبر يشوفوا الكل.
+  List<Customer> get routeCustomers {
+    final list = customers.where((c) => c.active).where((c) {
+      if (isManager) return true;
+      return c.belongsTo(me?.userId ?? '');
+    }).toList()
+      ..sort((a, b) => a.routeOrder.compareTo(b.routeOrder));
+    return list;
+  }
+
+  List<DeliveryOrder> openDeliveriesFor(String repId) => deliveryOrders
+      .where((d) => d.isOpen && (isManager || d.repId == repId))
+      .toList()
+    ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
+
+  /// قطع محجوزة بطلبات لسه ما اتزامنتش (التوصيل لا يخصم عهدة أصلًا).
+  int reservedPieces(String repId, String productId) {
+    var total = 0;
+    for (final o in orders) {
+      if (o.repId != repId || !o.pendingSync || o.isCancelled) continue;
+      for (final i in o.items) {
+        if (i.productId == productId) total += i.baseQuantity;
+      }
+    }
+    return total;
+  }
+
+  /// المتاح فعليًا بالقطعة (رصيد − محجوز معلّق)، لا ينزل تحت صفر.
+  int availablePieces(String repId, String productId) {
+    final v =
+        balance(repId, productId).round() - reservedPieces(repId, productId);
+    return v < 0 ? 0 : v;
+  }
+
+  bool visitedToday(String customerId) =>
+      routeVisits.any((v) =>
+          v.customerId == customerId && sameDay(v.createdAt, cairoNow())) ||
+      orders.any((o) =>
+          o.customerId == customerId && sameDay(o.createdAt, cairoNow()));
+
+  bool closingSubmittedToday(String repId) => closings.any((c) =>
+      c.repId == repId &&
+      sameDay(c.date, cairoNow()) &&
+      c.status != ClosingStatus.returned);
+
+  /// ملخص النهارده بالقروش لعدادات الرئيسية والتقفيل.
+  Map<String, int> todaySummary(String repId) {
+    final today = cairoNow();
+    var sales = 0, collected = 0, expensesTotal = 0, debtAdded = 0;
+    var ordersCount = 0, visitsCount = 0;
+    for (final o in orders) {
+      if (!sameDay(o.createdAt, today) || o.isCancelled) continue;
+      if (!isManager && o.repId != repId) continue;
+      ordersCount++;
+      sales += o.totalPiasters;
+      collected += o.cashCollectedPiasters;
+      debtAdded += o.debtAddedPiasters;
+    }
+    for (final d in deliveryOrders) {
+      if (d.deliveredAt == null || !sameDay(d.deliveredAt!, today)) continue;
+      if (!isManager && d.repId != repId) continue;
+      sales += d.totalPiasters;
+      collected += d.paidPiasters;
+      debtAdded += d.remainingPiasters;
+    }
+    for (final e in expenses) {
+      if (!sameDay(e.expenseDate, today)) continue;
+      if (!isManager && e.repId != repId) continue;
+      if (e.status != 'rejected') expensesTotal += e.amountPiasters;
+    }
+    for (final v in routeVisits) {
+      if (sameDay(v.createdAt, today) && (isManager || v.repId == repId)) {
+        visitsCount++;
+      }
+    }
+    return {
+      'sales': sales,
+      'collected': collected,
+      'expenses': expensesTotal,
+      'debt_added': debtAdded,
+      // كاش التقفيل = المحصّل − المصاريف
+      'closing_cash': collected - expensesTotal,
+      'orders': ordersCount,
+      'visits': visitsCount,
+      'open_deliveries': openDeliveriesFor(repId).length,
+    };
+  }
+
+  void _applyDebtDelta(String customerId, int deltaPiasters) {
+    customers = customers
+        .map((c) => c.id == customerId
+            ? c.copyWith(
+                currentDebtPiasters:
+                    (c.currentDebtPiasters + deltaPiasters).clamp(0, 1 << 62))
+            : c)
+        .toList();
+  }
+
+  Future<void> _afterLocalOp() async {
+    if (demoMode) await _saveDemo();
+    _cacheSnapshot();
+    refreshUi();
+  }
+
+  String? get _suspendedError =>
+      isSuspended ? 'الحساب موقوف — العمليات مرفوضة، كلم المدير' : null;
+
+  /// إرسال التقفيل يقفل يوم المندوب لحد إرجاع المدير.
+  String? get _dayLockedError {
+    final repId = me?.userId;
+    if (repId == null || isManagerOnly) return null;
+    return closingSubmittedToday(repId)
+        ? 'اليوم اتقفل خلاص — لازم المدير يرجّع التقفيل الأول'
+        : null;
+  }
+
+  String? get _repOpBlocked => _suspendedError ?? _dayLockedError;
+
+  // ---------- عمليات المندوب (offline-first عبر الطابور) ----------
+
+  /// طلب عميل: يتحقق من عهدة العربية بالقطعة، يطبّق محليًا فورًا،
+  /// ويُحفظ في الطابور. المدفوع من إجمالي الطلب فقط، وتحصيل الدين
+  /// القديم منفصل ولا يتجاوز الدين. لا خصومات.
+  Future<String?> submitCustomerOrder({
+    required Customer customer,
+    required List<OrderItem> items,
+    required String paymentChannel, // cash | transfer
+    required int paidPiasters,
+    int oldDebtCollectionPiasters = 0,
+    String? note,
+  }) async {
+    if (_repOpBlocked != null) return _repOpBlocked;
+    if (items.isEmpty) return 'اختار صنف واحد على الأقل';
+    final total = items.fold(0, (s, i) => s + i.lineTotalPiasters);
+    if (paidPiasters < 0 || oldDebtCollectionPiasters < 0) {
+      return 'المبالغ ما ينفعش تكون سالبة';
+    }
+    if (paidPiasters > total) {
+      return 'المدفوع لا يزيد عن إجمالي الطلب ${fmtMoney(total)}';
+    }
+    if (oldDebtCollectionPiasters > customer.currentDebtPiasters) {
+      return 'تحصيل الآجل القديم أكبر من الدين الحالي '
+          '${fmtMoney(customer.currentDebtPiasters)}';
+    }
+    final repId = me!.userId;
+    final neededByProduct = <String, int>{};
+    for (final item in items) {
+      neededByProduct[item.productId] =
+          (neededByProduct[item.productId] ?? 0) + item.baseQuantity;
+    }
+    for (final entry in neededByProduct.entries) {
+      final available = availablePieces(repId, entry.key);
+      if (entry.value > available) {
+        final p = productById(entry.key);
+        return 'المتاح من ${p?.name ?? 'الصنف'} في العربية '
+            '$available قطعة بس';
+      }
+    }
+    final paymentType = PaymentTypes.derive(
+        totalPiasters: total,
+        paidPiasters: paidPiasters,
+        channel: paymentChannel);
+    final opId = SyncService.newClientOpId();
+    final order = CustomerOrder(
+      id: opId, // id الطلب = client_op_id عند السيرفر
+      customerId: customer.id,
+      customerName: customer.name,
+      repId: repId,
+      items: items,
+      totalPiasters: total,
+      paidPiasters: paidPiasters,
+      paymentType: paymentType,
+      oldDebtCollectedPiasters: oldDebtCollectionPiasters,
+      note: note,
+      clientOpId: opId,
+      createdAt: DateTime.now(),
+      pendingSync: !demoMode,
+    );
+    orders = [order, ...orders];
+    _applyDebtDelta(
+        customer.id, total - paidPiasters - oldDebtCollectionPiasters);
+    routeVisits = [
+      RouteVisit(
+        id: 'local-visit-$opId',
+        customerId: customer.id,
+        customerName: customer.name,
+        repId: repId,
+        outcome: 'purchased',
+        clientOpId: opId,
+        createdAt: DateTime.now(),
+        pendingSync: !demoMode,
+      ),
+      ...routeVisits,
+    ];
+    await sync.enqueue(
+      type: SyncOpTypes.order,
+      clientOpId: opId,
+      payload: {
+        'business_id': business?.id,
+        'customer_id': customer.id,
+        'customer_name': customer.name,
+        'items': items.map((i) => i.toJson()).toList(),
+        'payment_type': paymentType,
+        'paid_piasters': paidPiasters,
+        'paid_method': paidPiasters > 0 ? paymentChannel : null,
+        'old_debt_collection_piasters': oldDebtCollectionPiasters,
+        'total_piasters': total,
+        'note': note,
+      },
+    );
+    Crash.breadcrumb('order_created', data: {'items': items.length});
+    // صوت بيع مميز عند نجاح الحفظ محليًا (يحترم الكتم والصامت)
+    unawaited(SaleSoundService.instance.playSale());
+    await _afterLocalOp();
+    return null;
+  }
+
+  /// مهلة تعديل المندوب لفاتورته: 10 دقائق من إنشائها.
+  static const orderEditWindow = Duration(minutes: 10);
+
+  /// المتبقي من مهلة التعديل للمندوب (null للمدير/السوبر: أي وقت).
+  Duration? orderEditRemaining(CustomerOrder order) {
+    if (isManager) return null;
+    final left =
+        order.createdAt.add(orderEditWindow).difference(DateTime.now());
+    return left.isNegative ? Duration.zero : left;
+  }
+
+  /// تعديل فاتورة: المندوب صاحبها خلال 10 دقائق، المدير/السوبر أي وقت.
+  /// السيرفر هو الحكم النهائي ورفضه يظهر ويرجع الحالة.
+  bool canEditOrder(CustomerOrder order) {
+    if (order.isCancelled || isSuspended) return false;
+    if (isManager) return true;
+    if (order.repId != me?.userId) return false;
+    if (closingSubmittedToday(order.repId)) return false;
+    return DateTime.now().isBefore(order.createdAt.add(orderEditWindow));
+  }
+
+  Future<String?> editCustomerOrder({
+    required CustomerOrder order,
+    required List<OrderItem> items,
+    required String paymentChannel,
+    required int paidPiasters,
+    int oldDebtCollectionPiasters = 0,
+    String? note,
+  }) async {
+    if (_suspendedError != null) return _suspendedError;
+    if (!canEditOrder(order)) {
+      return isManager
+          ? 'الفاتورة دي ما ينفعش تتعدل'
+          : 'مهلة تعديل الفاتورة (10 دقائق) خلصت — المدير يقدر يعدلها أي وقت';
+    }
+    if (note == null || note.trim().isEmpty) {
+      return 'اكتب سبب تعديل الفاتورة (إلزامي)';
+    }
+    if (items.isEmpty) return 'اختار صنف واحد على الأقل';
+    final total = items.fold(0, (sum, i) => sum + i.lineTotalPiasters);
+    if (paidPiasters < 0 || oldDebtCollectionPiasters < 0) {
+      return 'المبالغ ما ينفعش تكون سالبة';
+    }
+    if (paidPiasters > total) {
+      return 'المدفوع لا يزيد عن إجمالي الطلب ${fmtMoney(total)}';
+    }
+    final customer = customerById(order.customerId);
+    // الدين قبل الفاتورة = الحالي - أثرها؛ التحصيل القديم الجديد ما يزيدش عنه
+    final debtBefore = (customer?.currentDebtPiasters ?? 0) -
+        (order.debtAddedPiasters - order.oldDebtCollectedPiasters);
+    if (oldDebtCollectionPiasters > debtBefore) {
+      return 'تحصيل الآجل القديم أكبر من الدين قبل الفاتورة '
+          '${fmtMoney(debtBefore < 0 ? 0 : debtBefore)}';
+    }
+    final paymentType = PaymentTypes.derive(
+        totalPiasters: total,
+        paidPiasters: paidPiasters,
+        channel: paymentChannel);
+    final oldDelta = order.debtAddedPiasters - order.oldDebtCollectedPiasters;
+    final newDelta = (total - paidPiasters) - oldDebtCollectionPiasters;
+    if (customer != null &&
+        customer.currentDebtPiasters - oldDelta + newDelta < 0) {
+      return 'التعديل هيخلي دين العميل سالب — راجع التحصيلات بعد الفاتورة';
+    }
+    final edited = order.copyWith(
+      items: items,
+      totalPiasters: total,
+      paidPiasters: paidPiasters,
+      paymentType: paymentType,
+      paidMethod: paidPiasters > 0 ? paymentChannel : null,
+      clearPaidMethod: paidPiasters == 0,
+      oldDebtCollectedPiasters: oldDebtCollectionPiasters,
+      note: note.trim(),
+      pendingSync: !demoMode,
+      clearSyncError: true,
+    );
+    orders = orders.map((o) => o.id == order.id ? edited : o).toList();
+    _applyDebtDelta(order.customerId, newDelta - oldDelta);
+    if (!demoMode) {
+      await sync.enqueue(
+        type: SyncOpTypes.orderEdit,
+        payload: {
+          'business_id': business?.id,
+          'order_id': order.id,
+          'customer_id': order.customerId,
+          'items': items.map((i) => i.toJson()).toList(),
+          'payment_type': paymentType,
+          'paid_piasters': paidPiasters,
+          'paid_method': paidPiasters > 0 ? paymentChannel : null,
+          'old_debt_collection_piasters': oldDebtCollectionPiasters,
+          'total_piasters': total,
+          'note': note.trim(),
+          // لقطة استرجاع عند رفض السيرفر (لا تُرسل للسيرفر)
+          '_restore_order': order.toJson(),
+          '_debt_delta': newDelta - oldDelta,
+        },
+      );
+    }
+    Crash.breadcrumb('order_edited', data: {'items': items.length});
+    await _afterLocalOp();
+    return null;
+  }
+
+  /// إلغاء طلب نفس اليوم قبل التقفيل فقط.
+  /// معلّق: يتشال من الطابور ويرجع الدين/العهدة. متزامن: عملية
+  /// cancel_customer_order في الطابور (رفضها يظهر ويرجع الطلب).
+  Future<String?> cancelCustomerOrder(CustomerOrder order,
+      {String? note}) async {
+    if (_repOpBlocked != null) return _repOpBlocked;
+    if (order.isCancelled) return 'الطلب ملغي أصلًا';
+    if (!sameDay(order.createdAt, cairoNow())) {
+      return 'الإلغاء في نفس اليوم بس';
+    }
+    if (closingSubmittedToday(order.repId)) {
+      return 'اليوم اتقفل خلاص — لازم المدير يرجّع التقفيل الأول';
+    }
+    // إلغاء طلب دينه اتحصّل بعده: يرفض لو الدين هيبقى سالب
+    final customer = customerById(order.customerId);
+    if (customer != null &&
+        customer.currentDebtPiasters -
+                order.debtAddedPiasters +
+                order.oldDebtCollectedPiasters <
+            0) {
+      return 'ما ينفعش تلغي الطلب: دين العميل اتحصّل بعد الطلب '
+          'والإلغاء هيخلي الدين سالب';
+    }
+    if (order.pendingSync && order.clientOpId != null) {
+      final removed = await sync.removePending(order.clientOpId!);
+      if (removed) {
+        orders = orders
+            .map((o) => o.id == order.id
+                ? o.copyWith(status: 'cancelled', pendingSync: false)
+                : o)
+            .toList();
+        _applyDebtDelta(order.customerId,
+            -(order.debtAddedPiasters - order.oldDebtCollectedPiasters));
+        await _afterLocalOp();
+        return null;
+      }
+    }
+    if (demoMode) {
+      orders = orders
+          .map((o) => o.id == order.id ? o.copyWith(status: 'cancelled') : o)
+          .toList();
+      _applyDebtDelta(order.customerId,
+          -(order.debtAddedPiasters - order.oldDebtCollectedPiasters));
+      await _afterLocalOp();
+      return null;
+    }
+    orders = orders
+        .map((o) => o.id == order.id
+            ? o.copyWith(status: 'cancelled', pendingSync: true)
+            : o)
+        .toList();
+    await sync.enqueue(
+      type: SyncOpTypes.orderCancel,
+      payload: {
+        'business_id': business?.id,
+        'order_id': order.id,
+        'customer_id': order.customerId,
+        'note': note,
+      },
+    );
+    await _afterLocalOp();
+    return null;
+  }
+
+  /// تحصيل آجل مستقل — لا يتجاوز الدين أبدًا.
+  Future<String?> collectCustomerDebt({
+    required Customer customer,
+    required int amountPiasters,
+    String paymentType = PaymentTypes.cash,
+    String? note,
+  }) async {
+    if (_repOpBlocked != null) return _repOpBlocked;
+    if (amountPiasters <= 0) return 'اكتب مبلغ التحصيل';
+    if (amountPiasters > customer.currentDebtPiasters) {
+      return 'التحصيل أكبر من الدين الحالي '
+          '${fmtMoney(customer.currentDebtPiasters)}';
+    }
+    final opId = SyncService.newClientOpId();
+    _applyDebtDelta(customer.id, -amountPiasters);
+    routeVisits = [
+      RouteVisit(
+        id: 'local-visit-$opId',
+        customerId: customer.id,
+        customerName: customer.name,
+        repId: me!.userId,
+        outcome: 'collected',
+        note: 'تحصيل ${fmtMoney(amountPiasters)}',
+        clientOpId: opId,
+        createdAt: DateTime.now(),
+        pendingSync: !demoMode,
+      ),
+      ...routeVisits,
+    ];
+    await sync.enqueue(
+      type: SyncOpTypes.collection,
+      clientOpId: opId,
+      payload: {
+        'business_id': business?.id,
+        'customer_id': customer.id,
+        'customer_name': customer.name,
+        'amount_piasters': amountPiasters,
+        'payment_type': paymentType,
+        'note': note,
+      },
+    );
+    await _afterLocalOp();
+    return null;
+  }
+
+  Future<String?> recordNoPurchase({
+    required Customer customer,
+    required String reason,
+    String? note,
+  }) async {
+    if (_repOpBlocked != null) return _repOpBlocked;
+    if (reason.trim().isEmpty) return 'اختار سبب عدم الشراء';
+    final opId = SyncService.newClientOpId();
+    routeVisits = [
+      RouteVisit(
+        id: 'local-visit-$opId',
+        customerId: customer.id,
+        customerName: customer.name,
+        repId: me!.userId,
+        outcome: 'no_purchase',
+        reason: reason,
+        note: note,
+        clientOpId: opId,
+        createdAt: DateTime.now(),
+        pendingSync: !demoMode,
+      ),
+      ...routeVisits,
+    ];
+    await sync.enqueue(
+      type: SyncOpTypes.noPurchase,
+      clientOpId: opId,
+      payload: {
+        'business_id': business?.id,
+        'customer_id': customer.id,
+        'customer_name': customer.name,
+        'reason': reason,
+        'note': note,
+      },
+    );
+    await _afterLocalOp();
+    return null;
+  }
+
+  /// المدير/السوبر ينشئ طلب توصيل منفصل (لا يخصم عهدة) ويعيّن مندوبًا.
+  /// عبر طابور المزامنة بـ client_op_id (idempotent) — يشتغل أوفلاين،
+  /// وعميل غير مسند يُسند لمندوب التوصيل عند السيرفر؛ مسند لغيره يرفض.
+  Future<String?> createDeliveryOrder({
+    required Customer customer,
+    required String repId,
+    required List<OrderItem> items,
+    String? note,
+  }) async {
+    if (_suspendedError != null) return _suspendedError;
+    if (!isManager) return 'إنشاء طلبات التوصيل للمدير أو السوبر بس';
+    if (items.isEmpty) return 'اختار صنف واحد على الأقل';
+    if (customer.assignedRepId != null && customer.assignedRepId != repId) {
+      return 'العميل مسند لمندوب تاني (${memberName(customer.assignedRepId!)}) — '
+          'التوصيل لازم يكون لمندوبه';
+    }
+    final total = items.fold(0, (s, i) => s + i.lineTotalPiasters);
+    final opId = SyncService.newClientOpId();
+    deliveryOrders = [
+      DeliveryOrder(
+        id: opId,
+        customerId: customer.id,
+        customerName: customer.name,
+        repId: repId,
+        items: items,
+        totalPiasters: total,
+        status: 'pending',
+        note: note,
+        clientOpId: opId,
+        createdAt: DateTime.now(),
+        pendingSync: !demoMode,
+      ),
+      ...deliveryOrders,
+    ];
+    if (customer.assignedRepId == null) {
+      customers = customers
+          .map((cu) =>
+              cu.id == customer.id ? cu.copyWith(assignedRepId: repId) : cu)
+          .toList();
+    }
+    if (!demoMode) {
+      await sync.enqueue(
+        type: SyncOpTypes.deliveryCreate,
+        clientOpId: opId,
+        payload: {
+          'business_id': business?.id,
+          'customer_id': customer.id,
+          'customer_name': customer.name,
+          'rep_id': repId,
+          'items': items.map((i) => i.toJson()).toList(),
+          'total_piasters': total,
+          'note': note,
+        },
+      );
+    }
+    await _afterLocalOp();
+    return null;
+  }
+
+  Future<String?> cancelDeliveryOrder(DeliveryOrder order) async {
+    if (!isManager) return 'إلغاء التوصيل للمدير أو السوبر بس';
+    if (!order.isOpen) return 'الطلب مش مفتوح أصلًا';
+    if (demoMode) {
+      deliveryOrders = deliveryOrders
+          .map((d) => d.id == order.id ? d.copyWith(status: 'cancelled') : d)
+          .toList();
+      await _afterLocalOp();
+      return null;
+    }
+    try {
+      await OhdaRepository(_sb!).cancelDeliveryOrder(order.id);
+      await _loadFromSupabase();
+      return null;
+    } catch (e) {
+      return 'ما قدرناش نلغي طلب التوصيل';
+    }
+  }
+
+  /// تسليم توصيل منفصل — لا يخصم عهدة العربية ولا يعمل حركة مخزون.
+  /// لو اتلغى من المدير وهو معلّق: التعارض يظهر ولا يُسلَّم.
+  Future<String?> deliverDeliveryOrder({
+    required DeliveryOrder order,
+    required String paymentChannel,
+    required int paidPiasters,
+    String? note,
+  }) async {
+    if (_repOpBlocked != null) return _repOpBlocked;
+    if (order.isCancelled) {
+      return 'طلب التوصيل ده اتلغى من المدير — ما يتسلّمش';
+    }
+    if (!order.isOpen) return 'الطلب ده اتسلّم أصلًا';
+    if (paidPiasters < 0) return 'المبلغ ما ينفعش يكون سالب';
+    if (paidPiasters > order.totalPiasters) {
+      return 'المدفوع لا يزيد عن إجمالي الطلب ${fmtMoney(order.totalPiasters)}';
+    }
+    final paymentType = PaymentTypes.derive(
+        totalPiasters: order.totalPiasters,
+        paidPiasters: paidPiasters,
+        channel: paymentChannel);
+    final opId = SyncService.newClientOpId();
+    deliveryOrders = deliveryOrders
+        .map((d) => d.id == order.id
+            ? d.copyWith(
+                status: 'delivered',
+                paidPiasters: paidPiasters,
+                paymentType: paymentType,
+                deliveredAt: DateTime.now(),
+                pendingSync: !demoMode,
+                clientOpId: opId,
+              )
+            : d)
+        .toList();
+    _applyDebtDelta(order.customerId, order.totalPiasters - paidPiasters);
+    await sync.enqueue(
+      type: SyncOpTypes.delivery,
+      clientOpId: opId,
+      payload: {
+        'business_id': business?.id,
+        'delivery_order_id': order.id,
+        'customer_id': order.customerId,
+        'customer_name': order.customerName,
+        'payment_type': paymentType,
+        'paid_piasters': paidPiasters,
+        'paid_method': paidPiasters > 0 ? paymentChannel : null,
+        'total_piasters': order.totalPiasters,
+        'note': note,
+      },
+    );
+    await _afterLocalOp();
+    return null;
+  }
+
+  /// مصروف يومي — يتخصم من كاش التقفيل. الصورة طابور منفصل.
+  Future<String?> submitExpense({
+    required String category,
+    required int amountPiasters,
+    String? note,
+    Uint8List? imageBytes,
+  }) async {
+    if (_repOpBlocked != null) return _repOpBlocked;
+    if (amountPiasters <= 0) return 'اكتب مبلغ المصروف';
+    final opId = SyncService.newClientOpId();
+    final today = cairoNow();
+    String? imagePath;
+    if (imageBytes != null && !demoMode && business != null) {
+      imagePath = '${business!.id}/expenses/$opId.jpg';
+      await sync.enqueueImage(
+        kind: 'expense',
+        storagePath: imagePath,
+        bytes: imageBytes,
+        linkedOpId: opId,
+      );
+    }
+    expenses = [
+      Expense(
+        id: opId,
+        repId: me!.userId,
+        category: category,
+        amountPiasters: amountPiasters,
+        note: note,
+        imagePath: imagePath,
+        expenseDate: today,
+        status: 'submitted',
+        clientOpId: opId,
+        createdAt: DateTime.now(),
+        pendingSync: !demoMode,
+        imagePending: imageBytes != null && !demoMode,
+      ),
+      ...expenses,
+    ];
+    await sync.enqueue(
+      type: SyncOpTypes.expense,
+      clientOpId: opId,
+      payload: {
+        'business_id': business?.id,
+        'category': category,
+        'amount_piasters': amountPiasters,
+        'note': note,
+        'image_path': imagePath,
+        'expense_date': today.toIso8601String().substring(0, 10),
+      },
+    );
+    await _afterLocalOp();
+    return null;
+  }
+
+  Future<String?> createStockAlert({
+    required Product product,
+    required int quantityLeftPieces,
+    String? note,
+  }) async {
+    if (_repOpBlocked != null) return _repOpBlocked;
+    final opId = SyncService.newClientOpId();
+    final existingOpen = stockAlerts.where((a) =>
+        a.repId == me!.userId &&
+        a.productId == product.id &&
+        a.status == 'open');
+    final alert = StockAlert(
+      id: existingOpen.isNotEmpty ? existingOpen.first.id : 'local-$opId',
+      repId: me!.userId,
+      productId: product.id,
+      productName: product.name,
+      unitName: 'قطعة',
+      quantityLeftPieces: quantityLeftPieces,
+      note: note,
+      clientOpId: opId,
+      createdAt: DateTime.now(),
+      pendingSync: !demoMode,
+    );
+    stockAlerts = existingOpen.isNotEmpty
+        ? stockAlerts.map((a) => a.id == alert.id ? alert : a).toList()
+        : [alert, ...stockAlerts];
+    await sync.enqueue(
+      type: SyncOpTypes.stockAlert,
+      clientOpId: opId,
+      payload: {
+        'business_id': business?.id,
+        'product_id': product.id,
+        'product_name': product.name,
+        'unit_name': 'قطعة',
+        'quantity_left_pieces': quantityLeftPieces,
+        'note': note,
+      },
+    );
+    await _afterLocalOp();
+    return null;
+  }
+
+  /// تعديل دين بعد الإنشاء — مدير/سوبر فقط، قيد ledger.
+  /// الرصيد الافتتاحي أي حد يدخله وقت إنشاء العميل فقط.
+  Future<String?> adjustCustomerDebt({
+    required Customer customer,
+    required int newDebtPiasters,
+    String? note,
+  }) async {
+    if (_suspendedError != null) return _suspendedError;
+    if (!isManager) return 'تعديل الدين بعد الإنشاء للمدير أو السوبر بس';
+    if (newDebtPiasters < 0) return 'الدين ما ينفعش يكون سالب';
+    final delta = newDebtPiasters - customer.currentDebtPiasters;
+    if (delta == 0) return 'الدين زي ما هو أصلًا';
+    final opId = SyncService.newClientOpId();
+    _applyDebtDelta(customer.id, delta);
+    if (isManager) {
+      ledger = [
+        LedgerEntry(
+          id: 'local-$opId',
+          customerId: customer.id,
+          customerName: customer.name,
+          type: 'adjustment',
+          amountPiasters: delta,
+          balanceAfterPiasters: newDebtPiasters,
+          note: note,
+          createdBy: me?.userId,
+          createdAt: DateTime.now(),
+        ),
+        ...ledger,
+      ];
+    }
+    await sync.enqueue(
+      type: SyncOpTypes.debtAdjust,
+      clientOpId: opId,
+      payload: {
+        'business_id': business?.id,
+        'customer_id': customer.id,
+        'customer_name': customer.name,
+        'new_debt_piasters': newDebtPiasters,
+        'note': note ?? 'رصيد افتتاحي',
+      },
+    );
+    await _afterLocalOp();
+    return null;
+  }
+
+  // ---------- عملاء ووحدات ----------
+  /// إنشاء عميل (أي عضو؛ العميل للمندوب صاحبه) + رصيد افتتاحي اختياري
+  /// كعملية ledger منفصلة بعد إنشاء العميل في نفس ترتيب الطابور.
+  Future<String?> saveCustomer(Customer customer,
+      {int openingDebtPiasters = 0}) async {
+    if (_suspendedError != null) return _suspendedError;
+    if (customer.name.trim().isEmpty) return 'اكتب اسم العميل';
+    if (openingDebtPiasters < 0) return 'الرصيد الافتتاحي ما ينفعش يكون سالب';
+    final isNew = customer.id.isEmpty;
+    if (demoMode) {
+      final saved = isNew
+          ? Customer(
+              id: 'c-${newId().substring(0, 8)}',
+              businessId: business?.id ?? 'demo-biz',
+              name: customer.name,
+              phone: customer.phone,
+              whatsapp: customer.whatsapp,
+              address: customer.address,
+              routeOrder: customer.routeOrder,
+              assignedRepId:
+                  customer.assignedRepId ?? (isManager ? null : me?.userId),
+              createdBy: me?.userId,
+              active: customer.active,
+            )
+          : customer;
+      final i = customers.indexWhere((c) => c.id == saved.id);
+      customers = (i >= 0
+          ? (List<Customer>.of(customers)..[i] = saved)
+          : [...customers, saved])
+        ..sort((a, b) => a.routeOrder.compareTo(b.routeOrder));
+      if (openingDebtPiasters > 0) {
+        customers = customers
+            .map((c) => c.id == saved.id
+                ? c.copyWith(currentDebtPiasters: openingDebtPiasters)
+                : c)
+            .toList();
+        ledger = [
+          LedgerEntry(
+              id: 'lg-${newId().substring(0, 8)}',
+              customerId: saved.id,
+              customerName: saved.name,
+              type: 'opening_balance',
+              amountPiasters: openingDebtPiasters,
+              balanceAfterPiasters: openingDebtPiasters,
+              note: 'رصيد افتتاحي',
+              createdBy: me?.userId,
+              createdAt: DateTime.now()),
+          ...ledger,
+        ];
+      }
+      await _afterLocalOp();
+      return null;
+    }
+    if (!isNew) {
+      // تعديل موجود: المدير أو منشئه (RLS) — مباشر أونلاين
+      try {
+        await OhdaRepository(_sb!).updateCustomer(customer);
+        await _loadFromSupabase();
+        return null;
+      } on PostgrestException catch (e) {
+        return 'ما قدرناش نحفظ العميل: ${e.message}';
+      } catch (_) {
+        return 'تعديل العميل محتاج اتصال';
+      }
+    }
+    final customerId = SyncService.newClientOpId();
+    final saved = Customer(
+      id: customerId,
+      businessId: business!.id,
+      name: customer.name.trim(),
+      phone: customer.phone,
+      whatsapp: customer.whatsapp,
+      address: customer.address,
+      currentDebtPiasters: openingDebtPiasters,
+      routeOrder: customer.routeOrder,
+      assignedRepId: customer.assignedRepId ??
+          (isManagerOnly || isSuperAdmin ? customer.assignedRepId : me?.userId),
+      createdBy: me?.userId,
+      active: true,
+      pendingSync: true,
+    );
+    customers = [...customers, saved]
+      ..sort((a, b) => a.routeOrder.compareTo(b.routeOrder));
+    await sync.enqueue(
+      type: SyncOpTypes.customer,
+      clientOpId: customerId,
+      payload: {
+        'customer_id': customerId,
+        'business_id': business!.id,
+        'name': saved.name,
+        'phone': saved.phone,
+        'whatsapp': saved.whatsapp,
+        'address': saved.address,
+        'route_order': saved.routeOrder,
+        'assigned_rep_id': saved.assignedRepId,
+        'opening_balance_piasters': openingDebtPiasters,
+        'created_by': me?.userId,
+      },
+    );
+    await _afterLocalOp();
+    return null;
+  }
+
+  /// وحدة/سعر صنف — مدير/سوبر فقط. كرتونة conversion لكل صنف، دستة=12.
+  Future<String?> saveProductUnit(ProductUnit unit) async {
+    if (!isManager) return 'أسعار ووحدات الأصناف للمدير بس';
+    final normalized = unit.copyWith(
+        piecesPerUnit:
+            ProductUnit.normalizePieces(unit.unitName, unit.piecesPerUnit));
+    if (normalized.unitName == 'كرتونة' && normalized.piecesPerUnit < 2) {
+      return 'اكتب الكرتونة فيها كام قطعة';
+    }
+    if (normalized.pricePiasters < 0) return 'السعر ما ينفعش يكون سالب';
+    if (demoMode) {
+      final withId = normalized.isSynthetic || normalized.id.isEmpty
+          ? ProductUnit(
+              id: 'u-${newId().substring(0, 8)}',
+              productId: normalized.productId,
+              unitName: normalized.unitName,
+              piecesPerUnit: normalized.piecesPerUnit,
+              pricePiasters: normalized.pricePiasters,
+              active: normalized.active,
+            )
+          : normalized;
+      final i = productUnits.indexWhere((u) => u.id == withId.id);
+      productUnits = i >= 0
+          ? (List<ProductUnit>.of(productUnits)..[i] = withId)
+          : [...productUnits, withId];
+      await _afterLocalOp();
+      return null;
+    }
+    try {
+      await OhdaRepository(_sb!).upsertProductUnit(business!.id, normalized);
+      await _loadFromSupabase();
+      return null;
+    } on PostgrestException catch (e) {
+      return 'ما قدرناش نحفظ الوحدة: ${e.message}';
+    } catch (_) {
+      return 'حفظ الوحدة محتاج اتصال';
+    }
+  }
+
+  Future<String?> reviewExpense(Expense expense, bool approve) async {
+    if (!isManagerOnly && !demoMode) return 'مراجعة المصاريف لمدير النشاط بس';
+    if (demoMode) {
+      expenses = expenses
+          .map((e) => e.id == expense.id
+              ? e.copyWith(status: approve ? 'approved' : 'rejected')
+              : e)
+          .toList();
+      await _afterLocalOp();
+      return null;
+    }
+    try {
+      await OhdaRepository(_sb!).reviewExpense(expense.id, approve);
+      await _loadFromSupabase();
+      return null;
+    } catch (_) {
+      return 'ما قدرناش نراجع المصروف';
+    }
+  }
+
+  Future<String?> setStockAlertStatus(StockAlert alert, String status) async {
+    if (!isManagerOnly && !demoMode) return 'تنبيهات المخزون لمدير النشاط بس';
+    if (demoMode) {
+      stockAlerts = stockAlerts
+          .map((a) => a.id == alert.id
+              ? StockAlert(
+                  id: a.id,
+                  repId: a.repId,
+                  productId: a.productId,
+                  productName: a.productName,
+                  unitName: a.unitName,
+                  quantityLeftPieces: a.quantityLeftPieces,
+                  note: a.note,
+                  status: status,
+                  clientOpId: a.clientOpId,
+                  createdAt: a.createdAt)
+              : a)
+          .toList();
+      await _afterLocalOp();
+      return null;
+    }
+    try {
+      await OhdaRepository(_sb!).setStockAlertStatus(alert.id, status);
+      await _loadFromSupabase();
+      return null;
+    } catch (_) {
+      return 'ما قدرناش نحدّث التنبيه';
+    }
+  }
+
+  // ---------- بيانات تجريبية (قطع + قروش) ----------
+  void _seedDemoNew() {
+    final now = DateTime.now();
+    customers = const [
+      Customer(
+          id: 'c1',
+          businessId: 'demo-biz',
+          name: 'سوبر ماركت السلام',
+          phone: '01012345678',
+          whatsapp: '01012345678',
+          address: 'شارع الجمهورية، وسط البلد',
+          currentDebtPiasters: 85000,
+          routeOrder: 1,
+          assignedRepId: 'demo-rep',
+          createdBy: 'demo-rep'),
+      Customer(
+          id: 'c2',
+          businessId: 'demo-biz',
+          name: 'كشك الحاج علي',
+          phone: '01123456789',
+          address: 'ميدان المحطة',
+          currentDebtPiasters: 142000,
+          routeOrder: 2,
+          assignedRepId: 'demo-rep',
+          createdBy: 'demo-rep'),
+      Customer(
+          id: 'c3',
+          businessId: 'demo-biz',
+          name: 'محل النور',
+          phone: '01234567890',
+          address: 'شارع البحر',
+          routeOrder: 3,
+          assignedRepId: 'demo-rep',
+          createdBy: 'demo-rep'),
+      Customer(
+          id: 'c4',
+          businessId: 'demo-biz',
+          name: 'سوبر ماركت الأمل',
+          phone: '01555667788',
+          address: 'حي الجامعة',
+          currentDebtPiasters: 30000,
+          routeOrder: 4,
+          assignedRepId: 'demo-rep2',
+          createdBy: 'demo-rep2'),
+    ];
+    // كرتونة المياه 24 قطعة، العصير 12، الشيبس 24، البسكويت علبة=1، كانز 24
+    productUnits = const [
+      ProductUnit(
+          id: 'u1',
+          productId: 'p1',
+          unitName: 'كرتونة',
+          piecesPerUnit: 24,
+          pricePiasters: 9500),
+      ProductUnit(
+          id: 'u2',
+          productId: 'p1',
+          unitName: 'دستة',
+          piecesPerUnit: 12,
+          pricePiasters: 5000),
+      ProductUnit(
+          id: 'u3',
+          productId: 'p1',
+          unitName: 'قطعة',
+          piecesPerUnit: 1,
+          pricePiasters: 500),
+      ProductUnit(
+          id: 'u4',
+          productId: 'p2',
+          unitName: 'كرتونة',
+          piecesPerUnit: 12,
+          pricePiasters: 24000),
+      ProductUnit(
+          id: 'u5',
+          productId: 'p2',
+          unitName: 'قطعة',
+          piecesPerUnit: 1,
+          pricePiasters: 2200),
+      ProductUnit(
+          id: 'u6',
+          productId: 'p3',
+          unitName: 'كرتونة',
+          piecesPerUnit: 24,
+          pricePiasters: 18000),
+      ProductUnit(
+          id: 'u7',
+          productId: 'p3',
+          unitName: 'دستة',
+          piecesPerUnit: 12,
+          pricePiasters: 9500),
+      ProductUnit(
+          id: 'u8',
+          productId: 'p4',
+          unitName: 'علبة',
+          piecesPerUnit: 1,
+          pricePiasters: 6500),
+      ProductUnit(
+          id: 'u9',
+          productId: 'p5',
+          unitName: 'كرتونة',
+          piecesPerUnit: 24,
+          pricePiasters: 21000),
+      ProductUnit(
+          id: 'u10',
+          productId: 'p5',
+          unitName: 'قطعة',
+          piecesPerUnit: 1,
+          pricePiasters: 1000),
+    ];
+    orders = [
+      CustomerOrder(
+        id: 'o1',
+        customerId: 'c1',
+        customerName: 'سوبر ماركت السلام',
+        repId: 'demo-rep',
+        items: const [
+          OrderItem(
+              productId: 'p1',
+              productUnitId: 'u1',
+              productName: 'مياه معدنية ٦٠٠ مل',
+              unitName: 'كرتونة',
+              quantity: 5,
+              piecesPerUnit: 24,
+              unitPricePiasters: 9500),
+        ],
+        totalPiasters: 47500,
+        paidPiasters: 47500,
+        paymentType: PaymentTypes.cash,
+        createdAt: now.subtract(const Duration(hours: 2)),
+      ),
+    ];
+    deliveryOrders = [
+      DeliveryOrder(
+        id: 'd1',
+        customerId: 'c3',
+        customerName: 'محل النور',
+        repId: 'demo-rep',
+        items: const [
+          OrderItem(
+              productId: 'p3',
+              productUnitId: 'u6',
+              productName: 'شيبس ملح',
+              unitName: 'كرتونة',
+              quantity: 4,
+              piecesPerUnit: 24,
+              unitPricePiasters: 18000),
+          OrderItem(
+              productId: 'p4',
+              productUnitId: 'u8',
+              productName: 'بسكويت شوكولاتة',
+              unitName: 'علبة',
+              quantity: 6,
+              piecesPerUnit: 1,
+              unitPricePiasters: 6500),
+        ],
+        totalPiasters: 111000,
+        status: 'pending',
+        note: 'التسليم قبل الضهر',
+        createdAt: now.subtract(const Duration(minutes: 35)),
+      ),
+    ];
+    expenses = [
+      Expense(
+          id: 'e1',
+          repId: 'demo-rep',
+          category: ExpenseCategories.fuel,
+          amountPiasters: 25000,
+          note: 'بنزين خط وسط البلد',
+          expenseDate: now,
+          createdAt: now.subtract(const Duration(hours: 4))),
+    ];
+    stockAlerts = [
+      StockAlert(
+          id: 'a1',
+          repId: 'demo-rep2',
+          productId: 'p5',
+          productName: 'مشروب غازي كانز',
+          quantityLeftPieces: 18,
+          note: 'الكانز قرب يخلص من العربية',
+          createdAt: now.subtract(const Duration(hours: 1))),
+    ];
+    routeVisits = [
+      RouteVisit(
+          id: 'v1',
+          customerId: 'c1',
+          customerName: 'سوبر ماركت السلام',
+          repId: 'demo-rep',
+          outcome: 'purchased',
+          createdAt: now.subtract(const Duration(hours: 2))),
+    ];
+    ledger = [
+      LedgerEntry(
+          id: 'lg1',
+          customerId: 'c2',
+          customerName: 'كشك الحاج علي',
+          type: 'sale',
+          amountPiasters: 192000,
+          balanceAfterPiasters: 192000,
+          note: 'طلب آجل',
+          createdAt: now.subtract(const Duration(days: 1))),
+      LedgerEntry(
+          id: 'lg2',
+          customerId: 'c2',
+          customerName: 'كشك الحاج علي',
+          type: 'collection',
+          amountPiasters: -50000,
+          balanceAfterPiasters: 142000,
+          note: 'تحصيل كاش',
+          createdAt: now.subtract(const Duration(hours: 3))),
+    ];
+    newBackendReady = true;
+  }
+
+  Map<String, dynamic> _demoNewJson() => {
+        'customers': customers.map((c) => c.toJson()).toList(),
+        'product_units': productUnits.map((u) => u.toJson()).toList(),
+        'orders': orders.map((o) => o.toJson()).toList(),
+        'delivery_orders': deliveryOrders.map((d) => d.toJson()).toList(),
+        'expenses': expenses.map((e) => e.toJson()).toList(),
+        'stock_alerts': stockAlerts.map((a) => a.toJson()).toList(),
+        'route_visits': routeVisits.map((v) => v.toJson()).toList(),
+        'ledger': ledger.map((l) => l.toJson()).toList(),
+      };
+
+  void _restoreDemoNew(Map<String, dynamic> j) {
+    if (j['customers'] == null) {
+      _seedDemoNew();
+      return;
+    }
+    List<T> parse<T>(String key, T Function(Map<String, dynamic>) f) =>
+        ((j[key] as List?) ?? const [])
+            .map((e) => f(Map<String, dynamic>.from(e as Map)))
+            .toList();
+    customers = parse('customers', Customer.fromJson);
+    productUnits = parse('product_units', ProductUnit.fromJson);
+    orders = parse('orders', CustomerOrder.fromJson);
+    deliveryOrders = parse('delivery_orders', DeliveryOrder.fromJson);
+    expenses = parse('expenses', Expense.fromJson);
+    stockAlerts = parse('stock_alerts', StockAlert.fromJson);
+    routeVisits = parse('route_visits', RouteVisit.fromJson);
+    ledger = parse('ledger', LedgerEntry.fromJson);
+    newBackendReady = true;
+  }
+}

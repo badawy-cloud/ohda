@@ -16,10 +16,10 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     final c = AppController();
     await c.enterDemoForTest(Role.rep);
-    // مياه: تحميل مؤكد 40 - بيع 12 = 28 (التحميل المعلّق 10 لا يُحسب)
-    expect(c.balance('demo-rep', 'p1'), 28);
-    // عصير: 25 - 8 = 17
-    expect(c.balance('demo-rep', 'p2'), 17);
+    // بالقطعة: مياه 960 - بيع 288 = 672 (التحميل المعلّق لا يُحسب)
+    expect(c.balance('demo-rep', 'p1'), 672);
+    // عصير 300 - 96 = 204
+    expect(c.balance('demo-rep', 'p2'), 204);
 
     final water = c.productById('p1')!;
     final err = await c.recordMovement(
@@ -28,18 +28,17 @@ void main() {
       type: MovementType.sale,
       quantity: 100,
     );
-    expect(err, isNotNull);
-    expect(c.balance('demo-rep', 'p1'), 28);
+    expect(err, isNotNull); // البيع من طلب العميل، لا حركة مباشرة
+    expect(c.balance('demo-rep', 'p1'), 672);
 
     final ok = await c.recordMovement(
       repId: 'demo-rep',
       product: water,
-      type: MovementType.sale,
+      type: MovementType.damaged,
       quantity: 8,
-      paymentType: 'cash',
     );
     expect(ok, isNull);
-    expect(c.balance('demo-rep', 'p1'), 20);
+    expect(c.balance('demo-rep', 'p1'), 664);
   });
 
   test('تأكيد التحميل المعلّق يضيفه للعهدة', () async {
@@ -50,8 +49,8 @@ void main() {
     expect(pending.length, 1);
     expect(c.balance('demo-rep', 'p5'), 0);
     await c.confirmLoad(pending.first);
-    expect(c.balance('demo-rep', 'p5'), 15);
-    expect(c.balance('demo-rep', 'p1'), 38);
+    expect(c.balance('demo-rep', 'p5'), 360);
+    expect(c.balance('demo-rep', 'p1'), 912);
   });
 
   test('إلغاء حركة بحركة عكسية يرجّع الرصيد', () async {
@@ -60,7 +59,7 @@ void main() {
     await c.enterDemoForTest(Role.rep);
     final sale = c.movements.firstWhere((m) => m.id == 'm1');
     await c.reverseMovement(sale, null);
-    expect(c.balance('demo-rep', 'p1'), 40);
+    expect(c.balance('demo-rep', 'p1'), 960);
     expect(c.isReversed(sale), isTrue);
   });
 
@@ -84,7 +83,7 @@ void main() {
     final c = AppController();
     await c.enterDemoForTest(Role.rep);
     final endToday = DateTime.now().add(const Duration(hours: 1));
-    expect(c.balanceAt('demo-rep', 'p1', endToday), 28);
+    expect(c.balanceAt('demo-rep', 'p1', endToday), 672);
     final yesterday = DateTime.now().subtract(const Duration(days: 1));
     expect(c.balanceAt('demo-rep', 'p1', yesterday), 0);
   });
@@ -99,8 +98,8 @@ void main() {
       repId: 'demo-rep',
       date: today,
       shopName: 'محل جديد',
-      totalAmount: 100,
-      paidAmount: 150,
+      totalPiasters: 100,
+      paidPiasters: 150,
     );
     expect(err, isNotNull);
     await c.submitInvoice(
@@ -108,12 +107,12 @@ void main() {
       date: today,
       shopName: 'محل جديد',
       invoiceNumber: '55',
-      totalAmount: 300,
-      paidAmount: 100,
+      totalPiasters: 300,
+      paidPiasters: 100,
     );
     final list = c.invoicesForDay('demo-rep', today);
     expect(list.length, 3);
-    expect(list.first.remaining, 200);
+    expect(list.first.remainingPiasters, 200);
     await c.reviewInvoice(list.first, true, null);
     expect(c.invoices.first.status, InvoiceStatus.approved);
     final rejectErr = await c.reviewInvoice(list.first, false, null);
@@ -127,8 +126,12 @@ void main() {
     final c = AppController();
     await c.enterDemoForTest(Role.rep);
     final totals = c.dayTotals('demo-rep', DateTime.now());
-    expect(totals['sold'], 30); // 12 + 8 + 10
-    expect(totals['cash'], 12 * 95 + 10 * 180);
-    expect(totals['credit'], 8 * 240);
+    // حركات قديمة + طلب ميداني، بلا ازدواج؛ فلوس قروش
+    expect(totals['sold'], 288 + 96 + 240 + 120);
+    expect(totals['cash_piasters'], 288 * 500 + 240 * 800 + 47500);
+    expect(totals['credit_piasters'], 96 * 2200);
+    expect(totals['expenses_piasters'], 25000);
+    expect(totals['closing_cash_piasters'],
+        (totals['cash_piasters'] as int) - 25000);
   });
 }

@@ -1,0 +1,339 @@
+import 'dart:async';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:ohda/core/constants/app_constants.dart';
+import 'package:ohda/core/services/crash_reporting.dart';
+import 'package:ohda/core/services/notification_service.dart';
+import 'package:ohda/core/services/sync_service.dart';
+import 'package:ohda/core/utils/money.dart';
+import 'package:ohda/data/local_db/app_database.dart';
+import 'package:ohda/data/models/catalog.dart';
+import 'package:ohda/data/models/customer.dart';
+import 'package:ohda/data/models/orders.dart';
+import 'package:ohda/data/models/sync_op.dart';
+import 'package:ohda/models.dart';
+import 'package:ohda/store.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  group('فلوس قروش صحيحة', () {
+    test('parse/format عربي وغربي ورفض كسور زائدة/سالب', () {
+      expect(parsePiasters('12'), 1200);
+      expect(parsePiasters('12.5'), 1250);
+      expect(parsePiasters('12,50'), 1250);
+      expect(parsePiasters('١٢٫٥٠'), 1250);
+      expect(parsePiasters('12.345'), isNull);
+      expect(parsePiasters('-1'), isNull);
+      expect(parsePiasters('abc'), isNull);
+      expect(piastersToText(1250), '12.5');
+      expect(piastersToText(1200), '12');
+    });
+
+    test('دفع كاش/تحويل/آجل/جزئي', () {
+      expect(
+          PaymentTypes.derive(
+              totalPiasters: 1000, paidPiasters: 1000, channel: 'cash'),
+          'cash');
+      expect(
+          PaymentTypes.derive(
+              totalPiasters: 1000, paidPiasters: 1000, channel: 'transfer'),
+          'transfer');
+      expect(
+          PaymentTypes.derive(totalPiasters: 1000, paidPiasters: 0), 'credit');
+      expect(PaymentTypes.derive(totalPiasters: 1000, paidPiasters: 400),
+          'partial');
+    });
+  });
+
+  group('وحدات وتسعير سيرفر', () {
+    test('دستة 12 دايمًا وكرتونة حسب الصنف', () {
+      expect(ProductUnit.normalizePieces('دستة', 99), 12);
+      expect(ProductUnit.normalizePieces('قطعة', 99), 1);
+      expect(ProductUnit.normalizePieces('كرتونة', 24), 24);
+    });
+
+    test('بند RPC بلا سعر ولا خصم', () {
+      const item = OrderItem(
+        productId: 'p1',
+        productUnitId: 'u1',
+        unitName: 'كرتونة',
+        quantity: 2,
+        piecesPerUnit: 24,
+        unitPricePiasters: 9500,
+      );
+      expect(item.baseQuantity, 48);
+      expect(item.toRpcJson(), {
+        'product_id': 'p1',
+        'unit_id': 'u1',
+        'quantity_units': 2,
+      });
+      expect(item.toRpcJson().keys, isNot(contains('discount')));
+      expect(item.toRpcJson().keys, isNot(contains('price_piasters')));
+    });
+  });
+
+  group('طابور مزامنة drift', () {
+    test('FIFO صارم ورفض ظاهر ويكمل وidempotent enqueue', () async {
+      final db = AppDatabase.memory();
+      addTearDown(db.close);
+      final seen = <String>[];
+      final sync = SyncService(
+        db: db,
+        notifyOnReject: false,
+        connectivityStream: const Stream.empty(),
+        executor: (op) async {
+          seen.add(op.type);
+          if (op.type == 'bad') {
+            throw const SyncRejectedException('مرفوضة للاختبار');
+          }
+        },
+      );
+      addTearDown(sync.dispose);
+      await sync.start();
+      final a = await sync.enqueue(
+          type: 'first', payload: const {}, clientOpId: 'op-a');
+      final dup = await sync.enqueue(
+          type: 'first', payload: const {}, clientOpId: 'op-a');
+      expect(dup.clientOpId, a.clientOpId);
+      await sync.enqueue(type: 'bad', payload: const {}, clientOpId: 'op-b');
+      await sync.enqueue(type: 'last', payload: const {}, clientOpId: 'op-c');
+      for (var i = 0; i < 50 && sync.pending.isNotEmpty; i++) {
+        await sync.flush();
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      }
+      expect(seen, ['first', 'bad', 'last']);
+      expect(sync.pending, isEmpty);
+      expect(sync.rejected.single.clientOpId, 'op-b');
+      expect(sync.rejected.single.lastError, contains('مرفوضة'));
+      expect((await db.loadSyncOps()).single.status, SyncStatus.rejected);
+    });
+
+    test('خطأ عابر يقف عند الرأس ولا يتخطى الترتيب', () async {
+      final db = AppDatabase.memory();
+      addTearDown(db.close);
+      final seen = <String>[];
+      var fail = true;
+      final sync = SyncService(
+        db: db,
+        notifyOnReject: false,
+        connectivityStream: const Stream.empty(),
+        executor: (op) async {
+          seen.add(op.type);
+          if (fail && op.type == 'first') throw StateError('offline');
+        },
+      );
+      addTearDown(sync.dispose);
+      await sync.start();
+      await sync.enqueue(type: 'first', payload: const {}, clientOpId: 'a');
+      await sync.enqueue(type: 'second', payload: const {}, clientOpId: 'b');
+      await sync.flush();
+      // الرأس العابر يوقف الطابور: الثاني ما يتنفذش قبله أبدًا
+      // (مؤقّت backoff ممكن يعيد محاولة الرأس أثناء الاختبار)
+      expect(seen, isNot(contains('second')));
+      expect(sync.pending.map((o) => o.type), ['first', 'second']);
+      fail = false;
+      for (var i = 0; i < 50 && sync.pending.isNotEmpty; i++) {
+        await sync.flush();
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+      }
+      expect(seen.last, 'second');
+      expect(sync.pending, isEmpty);
+    });
+
+    test('كاش جلسة/لقطة في drift', () async {
+      final db = AppDatabase.memory();
+      addTearDown(db.close);
+      await db.putCache(CacheKeys.session, {'user_id': 'u1'});
+      expect(await db.getCache<Map<String, dynamic>>(CacheKeys.session),
+          {'user_id': 'u1'});
+      await db.deleteCache(CacheKeys.session);
+      expect(await db.getCache(CacheKeys.session), isNull);
+    });
+  });
+
+  group('قواعد ميدانية demo', () {
+    Future<AppController> demo(Role role) async {
+      SharedPreferences.setMockInitialValues({});
+      final c = AppController(database: AppDatabase.memory());
+      await c.enterDemoForTest(role);
+      return c;
+    }
+
+    test('تحصيل لا يتجاوز الدين وطلب جزئي وتحصيل قديم منفصل', () async {
+      final c = await demo(Role.rep);
+      final customer = c.customerById('c1')!;
+      expect(
+          await c.collectCustomerDebt(
+              customer: customer, amountPiasters: 85001),
+          isNotNull);
+      final item = OrderItem(
+        productId: 'p1',
+        productUnitId: 'u1',
+        productName: 'مياه',
+        unitName: 'كرتونة',
+        quantity: 1,
+        piecesPerUnit: 24,
+        unitPricePiasters: 9500,
+      );
+      expect(
+          await c.submitCustomerOrder(
+            customer: customer,
+            items: [item],
+            paymentChannel: PaymentTypes.transfer,
+            paidPiasters: 4500,
+            oldDebtCollectionPiasters: 85001,
+          ),
+          isNotNull);
+      expect(
+          await c.submitCustomerOrder(
+            customer: customer,
+            items: [item],
+            paymentChannel: PaymentTypes.transfer,
+            paidPiasters: 4500,
+            oldDebtCollectionPiasters: 5000,
+          ),
+          isNull);
+      final order = c.orders.first;
+      expect(order.paymentType, PaymentTypes.partial);
+      expect(order.paidPiasters, 4500);
+      expect(order.oldDebtCollectedPiasters, 5000);
+      expect(order.cashCollectedPiasters, 9500);
+      expect(c.customerById('c1')!.currentDebtPiasters, 85000 + 5000 - 5000);
+    });
+
+    test('إلغاء طلب دينه اتحصّل يرفض لو الدين يبقى سالب', () async {
+      final c = await demo(Role.rep);
+      final customer = c.customerById('c3')!;
+      const item = OrderItem(
+        productId: 'p1',
+        productUnitId: 'u3',
+        unitName: 'قطعة',
+        quantity: 1,
+        piecesPerUnit: 1,
+        unitPricePiasters: 500,
+      );
+      await c.submitCustomerOrder(
+          customer: customer,
+          items: [item],
+          paymentChannel: PaymentTypes.cash,
+          paidPiasters: 0);
+      final order = c.orders.first;
+      await c.collectCustomerDebt(
+          customer: c.customerById('c3')!, amountPiasters: 500);
+      expect(await c.cancelCustomerOrder(order), isNotNull);
+      expect(c.orders.first.isCancelled, isFalse);
+    });
+
+    test('توصيل منفصل لا يخصم عهدة وملغي لا يسلّم وإسناد عميل', () async {
+      final manager = await demo(Role.supplier);
+      final unassigned = const Customer(
+          id: 'cx', businessId: 'demo-biz', name: 'عميل غير مسند');
+      manager.customers = [unassigned, ...manager.customers];
+      const item = OrderItem(
+        productId: 'p3',
+        productUnitId: 'u6',
+        unitName: 'كرتونة',
+        quantity: 1,
+        piecesPerUnit: 24,
+        unitPricePiasters: 18000,
+      );
+      expect(
+          await manager.createDeliveryOrder(
+              customer: manager.customerById('c4')!,
+              repId: 'demo-rep',
+              items: [item]),
+          isNotNull); // c4 لdemo-rep2
+      expect(
+          await manager.createDeliveryOrder(
+              customer: unassigned, repId: 'demo-rep', items: [item]),
+          isNull);
+      expect(manager.customerById('cx')!.assignedRepId, 'demo-rep');
+
+      final rep = await demo(Role.rep);
+      final before = rep.balance('demo-rep', 'p3');
+      final delivery = rep.deliveryOrders.firstWhere((d) => d.id == 'd1');
+      expect(
+          await rep.deliverDeliveryOrder(
+              order: delivery,
+              paymentChannel: PaymentTypes.cash,
+              paidPiasters: delivery.totalPiasters),
+          isNull);
+      expect(rep.balance('demo-rep', 'p3'), before);
+      final cancelled = delivery.copyWith(status: 'cancelled');
+      expect(
+          await rep.deliverDeliveryOrder(
+              order: cancelled,
+              paymentChannel: PaymentTypes.cash,
+              paidPiasters: 0),
+          isNotNull);
+    });
+
+    test('رصيد افتتاحي أي حد وتعديل دين بعد الإنشاء مدير/سوبر فقط', () async {
+      final rep = await demo(Role.rep);
+      expect(
+          await rep.saveCustomer(
+              const Customer(id: '', businessId: 'demo-biz', name: 'جديد'),
+              openingDebtPiasters: 12345),
+          isNull);
+      final created = rep.customers.firstWhere((cu) => cu.name == 'جديد');
+      expect(created.currentDebtPiasters, 12345);
+      expect(created.assignedRepId, 'demo-rep');
+      expect(
+          await rep.adjustCustomerDebt(customer: created, newDebtPiasters: 1),
+          isNotNull);
+      final manager = await demo(Role.supplier);
+      expect(
+          await manager.adjustCustomerDebt(
+              customer: manager.customerById('c1')!, newDebtPiasters: 80000),
+          isNull);
+    });
+
+    test('إرسال التقفيل يقفل اليوم والمصاريف من الكاش', () async {
+      final c = await demo(Role.rep);
+      final totals = c.dayTotals('demo-rep', DateTime.now());
+      expect(totals['closing_cash_piasters'],
+          (totals['cash_piasters'] as int) - 25000);
+      expect(await c.submitClosing(null), isNull);
+      expect(c.closingSubmittedToday('demo-rep'), isTrue);
+      final customer = c.customerById('c1')!;
+      expect(
+          await c.collectCustomerDebt(customer: customer, amountPiasters: 100),
+          isNotNull);
+    });
+  });
+
+  group('إشعارات وcrash آمن', () {
+    test('قنوات الأنواع وpayload الهدف', () {
+      expect(NotificationChannels.forType('delivery_new'),
+          NotificationChannels.delivery);
+      expect(NotificationChannels.forType('custody_issued'),
+          NotificationChannels.custody);
+      expect(NotificationChannels.forType('closing_returned'),
+          NotificationChannels.closing);
+      expect(NotificationChannels.forType('stock_alert'),
+          NotificationChannels.stock);
+      expect(NotificationChannels.forType('sync_rejected'),
+          NotificationChannels.sync);
+      const target = NotificationTarget('delivery_new', entityId: 'd1');
+      final parsed = NotificationTarget.fromPayload(target.toPayload());
+      expect(parsed?.type, 'delivery_new');
+      expect(parsed?.entityId, 'd1');
+    });
+
+    test('breadcrumbs تحجب الأسرار والهواتف', () {
+      final safe = sanitizeBreadcrumb({
+        'type': 'order',
+        'token': 'secret-value',
+        'phone': '01012345678',
+      });
+      expect(safe['type'], 'order');
+      expect(safe['token'], '[redacted]');
+      expect(safe['phone'], '[redacted]');
+    });
+  });
+}
+
+// ملحوظة: اختبارات تعديل الفاتورة والصوت والskeleton في ملف منفصل
+// test/edit_sound_skeleton_test.dart

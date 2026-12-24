@@ -1,0 +1,186 @@
+/// قائمة العملاء بخط السير + بحث + إدارة المدير (إضافة/تعديل).
+/// للمندوب يظهر current_debt فقط من حسابات العميل.
+library;
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../core/constants/app_constants.dart';
+import '../../core/services/providers.dart';
+import '../../core/utils/responsive.dart';
+import '../../data/models/customer.dart';
+import '../../shared_widgets/app_widgets.dart';
+import '../orders/new_order_screen.dart';
+import 'customer_actions.dart';
+import 'customer_detail_screen.dart';
+import 'customer_form_screen.dart';
+
+class CustomersScreen extends ConsumerStatefulWidget {
+  const CustomersScreen({super.key});
+  @override
+  ConsumerState<CustomersScreen> createState() => _State();
+}
+
+class _State extends ConsumerState<CustomersScreen> {
+  String query = '';
+
+  @override
+  Widget build(BuildContext context) {
+    final c = ref.watch(appControllerProvider);
+    final customers = ref.watch(routeCustomersProvider).where((cu) {
+      if (query.isEmpty) return true;
+      final q = query.trim();
+      return cu.name.contains(q) ||
+          (cu.phone ?? '').contains(q) ||
+          (cu.address ?? '').contains(q);
+    }).toList();
+
+    return Stack(
+      children: [
+        if (c.fetching) ...[
+          const FetchingSkeleton(label: 'بنجيب العملاء…'),
+          const SizedBox(height: 12),
+        ],
+        ContentWidth(
+          child: ListView(
+            padding: EdgeInsetsDirectional.fromSTEB(
+                context.pagePadding, 12, context.pagePadding, 96),
+            children: [
+              TextField(
+                onChanged: (v) => setState(() => query = v),
+                decoration: const InputDecoration(
+                  hintText: 'دوّر على عميل بالاسم أو التليفون أو العنوان',
+                  prefixIcon: Icon(Icons.search),
+                ),
+              ),
+              const SectionHeader(title: 'خط السير'),
+              if (customers.isEmpty)
+                EmptyView(
+                  icon: Icons.storefront_outlined,
+                  title: query.isEmpty ? 'لسه مفيش عملاء' : 'مفيش نتيجة للبحث',
+                  subtitle:
+                      'ضيف أول عميل من زرار «عميل جديد» تحت — العميل بيبقى ليك إنت.',
+                )
+              else
+                for (var i = 0; i < customers.length; i++) ...[
+                  CustomerTile(customer: customers[i]).staggerIn(i),
+                  const SizedBox(height: 10),
+                ],
+            ],
+          ),
+        ),
+        PositionedDirectional(
+          end: context.pagePadding,
+          bottom: 16,
+          child: FloatingActionButton.extended(
+            heroTag: 'add-customer',
+            onPressed: () => Navigator.push(
+                context, sharedAxisRoute(const CustomerFormScreen())),
+            icon: const Icon(Icons.person_add_outlined),
+            label: const Text('عميل جديد'),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class CustomerTile extends ConsumerWidget {
+  final Customer customer;
+  const CustomerTile({super.key, required this.customer});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final c = ref.watch(appControllerProvider);
+    final visited = c.visitedToday(customer.id);
+    return Card(
+      child: InkWell(
+        borderRadius: BorderRadius.circular(16),
+        onTap: () => Navigator.push(context,
+            sharedAxisRoute(CustomerDetailScreen(customerId: customer.id))),
+        child: Padding(
+          padding: const EdgeInsetsDirectional.fromSTEB(14, 12, 10, 12),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              CircleAvatar(
+                radius: 24,
+                backgroundColor: AppColors.navy.withValues(alpha: 0.08),
+                child: Text(
+                  customer.name.isEmpty ? '؟' : customer.name.characters.first,
+                  style: const TextStyle(
+                      color: AppColors.navy,
+                      fontWeight: FontWeight.w800,
+                      fontSize: 19),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Flexible(
+                          child: Hero(
+                            tag: 'customer-name-${customer.id}',
+                            child: Material(
+                              color: Colors.transparent,
+                              child: Text(customer.name,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style:
+                                      Theme.of(context).textTheme.titleMedium),
+                            ),
+                          ),
+                        ),
+                        if (visited) ...[
+                          const SizedBox(width: 6),
+                          const Icon(Icons.check_circle,
+                              size: 18, color: AppColors.navy),
+                        ],
+                      ],
+                    ),
+                    if ((customer.address ?? '').isNotEmpty)
+                      Text(
+                        customer.address!,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        DebtChip(debt: customer.currentDebtPiasters),
+                        if (c.isManager && customer.assignedRepId != null)
+                          Text(
+                              'المندوب: ${c.memberName(customer.assignedRepId!)}',
+                              style: Theme.of(context).textTheme.bodySmall),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              Column(
+                children: [
+                  CustomerContactButtons(customer: customer),
+                  FilledButton.tonalIcon(
+                    onPressed: () => Navigator.push(context,
+                        sharedAxisRoute(NewOrderScreen(customer: customer))),
+                    icon: const Icon(Icons.shopping_bag_outlined, size: 18),
+                    label: const Text('طلب سريع'),
+                    style: FilledButton.styleFrom(
+                        minimumSize: const Size(0, AppSpacing.minTouch)),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

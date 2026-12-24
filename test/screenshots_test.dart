@@ -3,136 +3,132 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ohda/core/services/providers.dart';
+import 'package:ohda/core/theme/app_theme.dart';
+import 'package:ohda/data/local_db/app_database.dart';
+import 'package:ohda/features/auth/auth_screen.dart';
+import 'package:ohda/features/customers/customers_screen.dart';
+import 'package:ohda/features/history/history_screen.dart';
+import 'package:ohda/features/home/app_shell.dart';
+import 'package:ohda/features/my_stock/my_stock_screen.dart';
 import 'package:ohda/models.dart';
 import 'package:ohda/screens.dart';
-import 'package:ohda/store.dart';
 import 'package:ohda/update_ui.dart';
 import 'package:ohda/updates.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-Future<void> loadFonts() async {
-  final kufi = FontLoader('NotoKufi')
-    ..addFont(File('/usr/share/fonts/truetype/noto/NotoKufiArabic-Regular.ttf')
-        .readAsBytes()
-        .then((b) => ByteData.sublistView(b)))
-    ..addFont(File('/usr/share/fonts/truetype/noto/NotoKufiArabic-Bold.ttf')
+Future<void> loadCairo() async {
+  final loader = FontLoader('Cairo');
+  for (final f in [
+    'Cairo-Regular.ttf',
+    'Cairo-SemiBold.ttf',
+    'Cairo-Bold.ttf',
+    'Cairo-ExtraBold.ttf',
+  ]) {
+    loader.addFont(File('assets/fonts/$f')
         .readAsBytes()
         .then((b) => ByteData.sublistView(b)));
-  await kufi.load();
+  }
+  await loader.load();
 }
 
-Widget wrap(Widget child, {bool dark = false}) {
-  final scheme = ColorScheme.fromSeed(
-    seedColor: const Color(0xFF0E6B5C),
-    brightness: dark ? Brightness.dark : Brightness.light,
-  ).copyWith(secondary: const Color(0xFFE07B39));
-  return MaterialApp(
-    debugShowCheckedModeBanner: false,
-    locale: const Locale('ar'),
-    supportedLocales: const [Locale('ar')],
-    localizationsDelegates: const [
-      GlobalMaterialLocalizations.delegate,
-      GlobalWidgetsLocalizations.delegate,
-      GlobalCupertinoLocalizations.delegate,
-    ],
-    theme: ThemeData(
-      useMaterial3: true,
-      colorScheme: scheme,
-      fontFamily: 'NotoKufi',
-      scaffoldBackgroundColor:
-          dark ? const Color(0xFF141816) : const Color(0xFFF7F4EE),
-      cardTheme: CardThemeData(
-        elevation: 0,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(18),
-          side: BorderSide(color: scheme.outlineVariant),
-        ),
-      ),
-      inputDecorationTheme: InputDecorationTheme(
-        filled: true,
-        border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
-      ),
-      filledButtonTheme: FilledButtonThemeData(
-        style: FilledButton.styleFrom(
-          minimumSize: const Size(0, 54),
-          textStyle: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
-          shape:
-              RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-        ),
-      ),
+Widget wrap(AppController c, Widget child, {bool dark = false}) {
+  return ProviderScope(
+    overrides: [appControllerProvider.overrideWith((ref) => c)],
+    child: MaterialApp(
+      debugShowCheckedModeBanner: false,
+      locale: const Locale('ar'),
+      supportedLocales: const [Locale('ar')],
+      localizationsDelegates: const [
+        GlobalMaterialLocalizations.delegate,
+        GlobalWidgetsLocalizations.delegate,
+        GlobalCupertinoLocalizations.delegate,
+      ],
+      theme: AppTheme.light(),
+      darkTheme: AppTheme.dark(),
+      themeMode: dark ? ThemeMode.dark : ThemeMode.light,
+      home: child,
     ),
-    home: child,
   );
 }
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  testWidgets('screenshots', (tester) async {
-    if (!File('/usr/share/fonts/truetype/noto/NotoKufiArabic-Regular.ttf')
-        .existsSync()) {
-      markTestSkipped('خط عربي محلي غير متاح — سكرين شوتس محلية فقط');
+  testWidgets('screenshots responsive صغير/كبير/تابلت', (tester) async {
+    if (!File('assets/fonts/Cairo-Regular.ttf').existsSync()) {
+      markTestSkipped('خط Cairo غير متاح');
       return;
     }
-    await tester.runAsync(loadFonts);
-    tester.view.physicalSize = const Size(412, 915);
-    tester.view.devicePixelRatio = 1.0;
+    await tester.runAsync(loadCairo);
     addTearDown(tester.view.reset);
 
-    SharedPreferences.setMockInitialValues({});
-    final rep = AppController();
-    await tester.runAsync(() => rep.enterDemoForTest(Role.rep));
-    await tester.pumpWidget(wrap(AuthScreen(c: rep)));
-    await tester.pump(const Duration(milliseconds: 600));
-    await expectLater(find.byType(MaterialApp),
-        matchesGoldenFile('../screenshots/01-auth.png'));
+    Future<void> shot(String name, Size size) async {
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1.0;
+      await tester.pump(const Duration(milliseconds: 1600));
+      await tester.pump(const Duration(milliseconds: 1600));
+      await expectLater(
+          find.byType(MaterialApp), matchesGoldenFile('../screenshots/$name'));
+    }
 
-    await tester.pumpWidget(wrap(Shell(c: rep)));
-    await tester.pump(const Duration(milliseconds: 600));
-    await expectLater(find.byType(MaterialApp),
-        matchesGoldenFile('../screenshots/02-rep-home.png'));
+    Future<AppController> demo(Role? role) async {
+      SharedPreferences.setMockInitialValues({});
+      final c = AppController(database: AppDatabase.memory());
+      await tester.runAsync(() => c.enterDemoForTest(role));
+      return c;
+    }
 
-    await tester.pumpWidget(wrap(RecordMovementPage(c: rep)));
-    await tester.pump(const Duration(milliseconds: 600));
-    await expectLater(find.byType(MaterialApp),
-        matchesGoldenFile('../screenshots/03-record-sale.png'));
+    const large = Size(412, 915);
+    const small = Size(320, 640);
+    const tablet = Size(1024, 768);
 
-    await tester.pumpWidget(wrap(Scaffold(body: ClosingPage(c: rep))));
-    await tester.pump(const Duration(milliseconds: 600));
-    await expectLater(find.byType(MaterialApp),
-        matchesGoldenFile('../screenshots/04-closing.png'));
+    final rep = await demo(Role.rep);
+    await tester.pumpWidget(wrap(rep, const AuthScreen2()));
+    await shot('01-auth.png', large);
 
-    SharedPreferences.setMockInitialValues({});
-    final supplier = AppController();
-    await tester.runAsync(() => supplier.enterDemoForTest(Role.supplier));
-    await tester.pumpWidget(wrap(Shell(c: supplier)));
-    await tester.pump(const Duration(milliseconds: 600));
-    await expectLater(find.byType(MaterialApp),
-        matchesGoldenFile('../screenshots/05-supplier-home.png'));
+    await tester.pumpWidget(wrap(rep, const AppShell()));
+    await shot('02-rep-home.png', large);
+    await shot('12-rep-home-small.png', small);
+    await shot('13-rep-home-tablet.png', tablet);
 
-    await tester.pumpWidget(wrap(CreateLoadPage(c: supplier)));
-    await tester.pump(const Duration(milliseconds: 600));
-    await expectLater(find.byType(MaterialApp),
-        matchesGoldenFile('../screenshots/06-create-load.png'));
+    await tester.pumpWidget(wrap(rep, const Scaffold(body: CustomersScreen())));
+    await shot('14-customers.png', large);
+    await shot('15-customers-small.png', small);
 
-    await tester.pumpWidget(wrap(Scaffold(body: DailyPage(c: rep))));
-    await tester.pump(const Duration(milliseconds: 600));
-    await expectLater(find.byType(MaterialApp),
-        matchesGoldenFile('../screenshots/08-daily.png'));
+    await tester.pumpWidget(wrap(rep, const Scaffold(body: MyStockScreen())));
+    await shot('16-my-stock.png', large);
 
-    SharedPreferences.setMockInitialValues({});
-    final admin = AppController();
-    await tester.runAsync(() => admin.enterDemoForTest(null));
-    await tester.pumpWidget(wrap(Scaffold(body: AdminPage(c: admin))));
-    await tester.pump(const Duration(milliseconds: 600));
-    await expectLater(find.byType(MaterialApp),
-        matchesGoldenFile('../screenshots/09-admin.png'));
+    await tester.pumpWidget(wrap(rep, const Scaffold(body: HistoryScreen())));
+    await shot('17-history.png', large);
+    await shot('18-history-tablet.png', tablet);
 
-    await tester.pumpWidget(wrap(UpdateSettingsPage(c: admin)));
-    await tester.pump(const Duration(milliseconds: 600));
-    await expectLater(find.byType(MaterialApp),
-        matchesGoldenFile('../screenshots/10-updates.png'));
+    await tester.pumpWidget(wrap(rep, RecordMovementPage(c: rep)));
+    await shot('03-record-sale.png', large);
+
+    await tester.pumpWidget(wrap(rep, Scaffold(body: ClosingPage(c: rep))));
+    await shot('04-closing.png', large);
+    await shot('19-closing-small.png', small);
+
+    final supplier = await demo(Role.supplier);
+    await tester.pumpWidget(wrap(supplier, const AppShell()));
+    await shot('05-supplier-home.png', large);
+    await shot('20-supplier-tablet.png', tablet);
+
+    await tester.pumpWidget(wrap(supplier, CreateLoadPage(c: supplier)));
+    await shot('06-create-load.png', large);
+
+    await tester.pumpWidget(wrap(rep, Scaffold(body: DailyPage(c: rep))));
+    await shot('08-daily.png', large);
+
+    final admin = await demo(null);
+    await tester.pumpWidget(wrap(admin, Scaffold(body: AdminPage(c: admin))));
+    await shot('09-admin.png', large);
+
+    await tester.pumpWidget(wrap(admin, UpdateSettingsPage(c: admin)));
+    await shot('10-updates.png', large);
 
     admin.currentAppVersion = const AppVersion(0, 2, 0, build: 2);
     admin.latestRelease = const AppReleaseInfo(
@@ -153,17 +149,15 @@ void main() {
     );
     admin.updateDecision = UpdateDecision.forced;
     admin.loading = false;
-    await tester.pumpWidget(wrap(UpdateGate(
-      c: admin,
-      child: const Scaffold(body: Center(child: Text('المحتوى'))),
-    )));
-    await tester.pump(const Duration(milliseconds: 600));
-    await expectLater(find.byType(MaterialApp),
-        matchesGoldenFile('../screenshots/11-forced-update.png'));
+    await tester.pumpWidget(wrap(
+        admin,
+        UpdateGate(
+          c: admin,
+          child: const Scaffold(body: Center(child: Text('المحتوى'))),
+        )));
+    await shot('11-forced-update.png', large);
 
-    await tester.pumpWidget(wrap(Shell(c: rep), dark: true));
-    await tester.pump(const Duration(milliseconds: 600));
-    await expectLater(find.byType(MaterialApp),
-        matchesGoldenFile('../screenshots/07-rep-home-dark.png'));
+    await tester.pumpWidget(wrap(rep, const AppShell(), dark: true));
+    await shot('07-rep-home-dark.png', large);
   });
 }

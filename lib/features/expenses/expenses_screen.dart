@@ -1,0 +1,246 @@
+/// مصاريف المندوب: بنزين/كارتة/صيانة/أخرى + صورة، عبر طابور المزامنة.
+/// الحالة: submitted / approved / rejected.
+library;
+
+import 'dart:typed_data';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:image_picker/image_picker.dart';
+
+import '../../core/constants/app_constants.dart';
+import '../../core/services/providers.dart';
+import '../../core/utils/formatters.dart';
+import '../../core/utils/money.dart';
+import '../../core/utils/responsive.dart';
+import '../../shared_widgets/app_widgets.dart';
+
+const expenseStatusLabels = {
+  'submitted': 'بانتظار مراجعة المدير',
+  'approved': 'معتمد',
+  'rejected': 'مرفوض',
+  'pending': 'بانتظار مراجعة المدير',
+};
+
+const _categoryIcons = {
+  ExpenseCategories.fuel: Icons.local_gas_station_outlined,
+  ExpenseCategories.toll: Icons.toll_outlined,
+  ExpenseCategories.maintenance: Icons.build_outlined,
+  ExpenseCategories.other: Icons.receipt_outlined,
+};
+
+class ExpensesScreen extends ConsumerStatefulWidget {
+  const ExpensesScreen({super.key});
+  @override
+  ConsumerState<ExpensesScreen> createState() => _State();
+}
+
+class _State extends ConsumerState<ExpensesScreen> {
+  String category = ExpenseCategories.fuel;
+  final amount = TextEditingController();
+  final note = TextEditingController();
+  Uint8List? imageBytes;
+  bool busy = false;
+
+  @override
+  void dispose() {
+    amount.dispose();
+    note.dispose();
+    super.dispose();
+  }
+
+  Future<void> _pickImage() async {
+    final picked = await ImagePicker()
+        .pickImage(source: ImageSource.camera, imageQuality: 70);
+    if (picked == null) return;
+    final bytes = await picked.readAsBytes();
+    setState(() => imageBytes = bytes);
+  }
+
+  Future<void> _submit() async {
+    final value = parsePiasters(amount.text);
+    if (value == null || value <= 0) {
+      showAppMsg(context, 'اكتب مبلغ المصروف', error: true);
+      return;
+    }
+    setState(() => busy = true);
+    final err = await ref.read(appControllerProvider).submitExpense(
+          category: category,
+          amountPiasters: value,
+          note: note.text.trim().isEmpty ? null : note.text.trim(),
+          imageBytes: imageBytes,
+        );
+    if (!mounted) return;
+    setState(() {
+      busy = false;
+      if (err == null) {
+        amount.clear();
+        note.clear();
+        imageBytes = null;
+      }
+    });
+    showAppMsg(
+        context,
+        err ??
+            (ref.read(appControllerProvider).sync.state.online
+                ? 'اتسجل المصروف ✅'
+                : 'اتحفظ المصروف ⏳ وهيتزامن لما النت يرجع'),
+        error: err != null);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = ref.watch(appControllerProvider);
+    final mine = c.expenses
+        .where((e) => c.isManager || e.repId == c.me!.userId)
+        .toList();
+    final todayTotal = mine
+        .where((e) => e.createdAt.day == DateTime.now().day)
+        .fold(0, (s, e) => s + e.amountPiasters);
+
+    return ContentWidth(
+      maxWidth: AppSpacing.maxFormWidth + 160,
+      child: ListView(
+        padding: EdgeInsetsDirectional.fromSTEB(
+            context.pagePadding, 12, context.pagePadding, 32),
+        children: [
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text('مصروف جديد',
+                      style: Theme.of(context).textTheme.titleLarge),
+                  Text('بيتخصم من كاش تقفيل اليوم (مش من التحويل).',
+                      style: Theme.of(context).textTheme.bodySmall),
+                  const SizedBox(height: 14),
+                  LayoutBuilder(builder: (context, constraints) {
+                    final cols = constraints.maxWidth < 340 ? 2 : 4;
+                    return GridView.custom(
+                      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                        crossAxisCount: cols,
+                        mainAxisSpacing: 8,
+                        crossAxisSpacing: 8,
+                        mainAxisExtent: 64,
+                      ),
+                      shrinkWrap: true,
+                      physics: const NeverScrollableScrollPhysics(),
+                      childrenDelegate: SliverChildListDelegate([
+                        for (final entry in ExpenseCategories.labels.entries)
+                          Material(
+                            color: category == entry.key
+                                ? AppColors.navy.withValues(alpha: 0.10)
+                                : Theme.of(context).cardTheme.color,
+                            borderRadius: BorderRadius.circular(14),
+                            child: InkWell(
+                              borderRadius: BorderRadius.circular(14),
+                              onTap: () => setState(() => category = entry.key),
+                              child: Container(
+                                decoration: BoxDecoration(
+                                  borderRadius: BorderRadius.circular(14),
+                                  border: Border.all(
+                                      color: category == entry.key
+                                          ? AppColors.navy
+                                          : AppColors.border),
+                                ),
+                                child: Column(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: [
+                                    Icon(_categoryIcons[entry.key],
+                                        color: category == entry.key
+                                            ? AppColors.navy
+                                            : AppColors.muted),
+                                    Text(entry.value,
+                                        style: const TextStyle(
+                                            fontWeight: FontWeight.w700)),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                      ]),
+                    );
+                  }),
+                  const SizedBox(height: 14),
+                  TextField(
+                    controller: amount,
+                    keyboardType:
+                        const TextInputType.numberWithOptions(decimal: true),
+                    decoration: const InputDecoration(
+                        labelText: 'المبلغ', suffixText: 'ج'),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: note,
+                    decoration:
+                        const InputDecoration(labelText: 'ملاحظة (اختياري)'),
+                  ),
+                  const SizedBox(height: 14),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: _pickImage,
+                          icon: Icon(imageBytes == null
+                              ? Icons.photo_camera_outlined
+                              : Icons.check_circle_outline),
+                          label: Text(imageBytes == null
+                              ? 'صورة الإيصال'
+                              : 'اتصورت ✅ غيّرها'),
+                        ),
+                      ),
+                      if (imageBytes != null) ...[
+                        const SizedBox(width: 10),
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(10),
+                          child: Image.memory(imageBytes!,
+                              width: 54, height: 54, fit: BoxFit.cover),
+                        ),
+                      ],
+                    ],
+                  ),
+                  const SizedBox(height: 16),
+                  FilledButton.icon(
+                    onPressed: busy ? null : _submit,
+                    icon: const Icon(Icons.add_circle_outline),
+                    label: Text(busy ? 'لحظة…' : 'سجّل المصروف'),
+                  ),
+                ],
+              ),
+            ),
+          ).staggerIn(0),
+          SectionHeader(
+            title: c.isManager ? 'مصاريف المناديب' : 'مصاريفك',
+            action: Text('النهارده ${fmtMoney2(todayTotal)}',
+                style: Theme.of(context).textTheme.bodySmall),
+          ),
+          if (mine.isEmpty)
+            const EmptyView(
+                icon: Icons.receipt_long_outlined,
+                title: 'مفيش مصاريف لسه',
+                subtitle: 'بنزين أو كارتة أو صيانة — سجلها من فوق.')
+          else
+            for (var i = 0; i < mine.length; i++) ...[
+              Card(
+                child: ListTile(
+                  leading: Icon(_categoryIcons[mine[i].category] ??
+                      Icons.receipt_outlined),
+                  title: Text(
+                      '${ExpenseCategories.labels[mine[i].category] ?? mine[i].category} — ${fmtMoney2(mine[i].amountPiasters)}'),
+                  subtitle: Text(
+                    '${c.isManager ? '${c.memberName(mine[i].repId)} • ' : ''}'
+                    '${mine[i].note ?? ''} ${fmtDateShort(mine[i].createdAt)} ${fmtTime12(mine[i].createdAt)}\n'
+                    '${expenseStatusLabels[mine[i].status] ?? mine[i].status}'
+                    '${mine[i].pendingSync ? ' • ⏳ بانتظار المزامنة' : ' • ✅'}',
+                  ),
+                  isThreeLine: true,
+                ),
+              ).staggerIn(i),
+              const SizedBox(height: 10),
+            ],
+        ],
+      ),
+    );
+  }
+}

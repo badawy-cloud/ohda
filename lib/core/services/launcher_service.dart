@@ -1,0 +1,38 @@
+/// فتح مكالمة / واتساب / خرائط عبر url_launcher.
+library;
+
+import 'package:url_launcher/url_launcher.dart';
+
+abstract final class LauncherService {
+  static String _digits(String phone) =>
+      phone.replaceAll(RegExp(r'[^0-9+]'), '');
+
+  /// رقم مصري محلي (01…) → دولي لواتساب.
+  static String whatsAppNumber(String phone) {
+    var d = _digits(phone).replaceAll('+', '');
+    if (d.startsWith('00')) d = d.substring(2);
+    if (d.startsWith('0')) d = '20${d.substring(1)}';
+    return d;
+  }
+
+  static Future<bool> call(String phone) =>
+      launchUrl(Uri.parse('tel:${_digits(phone)}'));
+
+  static Future<bool> whatsApp(String phone, {String? message}) {
+    final text = message == null ? '' : '?text=${Uri.encodeComponent(message)}';
+    return launchUrl(
+      Uri.parse('https://wa.me/${whatsAppNumber(phone)}$text'),
+      mode: LaunchMode.externalApplication,
+    );
+  }
+
+  static Future<bool> maps({String? address, double? lat, double? lng}) {
+    final query = (lat != null && lng != null)
+        ? '$lat,$lng'
+        : Uri.encodeComponent(address ?? '');
+    return launchUrl(
+      Uri.parse('https://www.google.com/maps/search/?api=1&query=$query'),
+      mode: LaunchMode.externalApplication,
+    );
+  }
+}

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 
+import 'core/utils/money.dart';
 import 'models.dart';
 import 'store.dart';
 import 'update_ui.dart';
@@ -429,7 +430,7 @@ class HomePage extends StatelessWidget {
           childAspectRatio: 1.25,
           children: [
             StatCard(
-                label: 'باع النهارده (وحدة)',
+                label: 'باع النهارده (قطعة)',
                 value: fmtQty(totals['sold']!),
                 icon: Icons.shopping_bag_outlined),
             StatCard(
@@ -438,11 +439,11 @@ class HomePage extends StatelessWidget {
                 icon: Icons.local_shipping_outlined),
             StatCard(
                 label: 'نقدي النهارده',
-                value: fmtMoney(totals['cash']!),
+                value: fmtMoney((totals['cash_piasters'] ?? 0).toInt()),
                 icon: Icons.payments_outlined),
             StatCard(
                 label: 'آجل النهارده',
-                value: fmtMoney(totals['credit']!),
+                value: fmtMoney((totals['credit_piasters'] ?? 0).toInt()),
                 icon: Icons.schedule_outlined,
                 color: Colors.orange.shade800),
           ],
@@ -472,12 +473,12 @@ class HomePage extends StatelessWidget {
 
   Widget _supplierHome(BuildContext context) {
     final today = DateTime.now();
-    var sold = 0.0, cash = 0.0, credit = 0.0;
+    var sold = 0, cash = 0, credit = 0;
     for (final r in c.reps) {
       final t = c.dayTotals(r.userId, today);
-      sold += t['sold']!;
-      cash += t['cash']!;
-      credit += t['credit']!;
+      sold += (t['sold'] ?? 0).toInt();
+      cash += (t['cash_piasters'] ?? 0).toInt();
+      credit += (t['credit_piasters'] ?? 0).toInt();
     }
     final pendingAll =
         c.loads.where((l) => l.status == LoadStatus.pending).toList();
@@ -495,7 +496,7 @@ class HomePage extends StatelessWidget {
           childAspectRatio: 1.25,
           children: [
             StatCard(
-                label: 'اتباع النهارده (وحدة)',
+                label: 'اتباع النهارده (قطعة)',
                 value: fmtQty(sold),
                 icon: Icons.shopping_bag_outlined),
             StatCard(
@@ -552,7 +553,7 @@ class RepSummaryTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final balances = c.balancesFor(rep.userId);
-    final total = balances.values.fold(0.0, (s, v) => s + v);
+    final total = balances.values.fold(0, (s, v) => s + v);
     final soldToday = c.dayTotals(rep.userId, DateTime.now())['sold']!;
     return Card(
       child: ExpansionTile(
@@ -722,9 +723,9 @@ class CarPage extends StatelessWidget {
               child: ListTile(
                 leading: const Icon(Icons.inventory_2_outlined),
                 title: Text(e.key.name),
-                subtitle: e.key.salePrice != null
+                subtitle: e.key.salePricePiasters != null
                     ? Text(
-                        'سعر البيع ${fmtMoney(e.key.salePrice!)} / ${e.key.unit}')
+                        'سعر البيع ${fmtMoney(e.key.salePricePiasters!)} / ${e.key.unit}')
                     : null,
                 trailing: Text(fmtQty(e.value),
                     style: Theme.of(context)
@@ -828,7 +829,7 @@ class MovementTile extends StatelessWidget {
             Text('${fmtQty(m.quantity)} ${p?.unit ?? ''}',
                 style:
                     const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-            if (m.total > 0) Text(fmtMoney(m.total)),
+            if (m.totalPiastersCalc > 0) Text(fmtMoney(m.totalPiastersCalc)),
           ],
         ),
         onTap: canReverse
@@ -859,7 +860,7 @@ class RecordMovementPage extends StatefulWidget {
 }
 
 class _RecordMovementPageState extends State<RecordMovementPage> {
-  MovementType type = MovementType.sale;
+  MovementType type = MovementType.customerReturn;
   Product? product;
   double qty = 1;
   String payment = 'cash';
@@ -886,11 +887,10 @@ class _RecordMovementPageState extends State<RecordMovementPage> {
             runSpacing: 8,
             children: [
               for (final t in [
-                MovementType.sale,
                 MovementType.customerReturn,
                 MovementType.supplierReturn,
                 MovementType.damaged,
-                MovementType.collection
+                MovementType.adjustment
               ])
                 ChoiceChip(
                   label: Text(t.label),
@@ -922,8 +922,8 @@ class _RecordMovementPageState extends State<RecordMovementPage> {
                   title: Text(p.name,
                       style: const TextStyle(fontWeight: FontWeight.bold)),
                   subtitle: Text(
-                      'في العربية ${fmtQty(c.balance(repId, p.id))} ${p.unit}'
-                      '${p.salePrice != null ? ' • ${fmtMoney(p.salePrice!)}' : ''}'),
+                      'في العربية ${fmtQty(c.balance(repId, p.id))} قطعة'
+                      '${p.salePricePiasters != null ? ' • ${fmtMoney(p.salePricePiasters!)}' : ''}'),
                   trailing: product?.id == p.id
                       ? const Icon(Icons.check_circle)
                       : null,
@@ -935,7 +935,7 @@ class _RecordMovementPageState extends State<RecordMovementPage> {
             Row(
               children: [
                 const Expanded(
-                    child: Text('الكمية',
+                    child: Text('الكمية بالقطعة',
                         style: TextStyle(
                             fontSize: 18, fontWeight: FontWeight.bold))),
                 QtyStepper(
@@ -989,13 +989,13 @@ class _RecordMovementPageState extends State<RecordMovementPage> {
                         product: product!,
                         type: type,
                         quantity: qty,
-                        paymentType: type == MovementType.sale ? payment : null,
+                        paymentType: null,
                         customerName: customer.text.trim().isEmpty
                             ? null
                             : customer.text.trim(),
                         note:
                             note.text.trim().isEmpty ? null : note.text.trim(),
-                        amount: double.tryParse(amount.text.trim()),
+                        amountPiasters: null,
                       );
                       if (!context.mounted) return;
                       setState(() => busy = false);
@@ -1026,7 +1026,8 @@ class CreateLoadPage extends StatefulWidget {
 
 class _CreateLoadPageState extends State<CreateLoadPage> {
   Member? rep;
-  final Map<String, double> quantities = {};
+  final Map<String, int> quantities = {}; // productId -> quantity_units
+  final Map<String, String> selectedUnit = {};
   final note = TextEditingController();
   final search = TextEditingController();
   bool busy = false;
@@ -1079,13 +1080,39 @@ class _CreateLoadPageState extends State<CreateLoadPage> {
           else
             for (final p in products)
               Card(
-                child: ListTile(
-                  title: Text(p.name,
-                      style: const TextStyle(fontWeight: FontWeight.bold)),
-                  subtitle: Text(p.unit),
-                  trailing: QtyStepper(
-                    value: quantities[p.id] ?? 0,
-                    onChanged: (v) => setState(() => quantities[p.id] = v),
+                child: Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(children: [
+                        Expanded(
+                            child: Text(p.name,
+                                style: const TextStyle(
+                                    fontWeight: FontWeight.bold))),
+                        QtyStepper(
+                          value: (quantities[p.id] ?? 0).toDouble(),
+                          onChanged: (v) =>
+                              setState(() => quantities[p.id] = v.round()),
+                        ),
+                      ]),
+                      const SizedBox(height: 8),
+                      Wrap(spacing: 8, runSpacing: 8, children: [
+                        for (final u in c.unitsFor(p))
+                          ChoiceChip(
+                            label:
+                                Text('${u.unitName} = ${u.piecesPerUnit} قطعة'),
+                            selected: (selectedUnit[p.id] ??
+                                    c.unitsFor(p).first.id) ==
+                                u.id,
+                            onSelected: (_) =>
+                                setState(() => selectedUnit[p.id] = u.id),
+                          ),
+                      ]),
+                      if ((quantities[p.id] ?? 0) > 0)
+                        Text(
+                            '= ${(quantities[p.id] ?? 0) * (c.unitsFor(p).where((u) => u.id == selectedUnit[p.id]).firstOrNull ?? c.unitsFor(p).first).piecesPerUnit} قطعة في العهدة'),
+                    ],
                   ),
                 ),
               ),
@@ -1101,10 +1128,21 @@ class _CreateLoadPageState extends State<CreateLoadPage> {
                     setState(() => busy = true);
                     final err = await c.createLoad(
                       rep!.userId,
-                      selected
-                          .map((e) =>
-                              LoadItem(productId: e.key, quantity: e.value))
-                          .toList(),
+                      selected.map((e) {
+                        final product = c.productById(e.key)!;
+                        final unit = c
+                                .unitsFor(product)
+                                .where((u) => u.id == selectedUnit[e.key])
+                                .firstOrNull ??
+                            c.unitsFor(product).first;
+                        return LoadItem(
+                          productId: e.key,
+                          quantity: e.value * unit.piecesPerUnit,
+                          unitId: unit.isSynthetic ? null : unit.id,
+                          unitName: unit.unitName,
+                          quantityUnits: e.value,
+                        );
+                      }).toList(),
                       note.text.trim().isEmpty ? null : note.text.trim(),
                     );
                     if (!context.mounted) return;
@@ -1162,19 +1200,27 @@ class ClosingPage extends StatelessWidget {
             padding: const EdgeInsets.all(16),
             child: Column(
               children: [
-                _row('اتحمّل واستلمت', '${fmtQty(totals['loaded']!)} وحدة'),
-                _row('اتباع', '${fmtQty(totals['sold']!)} وحدة'),
+                _row('اتحمّل واستلمت', '${fmtQty(totals['loaded']!)} قطعة'),
+                _row('اتباع', '${fmtQty(totals['sold']!)} قطعة'),
                 _row('مرتجع من عملاء',
-                    '${fmtQty(totals['customer_return']!)} وحدة'),
+                    '${fmtQty(totals['customer_return']!)} قطعة'),
                 _row('مرتجع للمورد',
-                    '${fmtQty(totals['supplier_return']!)} وحدة'),
-                _row('تالف', '${fmtQty(totals['damaged']!)} وحدة'),
+                    '${fmtQty(totals['supplier_return']!)} قطعة'),
+                _row('تالف', '${fmtQty(totals['damaged']!)} قطعة'),
                 const Divider(),
-                _row('باقي في العربية', '${fmtQty(totals['remaining']!)} وحدة',
+                _row('باقي في العربية', '${fmtQty(totals['remaining']!)} قطعة',
                     bold: true),
-                _row('نقدي', fmtMoney(totals['cash']!)),
-                _row('آجل', fmtMoney(totals['credit']!)),
-                _row('تحصيل', fmtMoney(totals['collected']!)),
+                _row('كاش إجمالي',
+                    fmtMoney((totals['cash_piasters'] ?? 0).toInt())),
+                _row('مصاريف تتخصم من الكاش',
+                    fmtMoney((totals['expenses_piasters'] ?? 0).toInt())),
+                _row('صافي كاش مستحق',
+                    fmtMoney((totals['closing_cash_piasters'] ?? 0).toInt()),
+                    bold: true),
+                _row('آجل', fmtMoney((totals['credit_piasters'] ?? 0).toInt())),
+                _row('تحصيل',
+                    fmtMoney((totals['collected_piasters'] ?? 0).toInt())),
+                const Text('إرسال التقفيل يقفل يومك لحد ما المدير يرجّعه.'),
               ],
             ),
           ),
@@ -1247,7 +1293,7 @@ class ClosingTile extends StatelessWidget {
   final DayClosing closing;
   const ClosingTile({super.key, required this.c, required this.closing});
 
-  double _t(String k) => (closing.totals[k] as num?)?.toDouble() ?? 0;
+  int _t(String k) => (closing.totals[k] as num?)?.toInt() ?? 0;
 
   @override
   Widget build(BuildContext context) {
@@ -1266,6 +1312,11 @@ class ClosingTile extends StatelessWidget {
                       style: const TextStyle(
                           fontWeight: FontWeight.bold, fontSize: 16)),
                 ),
+                if (closing.needsReapproval)
+                  const Chip(
+                      avatar: Icon(Icons.warning_amber_outlined, size: 16),
+                      label: Text('يحتاج إعادة اعتماد'),
+                      visualDensity: VisualDensity.compact),
                 Chip(
                     label: Text(closing.status.label),
                     visualDensity: VisualDensity.compact),
@@ -1275,7 +1326,9 @@ class ClosingTile extends StatelessWidget {
                 'مرتجع ${fmtQty(_t('customer_return') + _t('supplier_return'))} • '
                 'باقي ${fmtQty(_t('remaining'))}'),
             Text(
-                'نقدي ${fmtMoney(_t('cash'))} • آجل ${fmtMoney(_t('credit'))} • تحصيل ${fmtMoney(_t('collected'))}'),
+                'كاش إجمالي ${fmtMoney(_t('gross_cash_piasters'))} • مصاريف ${fmtMoney(_t('expenses_piasters'))} • صافي كاش مستحق ${fmtMoney(_t('net_cash_due_piasters'))}'),
+            Text(
+                'تحويل ${fmtMoney(_t('transfer_total_piasters'))} • آجل ${fmtMoney(_t('credit_total_piasters'))} • تحصيل ${fmtMoney(_t('collections_total_piasters'))}'),
             if (closing.note != null && closing.note!.isNotEmpty)
               Text('ملاحظة المندوب: ${closing.note}'),
             if (closing.reviewNote != null && closing.reviewNote!.isNotEmpty)
@@ -1352,7 +1405,7 @@ class MorePage extends StatelessWidget {
 
   Future<void> _addProduct(BuildContext context) async {
     final name = TextEditingController();
-    final unit = TextEditingController(text: 'كرتونة');
+    final unit = TextEditingController(text: 'قطعة');
     final price = TextEditingController();
     final ok = await showDialog<bool>(
       context: context,
@@ -1367,14 +1420,13 @@ class MorePage extends StatelessWidget {
             const SizedBox(height: 10),
             TextField(
                 controller: unit,
-                decoration: const InputDecoration(
-                    labelText: 'الوحدة (كرتونة/علبة/قطعة)')),
+                decoration:
+                    const InputDecoration(labelText: 'الوحدة الأساسية (قطعة)')),
             const SizedBox(height: 10),
             TextField(
               controller: price,
               keyboardType: TextInputType.number,
-              decoration:
-                  const InputDecoration(labelText: 'سعر البيع (اختياري)'),
+              decoration: const InputDecoration(labelText: 'سعر القطعة (جنيه)'),
             ),
           ],
         ),
@@ -1396,41 +1448,45 @@ class MorePage extends StatelessWidget {
     final err = await c.addProduct(
         name.text.trim(),
         unit.text.trim().isEmpty ? 'قطعة' : unit.text.trim(),
-        double.tryParse(price.text.trim()));
+        parsePiasters(price.text));
     if (context.mounted) {
       showMsg(context, err ?? 'اتضاف المنتج', error: err != null);
     }
   }
 
-  Future<void> _addRep(BuildContext context) async {
-    final email = TextEditingController();
-    final ok = await showDialog<bool>(
+  Future<void> _createInvite(BuildContext context) async {
+    final res = await c.managerCreateInviteCode();
+    if (!context.mounted) return;
+    if (res.error != null || res.code == null) {
+      showMsg(context, res.error ?? 'ما قدرناش نعمل كود الدعوة', error: true);
+      return;
+    }
+    await showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('إضافة موزع / مندوب'),
-        content: TextField(
-          controller: email,
-          keyboardType: TextInputType.emailAddress,
-          decoration: const InputDecoration(
-              labelText: 'إيميل الموزع',
-              helperText:
-                  'حتى لو لسه ما عملش حساب، هيتفعّل أول ما يسجل بنفس الإيميل'),
-        ),
+        title: const Text('كود دعوة مندوب'),
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          SelectableText(res.code!,
+              style:
+                  const TextStyle(fontSize: 24, fontWeight: FontWeight.bold)),
+          const SizedBox(height: 8),
+          Text(res.expiresAt == null
+              ? 'مرة واحدة وصالح 48 ساعة'
+              : 'مرة واحدة وينتهي ${fmtDate(res.expiresAt!)} ${fmtTime(res.expiresAt!)}'),
+        ]),
         actions: [
           TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('رجوع')),
+              onPressed: () {
+                Clipboard.setData(ClipboardData(text: res.code!));
+                Navigator.pop(ctx);
+                showMsg(context, 'اتنسخ كود الدعوة');
+              },
+              child: const Text('نسخ')),
           FilledButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('ضيف الموزع')),
+              onPressed: () => Navigator.pop(ctx), child: const Text('تمام')),
         ],
       ),
     );
-    if (ok != true || !context.mounted) return;
-    final err = await c.managerAddRep(email.text);
-    if (context.mounted) {
-      showMsg(context, err ?? 'اتضافت دعوة الموزع', error: err != null);
-    }
   }
 
   @override
@@ -1451,32 +1507,26 @@ class MorePage extends StatelessWidget {
           Card(
             child: ListTile(
               leading: const Icon(Icons.key_outlined),
-              title: Text(c.business?.inviteCode ?? '',
-                  style: const TextStyle(
-                      fontWeight: FontWeight.bold, fontSize: 20)),
-              subtitle: const Text(
-                  'ابعت الكود ده للمندوب، هيكتبه وهو بيسجل عشان ينضم لنشاطك'),
-              trailing: IconButton(
-                icon: const Icon(Icons.copy_outlined),
-                onPressed: () {
-                  Clipboard.setData(
-                      ClipboardData(text: c.business?.inviteCode ?? ''));
-                  showMsg(context, 'اتنسخ كود الدعوة');
-                },
+              title: const Text('اعمل كود دعوة جديد'),
+              subtitle: const Text('للمدير فقط — مرة واحدة وصالح 48 ساعة'),
+              trailing: FilledButton.tonalIcon(
+                onPressed: () => _createInvite(context),
+                icon: const Icon(Icons.add),
+                label: const Text('كود جديد'),
               ),
             ),
           ),
           SectionTitle('الموزعون / المناديب',
               action: FilledButton.tonalIcon(
-                onPressed: () => _addRep(context),
-                icon: const Icon(Icons.person_add_outlined),
-                label: const Text('موزع'),
+                onPressed: () => _createInvite(context),
+                icon: const Icon(Icons.key_outlined),
+                label: const Text('دعوة'),
               )),
           if (c.reps.isEmpty && c.pendingRepInvites.isEmpty)
             const EmptyState(
                 icon: Icons.local_shipping_outlined,
                 title: 'مفيش موزعين لسه',
-                subtitle: 'ضيف موزع بإيميله أو ابعتله كود الدعوة.')
+                subtitle: 'اعمل كود دعوة وابعه للمندوب.')
           else ...[
             for (final r in c.reps)
               Card(
@@ -1524,11 +1574,13 @@ class MorePage extends StatelessWidget {
               ),
           ],
           SectionTitle('المنتجات',
-              action: FilledButton.tonalIcon(
-                onPressed: () => _addProduct(context),
-                icon: const Icon(Icons.add),
-                label: const Text('منتج'),
-              )),
+              action: c.isSuperAdmin
+                  ? FilledButton.tonalIcon(
+                      onPressed: () => _addProduct(context),
+                      icon: const Icon(Icons.add),
+                      label: const Text('منتج (سوبر)'),
+                    )
+                  : null),
           if (c.products.isEmpty)
             const EmptyState(
                 icon: Icons.inventory_2_outlined,
@@ -1542,16 +1594,18 @@ class MorePage extends StatelessWidget {
                   title: Text(p.name,
                       style: const TextStyle(fontWeight: FontWeight.bold)),
                   subtitle: Text(
-                      '${p.unit}${p.salePrice != null ? ' • ${fmtMoney(p.salePrice!)}' : ' • من غير سعر'}'),
-                  trailing: Switch(
-                    value: p.active,
-                    onChanged: (v) async {
-                      final err = await c.setProductActive(p, v);
-                      if (context.mounted && err != null) {
-                        showMsg(context, err, error: true);
-                      }
-                    },
-                  ),
+                      '${p.unit}${p.salePricePiasters != null ? ' • ${fmtMoney(p.salePricePiasters!)}' : ' • من غير سعر'}'),
+                  trailing: c.isSuperAdmin
+                      ? Switch(
+                          value: p.active,
+                          onChanged: (v) async {
+                            final err = await c.setProductActive(p, v);
+                            if (context.mounted && err != null) {
+                              showMsg(context, err, error: true);
+                            }
+                          },
+                        )
+                      : null,
                 ),
               ),
         ],
@@ -1647,20 +1701,20 @@ class _DailyPageState extends State<DailyPage> {
     return [
       'سجل يوم ${fmtDate(day)} — ${c.memberName(rid)}',
       'النشاط: ${c.business?.name ?? ''}',
-      'اتحمّل واستلم: ${fmtQty(t['loaded']!)} وحدة',
-      'اتباع: ${fmtQty(t['sold']!)} وحدة',
+      'اتحمّل واستلم: ${fmtQty(t['loaded']!)} قطعة',
+      'اتباع: ${fmtQty(t['sold']!)} قطعة',
       'مرتجع عملاء: ${fmtQty(t['customer_return']!)} • مرتجع للمورد: ${fmtQty(t['supplier_return']!)} • تالف: ${fmtQty(t['damaged']!)}',
-      'باقي في العربية آخر اليوم: ${fmtQty(_remainingAtDayEnd(rid))} وحدة',
-      'نقدي: ${fmtMoney(t['cash']!)} • آجل: ${fmtMoney(t['credit']!)} • تحصيل: ${fmtMoney(t['collected']!)}',
-      'فواتير المحلات: ${c.invoicesForDay(rid, day).length} فاتورة، إجمالي ${fmtMoney(c.invoicesForDay(rid, day).fold(0.0, (s, i) => s + i.totalAmount))}، مدفوع ${fmtMoney(c.invoicesForDay(rid, day).fold(0.0, (s, i) => s + i.paidAmount))}، باقي ${fmtMoney(c.invoicesForDay(rid, day).fold(0.0, (s, i) => s + i.remaining))}',
+      'باقي في العربية آخر اليوم: ${fmtQty(_remainingAtDayEnd(rid))} قطعة',
+      'نقدي: ${fmtMoney((t['cash_piasters'] ?? 0).toInt())} • آجل: ${fmtMoney((t['credit_piasters'] ?? 0).toInt())} • تحصيل: ${fmtMoney((t['collected_piasters'] ?? 0).toInt())}',
+      'فواتير المحلات: ${c.invoicesForDay(rid, day).length} فاتورة، إجمالي ${fmtMoney(c.invoicesForDay(rid, day).fold(0, (s, i) => s + i.totalPiasters))}، مدفوع ${fmtMoney(c.invoicesForDay(rid, day).fold(0, (s, i) => s + i.paidPiasters))}، باقي ${fmtMoney(c.invoicesForDay(rid, day).fold(0, (s, i) => s + i.remainingPiasters))}',
       'الإقفال: ${closing?.status.label ?? 'لسه ما اتقفلش'}',
     ].join('\n');
   }
 
-  double _remainingAtDayEnd(String rid) {
+  int _remainingAtDayEnd(String rid) {
     final end =
         day.add(const Duration(days: 1)).subtract(const Duration(seconds: 1));
-    var total = 0.0;
+    var total = 0;
     for (final p in widget.c.activeProducts) {
       total += widget.c.balanceAt(rid, p.id, end);
     }
@@ -1682,7 +1736,7 @@ class _DailyPageState extends State<DailyPage> {
         .where((m) => m.repId == rid && sameDay(m.createdAt, day))
         .toList()
       ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
-    final totals = rid.isEmpty ? <String, double>{} : c.dayTotals(rid, day);
+    final totals = rid.isEmpty ? <String, num>{} : c.dayTotals(rid, day);
     final closing = c.closings
         .where((x) => x.repId == rid && sameDay(x.date, day))
         .fold<DayClosing?>(null, (a, b) => a ?? b);
@@ -1757,20 +1811,23 @@ class _DailyPageState extends State<DailyPage> {
               child: Column(
                 children: [
                   _row(
-                      'اتحمّل واستلم', '${fmtQty(totals['loaded'] ?? 0)} وحدة'),
-                  _row('اتباع', '${fmtQty(totals['sold'] ?? 0)} وحدة'),
+                      'اتحمّل واستلم', '${fmtQty(totals['loaded'] ?? 0)} قطعة'),
+                  _row('اتباع', '${fmtQty(totals['sold'] ?? 0)} قطعة'),
                   _row('مرتجع من عملاء',
-                      '${fmtQty(totals['customer_return'] ?? 0)} وحدة'),
+                      '${fmtQty(totals['customer_return'] ?? 0)} قطعة'),
                   _row('مرتجع للمورد',
-                      '${fmtQty(totals['supplier_return'] ?? 0)} وحدة'),
-                  _row('تالف', '${fmtQty(totals['damaged'] ?? 0)} وحدة'),
+                      '${fmtQty(totals['supplier_return'] ?? 0)} قطعة'),
+                  _row('تالف', '${fmtQty(totals['damaged'] ?? 0)} قطعة'),
                   const Divider(),
                   _row('باقي في العربية آخر اليوم',
-                      '${fmtQty(_remainingAtDayEnd(rid))} وحدة',
+                      '${fmtQty(_remainingAtDayEnd(rid))} قطعة',
                       bold: true),
-                  _row('نقدي', fmtMoney(totals['cash'] ?? 0)),
-                  _row('آجل', fmtMoney(totals['credit'] ?? 0)),
-                  _row('تحصيل', fmtMoney(totals['collected'] ?? 0)),
+                  _row(
+                      'نقدي', fmtMoney((totals['cash_piasters'] ?? 0).toInt())),
+                  _row('آجل',
+                      fmtMoney((totals['credit_piasters'] ?? 0).toInt())),
+                  _row('تحصيل',
+                      fmtMoney((totals['collected_piasters'] ?? 0).toInt())),
                   const Divider(),
                   _row('حالة الإقفال', closing?.status.label ?? 'لسه ما اتقفلش',
                       bold: true),
@@ -1860,9 +1917,9 @@ class _DailyPageState extends State<DailyPage> {
               child: Padding(
                 padding: const EdgeInsets.all(14),
                 child: Text(
-                  'إجمالي الفواتير ${fmtMoney(c.invoicesForDay(rid, day).fold(0.0, (s, i) => s + i.totalAmount))} • '
-                  'مدفوع ${fmtMoney(c.invoicesForDay(rid, day).fold(0.0, (s, i) => s + i.paidAmount))} • '
-                  'باقي على المحلات ${fmtMoney(c.invoicesForDay(rid, day).fold(0.0, (s, i) => s + i.remaining))}',
+                  'إجمالي الفواتير ${fmtMoney(c.invoicesForDay(rid, day).fold(0, (s, i) => s + i.totalPiasters))} • '
+                  'مدفوع ${fmtMoney(c.invoicesForDay(rid, day).fold(0, (s, i) => s + i.paidPiasters))} • '
+                  'باقي على المحلات ${fmtMoney(c.invoicesForDay(rid, day).fold(0, (s, i) => s + i.remainingPiasters))}',
                   style: const TextStyle(fontWeight: FontWeight.bold),
                 ),
               ),
@@ -2321,9 +2378,9 @@ class InvoiceTile extends StatelessWidget {
                         if (inv.invoiceNumber != null &&
                             inv.invoiceNumber!.isNotEmpty)
                           'رقم ${inv.invoiceNumber}',
-                        'إجمالي ${fmtMoney(inv.totalAmount)}',
-                        'مدفوع ${fmtMoney(inv.paidAmount)}',
-                        'باقي ${fmtMoney(inv.remaining)}',
+                        'إجمالي ${fmtMoney(inv.totalPiasters)}',
+                        'مدفوع ${fmtMoney(inv.paidPiasters)}',
+                        'باقي ${fmtMoney(inv.remainingPiasters)}',
                         if (inv.pendingSync) 'مستنية مزامنة',
                       ].join(' • ')),
                       if (inv.note != null && inv.note!.isNotEmpty)
@@ -2480,8 +2537,8 @@ class _AddInvoicePageState extends State<AddInvoicePage> {
 
   @override
   Widget build(BuildContext context) {
-    final totalV = double.tryParse(total.text.trim()) ?? 0;
-    final paidV = double.tryParse(paid.text.trim()) ?? 0;
+    final totalV = parsePiasters(total.text) ?? 0;
+    final paidV = parsePiasters(paid.text) ?? 0;
     return Scaffold(
       appBar: AppBar(title: Text('فاتورة محل — ${fmtDate(widget.date)}')),
       body: ListView(
@@ -2560,7 +2617,7 @@ class _AddInvoicePageState extends State<AddInvoicePage> {
           ),
           const SizedBox(height: 8),
           Text(
-              'الباقي على المحل: ${fmtMoney((totalV - paidV).clamp(0, double.infinity))}',
+              'الباقي على المحل: ${fmtMoney((totalV - paidV).clamp(0, 1 << 62))}',
               style:
                   const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
           const SizedBox(height: 12),
@@ -2581,8 +2638,8 @@ class _AddInvoicePageState extends State<AddInvoicePage> {
                       invoiceNumber: number.text.trim().isEmpty
                           ? null
                           : number.text.trim(),
-                      totalAmount: totalV,
-                      paidAmount: paidV,
+                      totalPiasters: totalV,
+                      paidPiasters: paidV,
                       note: note.text.trim().isEmpty ? null : note.text.trim(),
                       imageBytes: imageBytes,
                     );
