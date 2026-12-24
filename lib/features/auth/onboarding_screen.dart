@@ -96,12 +96,14 @@ class _State extends ConsumerState<OnboardingScreen2> {
                           labelText: 'كود الدعوة', hintText: 'كود الدعوة'),
                     ),
                     const SizedBox(height: 14),
-                    FilledButton(
-                      onPressed: busy
-                          ? null
-                          : () => _run(() =>
-                              c.joinBusiness(code.text, name.text.trim())),
-                      child: const Text('انضم للنشاط'),
+                    BusyFilledButton(
+                      busy: busy || c.isBusy('join-business'),
+                      onPressed: () => _run(
+                          () => c.joinBusiness(code.text, name.text.trim())),
+                      icon: const Icon(Icons.key_outlined),
+                      label: Text(busy || c.isBusy('join-business')
+                          ? 'جارٍ التأكيد…'
+                          : 'انضم للنشاط'),
                     ),
                   ],
                 ),
@@ -125,12 +127,14 @@ class _State extends ConsumerState<OnboardingScreen2> {
                           decoration:
                               const InputDecoration(labelText: 'اسم النشاط')),
                       const SizedBox(height: 14),
-                      FilledButton.tonal(
-                        onPressed: busy
-                            ? null
-                            : () => _run(() => c.createBusiness(
-                                bizName.text.trim(), name.text.trim())),
-                        child: const Text('اعمل النشاط'),
+                      BusyFilledButton(
+                        busy: busy || c.isBusy('create-business'),
+                        onPressed: () => _run(() => c.createBusiness(
+                            bizName.text.trim(), name.text.trim())),
+                        icon: const Icon(Icons.storefront_outlined),
+                        label: Text(busy || c.isBusy('create-business')
+                            ? 'جارٍ التأكيد…'
+                            : 'اعمل النشاط'),
                       ),
                     ],
                   ),
@@ -145,7 +149,11 @@ class _State extends ConsumerState<OnboardingScreen2> {
                 ),
               ),
             const SizedBox(height: 12),
-            TextButton(onPressed: c.signOut, child: const Text('تسجيل خروج')),
+            BusyTextButton(
+                busy: c.signingOut,
+                onPressed: c.signOut,
+                icon: const Icon(Icons.logout),
+                label: Text(c.signingOut ? 'جارٍ التأكيد…' : 'تسجيل خروج')),
           ],
         ),
       ),

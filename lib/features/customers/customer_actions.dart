@@ -19,6 +19,7 @@ Future<void> showCollectSheet(
           ? piastersToText(customer.currentDebtPiasters)
           : '');
   var payment = PaymentTypes.cash;
+  var busy = false;
   final done = await showAppSheet<bool>(
     context,
     StatefulBuilder(builder: (ctx, setState) {
@@ -54,13 +55,15 @@ Future<void> showCollectSheet(
                       : v),
             ),
             const SizedBox(height: 18),
-            FilledButton(
+            BusyFilledButton(
+              busy: busy,
               onPressed: () async {
                 final value = parsePiasters(amount.text);
                 if (value == null) {
                   showAppMsg(ctx, 'اكتب مبلغ صحيح', error: true);
                   return;
                 }
+                setState(() => busy = true);
                 final err = await ref
                     .read(appControllerProvider)
                     .collectCustomerDebt(
@@ -68,13 +71,15 @@ Future<void> showCollectSheet(
                         amountPiasters: value,
                         paymentType: payment);
                 if (!ctx.mounted) return;
+                setState(() => busy = false);
                 if (err != null) {
                   showAppMsg(ctx, err, error: true);
                 } else {
                   Navigator.pop(ctx, true);
                 }
               },
-              child: const Text('سجّل التحصيل'),
+              icon: const Icon(Icons.payments_outlined),
+              label: Text(busy ? 'جارٍ التأكيد…' : 'سجّل التحصيل'),
             ),
           ],
         ),
@@ -89,6 +94,7 @@ Future<void> showCollectSheet(
 Future<void> showNoPurchaseSheet(
     BuildContext context, WidgetRef ref, Customer customer) async {
   var reason = noPurchaseReasons.first;
+  var busy = false;
   final note = TextEditingController();
   final done = await showAppSheet<bool>(
     context,
@@ -120,8 +126,10 @@ Future<void> showNoPurchaseSheet(
               decoration: const InputDecoration(labelText: 'ملاحظة (اختياري)'),
             ),
             const SizedBox(height: 18),
-            FilledButton(
+            BusyFilledButton(
+              busy: busy,
               onPressed: () async {
+                setState(() => busy = true);
                 final err = await ref
                     .read(appControllerProvider)
                     .recordNoPurchase(
@@ -130,13 +138,15 @@ Future<void> showNoPurchaseSheet(
                         note:
                             note.text.trim().isEmpty ? null : note.text.trim());
                 if (!ctx.mounted) return;
+                setState(() => busy = false);
                 if (err != null) {
                   showAppMsg(ctx, err, error: true);
                 } else {
                   Navigator.pop(ctx, true);
                 }
               },
-              child: const Text('سجّل الزيارة'),
+              icon: const Icon(Icons.event_busy_outlined),
+              label: Text(busy ? 'جارٍ التأكيد…' : 'سجّل الزيارة'),
             ),
           ],
         ),

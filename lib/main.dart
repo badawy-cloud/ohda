@@ -11,6 +11,7 @@ import 'core/theme/app_theme.dart';
 import 'features/auth/auth_screen.dart';
 import 'features/auth/onboarding_screen.dart';
 import 'features/home/app_shell.dart';
+import 'shared_widgets/app_widgets.dart';
 import 'update_ui.dart';
 
 Future<void> main() async {
@@ -71,7 +72,17 @@ class _OhdaAppState extends State<OhdaApp> {
                     maxScaleFactor: 1.3,
                   ),
                 ),
-                child: child ?? const SizedBox.shrink(),
+                child: Stack(
+                  children: [
+                    child ?? const SizedBox.shrink(),
+                    OptimisticStatusBar(
+                      pending: controller.pendingConfirmations,
+                      rejection: controller.optimisticRejection,
+                      onDismissRejection:
+                          controller.dismissOptimisticRejection,
+                    ),
+                  ],
+                ),
               );
             },
             home: UpdateGate(

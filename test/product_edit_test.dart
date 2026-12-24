@@ -1,0 +1,123 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:ohda/core/services/providers.dart';
+import 'package:ohda/core/theme/app_theme.dart';
+import 'package:ohda/data/local_db/app_database.dart';
+import 'package:ohda/features/my_stock/my_stock_screen.dart';
+import 'package:ohda/models.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+Widget wrap(AppController c) => ProviderScope(
+      overrides: [appControllerProvider.overrideWith((ref) => c)],
+      child: MaterialApp(
+        locale: const Locale('ar'),
+        supportedLocales: const [Locale('ar')],
+        localizationsDelegates: const [
+          GlobalMaterialLocalizations.delegate,
+          GlobalWidgetsLocalizations.delegate,
+          GlobalCupertinoLocalizations.delegate,
+        ],
+        theme: AppTheme.light(),
+        home: const Scaffold(body: MyStockScreen()),
+      ),
+    );
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  Future<AppController> demo(WidgetTester tester, Role? role) async {
+    SharedPreferences.setMockInitialValues({});
+    final c = AppController(database: AppDatabase.memory());
+    await tester.runAsync(() => c.enterDemoForTest(role));
+    return c;
+  }
+
+  testWidgets('المدير يشوف زر تعديل على المنتج ويفتح التفاصيل الكاملة',
+      (tester) async {
+    tester.view.physicalSize = const Size(412, 1200);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final c = await demo(tester, Role.supplier);
+    await tester.pumpWidget(wrap(c));
+    await tester.scrollUntilVisible(find.text('تعديل').first, 300);
+    expect(find.text('تعديل'), findsWidgets);
+    await tester.tap(find.text('تعديل').first);
+    await tester.pumpAndSettle();
+    expect(find.text('تعديل المنتج'), findsOneWidget);
+    expect(find.text('اسم المنتج'), findsOneWidget);
+    expect(find.text('كود المنتج'), findsOneWidget);
+    expect(find.text('سعر القطعة'), findsOneWidget);
+    expect(find.text('بيع بالدستة'), findsOneWidget);
+    expect(find.text('بيع بالكرتونة'), findsOneWidget);
+    expect(find.text('حفظ التعديل'), findsOneWidget);
+  });
+
+  testWidgets('المندوب لا يرى زر تعديل المنتج', (tester) async {
+    final c = await demo(tester, Role.rep);
+    await tester.pumpWidget(wrap(c));
+    await tester.pumpAndSettle();
+    expect(find.text('تعديل'), findsNothing);
+  });
+
+  test('حفظ تعديل المنتج يحدّث الاسم والكود والوحدات ويمنع التكرار', () async {
+    SharedPreferences.setMockInitialValues({});
+    final c = AppController(database: AppDatabase.memory());
+    await c.enterDemoForTest(Role.supplier);
+    final product = c.products.first;
+    final err = await c.updateProductDetails(
+      product: product,
+      name: 'مياه كبيرة',
+      code: 'W-100',
+      category: 'مشروبات',
+      barcode: '622100',
+      baseUnit: 'زجاجة',
+      active: true,
+      piecePricePiasters: 700,
+      dozenPricePiasters: 7800,
+      dozenActive: true,
+      cartonPricePiasters: 15000,
+      cartonActive: true,
+      piecesPerCarton: 24,
+      dozensPerCarton: 2,
+    );
+    expect(err, isNull);
+    final saved = c.productById(product.id)!;
+    expect(saved.name, 'مياه كبيرة');
+    expect(saved.code, 'W-100');
+    expect(saved.matches('w100'), isTrue);
+    expect(
+        c.productUnits
+            .where((u) => u.productId == product.id && u.active)
+            .length,
+        3);
+
+    final duplicate = await c.updateProductDetails(
+      product: c.products[1],
+      name: c.products[1].name,
+      code: 'W-100',
+      baseUnit: 'قطعة',
+      active: true,
+      piecePricePiasters: 100,
+      dozenActive: false,
+      cartonActive: false,
+    );
+    expect(duplicate, contains('مستخدم'));
+
+    final conflict = await c.updateProductDetails(
+      product: saved,
+      name: saved.name,
+      code: saved.code!,
+      baseUnit: 'زجاجة',
+      active: true,
+      piecePricePiasters: 700,
+      cartonPricePiasters: 15000,
+      cartonActive: true,
+      piecesPerCarton: 20,
+      dozensPerCarton: 2,
+      dozenActive: false,
+    );
+    expect(conflict, contains('تعارض'));
+  });
+}

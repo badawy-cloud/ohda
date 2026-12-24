@@ -99,7 +99,11 @@ class _State extends ConsumerState<AppShell> {
         appBar: AppBar(
           title: const Text('عهدة — إدارة المنصة'),
           actions: [
-            IconButton(icon: const Icon(Icons.logout), onPressed: c.signOut),
+            BusyIconButton(
+                busy: c.signingOut,
+                tooltip: 'تسجيل خروج',
+                icon: const Icon(Icons.logout),
+                onPressed: c.signOut),
           ],
         ),
         body: AdminPage(c: c),
@@ -135,10 +139,11 @@ class _State extends ConsumerState<AppShell> {
                   label: const Text('تحديث الحالة'),
                 ),
                 const SizedBox(height: 10),
-                OutlinedButton.icon(
+                BusyOutlinedButton(
+                  busy: c.signingOut,
                   onPressed: c.signOut,
                   icon: const Icon(Icons.logout),
-                  label: const Text('تسجيل خروج'),
+                  label: Text(c.signingOut ? 'جارٍ التأكيد…' : 'تسجيل خروج'),
                 ),
               ],
             ),
@@ -371,9 +376,15 @@ class _MoreScreen extends ConsumerWidget {
           Card(
             child: ListTile(
               leading: const Icon(Icons.logout),
-              title: const Text('تسجيل خروج'),
+              title: Text(c.signingOut ? 'جارٍ التأكيد…' : 'تسجيل خروج'),
               subtitle: Text(c.currentEmail ?? ''),
-              onTap: c.signOut,
+              trailing: c.signingOut
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2.4))
+                  : null,
+              onTap: c.signingOut ? null : c.signOut,
             ),
           ),
         ],
@@ -412,8 +423,14 @@ class _SaleSoundTileState extends State<_SaleSoundTile> {
         onChanged: muted == null
             ? null
             : (on) async {
-                await SaleSoundService.instance.setMuted(!on);
-                if (mounted) setState(() => muted = !on);
+                final previous = muted;
+                // Optimistic: المفتاح يتحرك فورًا والحفظ يكمل بعده.
+                setState(() => muted = !on);
+                try {
+                  await SaleSoundService.instance.setMuted(!on);
+                } catch (_) {
+                  if (mounted) setState(() => muted = previous);
+                }
               },
       ),
     );

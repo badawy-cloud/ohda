@@ -593,3 +593,147 @@ class BusyFilledButton extends StatelessWidget {
     );
   }
 }
+
+Widget _busySpinner() => const SizedBox(
+      width: 18,
+      height: 18,
+      child: CircularProgressIndicator(strokeWidth: 2.4),
+    );
+
+/// زر عملي صغير: spinner وقفل تكرار أثناء تأكيد السيرفر.
+class BusyTextButton extends StatelessWidget {
+  final bool busy;
+  final VoidCallback? onPressed;
+  final Widget icon;
+  final Widget label;
+  const BusyTextButton({
+    super.key,
+    required this.busy,
+    required this.onPressed,
+    required this.icon,
+    required this.label,
+  });
+  @override
+  Widget build(BuildContext context) => TextButton.icon(
+        onPressed: busy ? null : onPressed,
+        icon: busy ? _busySpinner() : icon,
+        label: label,
+      );
+}
+
+class BusyOutlinedButton extends StatelessWidget {
+  final bool busy;
+  final VoidCallback? onPressed;
+  final Widget icon;
+  final Widget label;
+  const BusyOutlinedButton({
+    super.key,
+    required this.busy,
+    required this.onPressed,
+    required this.icon,
+    required this.label,
+  });
+  @override
+  Widget build(BuildContext context) => OutlinedButton.icon(
+        onPressed: busy ? null : onPressed,
+        icon: busy ? _busySpinner() : icon,
+        label: label,
+      );
+}
+
+class BusyIconButton extends StatelessWidget {
+  final bool busy;
+  final VoidCallback? onPressed;
+  final Widget icon;
+  final String? tooltip;
+  const BusyIconButton({
+    super.key,
+    required this.busy,
+    required this.onPressed,
+    required this.icon,
+    this.tooltip,
+  });
+  @override
+  Widget build(BuildContext context) => IconButton(
+        tooltip: busy ? 'جارٍ التأكيد…' : tooltip,
+        onPressed: busy ? null : onPressed,
+        icon: busy ? _busySpinner() : icon,
+      );
+}
+
+/// شارة صغيرة على العنصر نفسه أثناء تأكيد السيرفر.
+class PendingConfirmationChip extends StatelessWidget {
+  final String label;
+  const PendingConfirmationChip({super.key, this.label = 'جارٍ التأكيد'});
+  @override
+  Widget build(BuildContext context) => Chip(
+        visualDensity: VisualDensity.compact,
+        avatar: _busySpinner(),
+        label: Text(label),
+      );
+}
+
+/// شريط عام: عملية اتنفذت محليًا ومستنية تأكيد، أو اترفضت واترجعت.
+class OptimisticStatusBar extends StatelessWidget {
+  final Map<String, String> pending;
+  final String? rejection;
+  final VoidCallback onDismissRejection;
+  const OptimisticStatusBar({
+    super.key,
+    required this.pending,
+    required this.rejection,
+    required this.onDismissRejection,
+  });
+  @override
+  Widget build(BuildContext context) {
+    if (pending.isEmpty && rejection == null) return const SizedBox.shrink();
+    final rejected = rejection != null;
+    return SafeArea(
+      child: Align(
+        alignment: AlignmentDirectional.topCenter,
+        child: Padding(
+          padding: const EdgeInsetsDirectional.fromSTEB(12, 8, 12, 0),
+          child: Material(
+            elevation: 6,
+            color: rejected ? AppColors.danger : AppColors.navy,
+            borderRadius: BorderRadius.circular(16),
+            child: Padding(
+              padding: const EdgeInsetsDirectional.fromSTEB(14, 10, 8, 10),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (!rejected) ...[
+                    const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(
+                          strokeWidth: 2.4, color: Colors.white),
+                    ),
+                    const SizedBox(width: 10),
+                  ],
+                  Flexible(
+                    child: Text(
+                      rejected
+                          ? rejection!
+                          : pending.length == 1
+                              ? 'جارٍ التأكيد: ${pending.values.first}'
+                              : 'جارٍ تأكيد ${pending.length} عمليات…',
+                      style: const TextStyle(
+                          color: Colors.white, fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                  if (rejected)
+                    IconButton(
+                      tooltip: 'إغلاق',
+                      onPressed: onDismissRejection,
+                      icon: const Icon(Icons.close, color: Colors.white),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

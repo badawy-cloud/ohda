@@ -116,7 +116,10 @@ class ManagerScreen extends ConsumerWidget {
                       '${a.pendingSync ? ' • ⏳' : ''}'),
                   trailing: c.isManagerOnly
                       ? Wrap(spacing: 4, children: [
-                          IconButton(
+                          if (c.isBusy('stock-alert-${a.id}'))
+                            const PendingConfirmationChip(),
+                          BusyIconButton(
+                            busy: c.isBusy('stock-alert-${a.id}'),
                             tooltip: 'استلمت التنبيه',
                             icon: const Icon(Icons.visibility_outlined),
                             onPressed: () async {
@@ -127,7 +130,8 @@ class ManagerScreen extends ConsumerWidget {
                               }
                             },
                           ),
-                          IconButton(
+                          BusyIconButton(
+                            busy: c.isBusy('stock-alert-${a.id}'),
                             tooltip: 'اتحل',
                             icon: const Icon(Icons.check_circle_outline),
                             onPressed: () async {
@@ -162,7 +166,10 @@ class ManagerScreen extends ConsumerWidget {
                       '${e.imagePending ? ' • صورة بانتظار الرفع' : ''}'),
                   trailing: c.isManagerOnly && e.status == 'submitted'
                       ? Wrap(spacing: 4, children: [
-                          IconButton(
+                          if (c.isBusy('expense-review-${e.id}'))
+                            const PendingConfirmationChip(),
+                          BusyIconButton(
+                            busy: c.isBusy('expense-review-${e.id}'),
                             tooltip: 'اعتماد المصروف',
                             icon: const Icon(Icons.check_circle_outline),
                             onPressed: () async {
@@ -172,7 +179,8 @@ class ManagerScreen extends ConsumerWidget {
                               }
                             },
                           ),
-                          IconButton(
+                          BusyIconButton(
+                            busy: c.isBusy('expense-review-${e.id}'),
                             tooltip: 'رفض المصروف',
                             icon: const Icon(Icons.cancel_outlined),
                             onPressed: () async {

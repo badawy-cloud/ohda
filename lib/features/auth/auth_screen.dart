@@ -77,8 +77,11 @@ class _AuthScreen2State extends ConsumerState<AuthScreen2> {
   }
 
   Future<void> _forgot() async {
+    if (busy) return;
+    setState(() => busy = true);
     final err = await ref.read(appControllerProvider).resetPassword(email.text);
     if (!mounted) return;
+    setState(() => busy = false);
     showAppMsg(context, err ?? 'بعتنا رابط تغيير الباسورد على إيميلك',
         error: err != null);
   }
@@ -110,8 +113,9 @@ class _AuthScreen2State extends ConsumerState<AuthScreen2> {
                     style: Theme.of(context).textTheme.bodyMedium,
                   ),
                   const SizedBox(height: 26),
-                  OutlinedButton.icon(
-                    onPressed: busy ? null : _google,
+                  BusyOutlinedButton(
+                    busy: busy,
+                    onPressed: _google,
                     icon: const CircleAvatar(
                       radius: 13,
                       backgroundColor: Colors.white,
@@ -120,7 +124,7 @@ class _AuthScreen2State extends ConsumerState<AuthScreen2> {
                               color: Color(0xFF4285F4),
                               fontWeight: FontWeight.w800)),
                     ),
-                    label: const Text('متابعة بحساب جوجل'),
+                    label: Text(busy ? 'جارٍ التأكيد…' : 'متابعة بحساب جوجل'),
                   ).staggerIn(0),
                   const Padding(
                     padding: EdgeInsets.symmetric(vertical: 16),
@@ -176,21 +180,28 @@ class _AuthScreen2State extends ConsumerState<AuthScreen2> {
                   if (!isSignUp)
                     Align(
                       alignment: AlignmentDirectional.centerEnd,
-                      child: TextButton(
-                          onPressed: busy ? null : _forgot,
-                          child: const Text('نسيت الباسورد؟')),
+                      child: BusyTextButton(
+                          busy: busy,
+                          onPressed: _forgot,
+                          icon: const Icon(Icons.lock_reset_outlined, size: 18),
+                          label:
+                              Text(busy ? 'جارٍ التأكيد…' : 'نسيت الباسورد؟')),
                     ),
                   const SizedBox(height: 8),
-                  FilledButton(
-                    onPressed: busy ? null : _submit,
-                    child: Text(busy
-                        ? 'لحظة…'
+                  BusyFilledButton(
+                    busy: busy,
+                    onPressed: _submit,
+                    icon: const Icon(Icons.login_outlined),
+                    label: Text(busy
+                        ? 'جارٍ التأكيد…'
                         : isSignUp
                             ? 'اعمل حساب'
                             : 'سجّل دخول'),
                   ).staggerIn(4),
                   TextButton(
-                    onPressed: () => setState(() => isSignUp = !isSignUp),
+                    onPressed: busy
+                        ? null
+                        : () => setState(() => isSignUp = !isSignUp),
                     child: Text(isSignUp
                         ? 'عندي حساب، سجّل دخول'
                         : 'لسه جديد؟ اعمل حساب'),
@@ -202,8 +213,7 @@ class _AuthScreen2State extends ConsumerState<AuthScreen2> {
                           builder: (_) => UpdateSettingsPage(c: c)),
                     ),
                     icon: const Icon(Icons.system_update_outlined),
-                    label: Text(
-                        'التحديثات • ${c.currentAppVersion.full}'),
+                    label: Text('التحديثات • ${c.currentAppVersion.full}'),
                   ),
                 ],
               ),

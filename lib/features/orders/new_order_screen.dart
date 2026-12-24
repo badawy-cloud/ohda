@@ -13,6 +13,7 @@ import '../../data/models/customer.dart';
 import '../../data/models/orders.dart';
 import '../../models.dart';
 import '../../shared_widgets/app_widgets.dart';
+import '../my_stock/product_edit_sheet.dart';
 import 'order_summary_screen.dart';
 
 class NewOrderScreen extends ConsumerStatefulWidget {
@@ -265,8 +266,30 @@ class _ProductOrderTile extends ConsumerWidget {
                     ],
                   ),
                 ),
-                Text(fmtMoney2(unit.pricePiasters),
-                    style: Theme.of(context).textTheme.titleMedium),
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Text(fmtMoney2(unit.pricePiasters),
+                        style: Theme.of(context).textTheme.titleMedium),
+                    if (c.isManager)
+                      BusyTextButton(
+                        busy: c.isBusy('product-edit-${product.id}'),
+                        onPressed: c.actionsLocked
+                            ? null
+                            : () async {
+                                final done = await showProductEditSheet(
+                                    context, product);
+                                if (done == true && context.mounted) {
+                                  showAppMsg(context, 'اتحفظ تعديل المنتج');
+                                }
+                              },
+                        icon: const Icon(Icons.edit_outlined, size: 18),
+                        label: Text(c.isBusy('product-edit-${product.id}')
+                            ? 'جارٍ التأكيد'
+                            : 'تعديل'),
+                      ),
+                  ],
+                ),
               ],
             ),
             const SizedBox(height: 10),

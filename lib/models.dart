@@ -133,6 +133,9 @@ class Product {
 
   /// كود قصير فريد داخل النشاط (P-001) — للبحث والعرض السريع.
   final String? code;
+  final String? category;
+  final String? barcode;
+  final String? baseUnit;
 
   /// سعر القطعة بالقروش (الوحدات وأسعارها في product_units).
   final int? salePricePiasters;
@@ -142,6 +145,9 @@ class Product {
       required this.name,
       required this.unit,
       this.code,
+      this.category,
+      this.barcode,
+      this.baseUnit,
       this.salePricePiasters,
       this.active = true});
   factory Product.fromJson(Map<String, dynamic> j) => Product(
@@ -149,6 +155,9 @@ class Product {
         name: j['name'] as String? ?? '',
         unit: j['unit'] as String? ?? 'قطعة',
         code: (j['sku'] ?? j['code'])?.toString(),
+        category: j['category']?.toString(),
+        barcode: j['barcode']?.toString(),
+        baseUnit: (j['base_unit'] ?? j['unit'])?.toString(),
         // sale_price مهجور في السيرفر (null دايمًا) — الأسعار في product_units
         salePricePiasters: (j['sale_price_piasters'] as num?)?.toInt(),
         active: j['active'] as bool? ?? true,
@@ -158,6 +167,9 @@ class Product {
         'name': name,
         'unit': unit,
         'sku': code,
+        'category': category,
+        'barcode': barcode,
+        'base_unit': baseUnit ?? unit,
         'sale_price_piasters': salePricePiasters,
         'active': active
       };
@@ -175,6 +187,9 @@ class Product {
           {String? name,
           String? unit,
           String? code,
+          String? category,
+          String? barcode,
+          String? baseUnit,
           int? salePricePiasters,
           bool? active}) =>
       Product(
@@ -182,6 +197,9 @@ class Product {
           name: name ?? this.name,
           unit: unit ?? this.unit,
           code: code ?? this.code,
+          category: category ?? this.category,
+          barcode: barcode ?? this.barcode,
+          baseUnit: baseUnit ?? this.baseUnit,
           salePricePiasters: salePricePiasters ?? this.salePricePiasters,
           active: active ?? this.active);
 }

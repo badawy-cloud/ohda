@@ -181,7 +181,7 @@ class _State extends ConsumerState<ExpensesScreen> {
                     children: [
                       Expanded(
                         child: OutlinedButton.icon(
-                          onPressed: _pickImage,
+                          onPressed: busy ? null : _pickImage,
                           icon: Icon(imageBytes == null
                               ? Icons.photo_camera_outlined
                               : Icons.check_circle_outline),
@@ -201,10 +201,11 @@ class _State extends ConsumerState<ExpensesScreen> {
                     ],
                   ),
                   const SizedBox(height: 16),
-                  FilledButton.icon(
-                    onPressed: busy ? null : _submit,
+                  BusyFilledButton(
+                    busy: busy,
+                    onPressed: _submit,
                     icon: const Icon(Icons.add_circle_outline),
-                    label: Text(busy ? 'لحظة…' : 'سجّل المصروف'),
+                    label: Text(busy ? 'جارٍ التأكيد…' : 'سجّل المصروف'),
                   ),
                 ],
               ),

@@ -190,9 +190,13 @@ class _State extends ConsumerState<CustomerFormScreen> {
                 onChanged: (v) => setState(() => active = v),
               ),
             const SizedBox(height: 16),
-            FilledButton(
-              onPressed: busy ? null : _save,
-              child: Text(busy ? 'لحظة…' : 'حفظ العميل'),
+            BusyFilledButton(
+              busy: busy ||
+                  (widget.customer != null &&
+                      c.isBusy('customer-edit-${widget.customer!.id}')),
+              onPressed: _save,
+              icon: const Icon(Icons.save_outlined),
+              label: Text(busy ? 'جارٍ التأكيد…' : 'حفظ العميل'),
             ),
           ],
         ),

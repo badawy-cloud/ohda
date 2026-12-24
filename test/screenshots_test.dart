@@ -117,6 +117,9 @@ void main() {
     await shot('19-closing-small.png', small);
 
     final supplier = await demo(Role.supplier);
+    rep.me = supplier.me;
+    rep.isSuperAdmin = false;
+    rep.refreshUi();
     await tester.pumpWidget(wrap(supplier, const AppShell()));
     await shot('05-supplier-home.png', large);
     await shot('20-supplier-tablet.png', tablet);
@@ -124,10 +127,28 @@ void main() {
     await tester.pumpWidget(wrap(supplier, CreateLoadPage(c: supplier)));
     await shot('06-create-load.png', large);
 
+    await tester
+        .pumpWidget(wrap(supplier, const Scaffold(body: MyStockScreen())));
+    await tester.pump(const Duration(milliseconds: 800));
+    final scrollable =
+        tester.state<ScrollableState>(find.byType(Scrollable).first);
+    scrollable.position.jumpTo(scrollable.position.maxScrollExtent);
+    await tester.pump(const Duration(milliseconds: 800));
+    await shot('25-manager-products-edit.png', large);
+    await tester.tap(find.text('تعديل').first);
+    await tester.pump(const Duration(milliseconds: 800));
+    await shot('26-product-edit-sheet.png', large);
+    await tester.tap(find.byTooltip('إغلاق'));
+    await tester.pump(const Duration(milliseconds: 800));
+
     await tester.pumpWidget(wrap(rep, Scaffold(body: DailyPage(c: rep))));
     await shot('08-daily.png', large);
 
     final admin = await demo(null);
+    rep.me = admin.me;
+    rep.isSuperAdmin = true;
+    rep.adminOverview = admin.adminOverview;
+    rep.refreshUi();
     await tester.pumpWidget(wrap(admin, Scaffold(body: AdminPage(c: admin))));
     await shot('09-admin.png', large);
 
@@ -158,6 +179,10 @@ void main() {
       ],
     );
     admin.updateDecision = UpdateDecision.forced;
+    rep.currentAppVersion = admin.currentAppVersion;
+    rep.latestRelease = admin.latestRelease;
+    rep.updateDecision = admin.updateDecision;
+    rep.loading = false;
     admin.loading = false;
     await tester.pumpWidget(wrap(
         admin,

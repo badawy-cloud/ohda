@@ -65,6 +65,82 @@ class AppController extends ChangeNotifier {
   /// قفل أزرار البيع/التأكيد/الإرسال/التعديل أثناء جلب حرج.
   bool get actionsLocked => fetching;
   bool isBusy(String key) => busyOps.contains(key);
+  bool isBusyPrefix(String prefix) =>
+      busyOps.any((key) => key.startsWith(prefix));
+  bool signingOut = false;
+
+  /// Optimistic UI: التنفيذ المحلي يظهر فورًا، والتأكيد من السيرفر
+  /// يكمل في الخلفية. المفتاح يقفل تكرار نفس الزر/العنصر.
+  final Map<String, String> pendingConfirmations = {};
+  final Map<String, Future<void>> pendingConfirmationFutures = {};
+  String? optimisticRejection;
+  DateTime? optimisticRejectionAt;
+
+  bool isPendingConfirmation(String key) =>
+      pendingConfirmations.containsKey(key);
+  String? pendingConfirmationLabel(String key) => pendingConfirmations[key];
+
+  void dismissOptimisticRejection() {
+    optimisticRejection = null;
+    optimisticRejectionAt = null;
+    notifyListeners();
+  }
+
+  bool beginAction(String key, String label) {
+    if (busyOps.contains(key)) return false;
+    busyOps.add(key);
+    pendingConfirmations[key] = label;
+    notifyListeners();
+    return true;
+  }
+
+  void endAction(String key) {
+    busyOps.remove(key);
+    pendingConfirmations.remove(key);
+    notifyListeners();
+  }
+
+  /// يطبّق [apply] محليًا فورًا ويرجع من غير انتظار السيرفر.
+  /// [confirm] يشتغل في الخلفية؛ لو رجع خطأ أو رمى، [rollback]
+  /// يرجّع الحالة ويظهر سبب الرفض من غير فقدان إدخال المستخدم.
+  String? runOptimistic({
+    required String key,
+    required String label,
+    required void Function() apply,
+    required void Function() rollback,
+    required Future<String?> Function() confirm,
+  }) {
+    if (!beginAction(key, label)) return 'جارٍ التأكيد… استنى لحظة';
+    try {
+      apply();
+    } catch (_) {
+      endAction(key);
+      return 'ما قدرناش نطبّق العملية على الجهاز';
+    }
+    notifyListeners();
+    final future = () async {
+      String? err;
+      try {
+        err = await confirm();
+      } on PostgrestException catch (e) {
+        err = e.message;
+      } catch (_) {
+        err = 'السيرفر ما أكّدش العملية، راجع الاتصال وحاول تاني';
+      }
+      if (err != null) {
+        rollback();
+        optimisticRejection = '$label اترفض: $err';
+        optimisticRejectionAt = DateTime.now();
+      }
+      busyOps.remove(key);
+      pendingConfirmations.remove(key);
+      pendingConfirmationFutures.remove(key);
+      notifyListeners();
+    }();
+    pendingConfirmationFutures[key] = future;
+    unawaited(future);
+    return null;
+  }
 
   String? error;
   bool demoMode = false;
@@ -432,11 +508,18 @@ class AppController extends ChangeNotifier {
   }
 
   Future<void> toggleTheme() async {
+    final previous = themeMode;
     themeMode = themeMode == ThemeMode.dark ? ThemeMode.light : ThemeMode.dark;
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(
-        'ohda_theme', themeMode == ThemeMode.dark ? 'dark' : 'light');
+    // Optimistic: الشكل يتغير فورًا، والحفظ يكمل في الخلفية.
     notifyListeners();
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(
+          'ohda_theme', themeMode == ThemeMode.dark ? 'dark' : 'light');
+    } catch (_) {
+      themeMode = previous;
+      notifyListeners();
+    }
   }
 
   // ---------- التحديثات الداخلية ----------
@@ -1080,43 +1163,51 @@ class AppController extends ChangeNotifier {
   }
 
   Future<void> signOut() async {
-    final token = NotificationService.instance.token;
-    if (!demoMode && _sb != null && token != null) {
-      try {
-        await RpcGateway(_sb!).unregisterDeviceToken(token);
-      } catch (_) {}
-    }
-    if (!demoMode) await _sb?.auth.signOut();
-    _channel?.unsubscribe();
-    demoMode = false;
-    signedIn = false;
-    isSuperAdmin = false;
-    canCreateBusiness = false;
-    currentEmail = null;
-    pendingRepInvites = [];
-    adminOverview = null;
-    auditEntries = [];
-    appReleases = [];
-    business = null;
-    me = null;
-    members = [];
-    products = [];
-    loads = [];
-    movements = [];
-    closings = [];
-    invoices = [];
-    customers = [];
-    productUnits = [];
-    orders = [];
-    deliveryOrders = [];
-    expenses = [];
-    stockAlerts = [];
-    routeVisits = [];
-    ledger = [];
-    await db.deleteCache(CacheKeys.session);
-    await db.deleteCache(CacheKeys.snapshot);
-    await db.deleteCache(CacheKeys.customers);
+    if (signingOut) return;
+    signingOut = true;
     notifyListeners();
+    try {
+      final token = NotificationService.instance.token;
+      if (!demoMode && _sb != null && token != null) {
+        try {
+          await RpcGateway(_sb!).unregisterDeviceToken(token);
+        } catch (_) {}
+      }
+      if (!demoMode) await _sb?.auth.signOut();
+      _channel?.unsubscribe();
+      demoMode = false;
+      signedIn = false;
+      isSuperAdmin = false;
+      canCreateBusiness = false;
+      currentEmail = null;
+      pendingRepInvites = [];
+      adminOverview = null;
+      auditEntries = [];
+      appReleases = [];
+      business = null;
+      me = null;
+      members = [];
+      products = [];
+      loads = [];
+      movements = [];
+      closings = [];
+      invoices = [];
+      customers = [];
+      productUnits = [];
+      orders = [];
+      deliveryOrders = [];
+      expenses = [];
+      stockAlerts = [];
+      routeVisits = [];
+      ledger = [];
+      await db.deleteCache(CacheKeys.session);
+      await db.deleteCache(CacheKeys.snapshot);
+      await db.deleteCache(CacheKeys.customers);
+      notifyListeners();
+    } finally {
+      signingOut = false;
+      notifyListeners();
+    }
   }
 
   Future<void> _loadFromSupabase() async {
@@ -1278,13 +1369,54 @@ class AppController extends ChangeNotifier {
       notifyListeners();
       return null;
     }
-    try {
-      await _sb!.rpc(fn, params: params);
-      await _loadFromSupabase();
-      return null;
-    } catch (e) {
-      return 'العملية اترفضت: $e';
-    }
+    final oldMembers = members;
+    final oldBusiness = business;
+    final oldPending = pendingRepInvites;
+    final oldOverview = adminOverview;
+    final oldAudit = auditEntries;
+    return runOptimistic(
+      key: 'admin-$fn-${params.values.join('-')}',
+      label: 'تحديث الإدارة',
+      apply: () {
+        _applyDemoAdmin(fn, params);
+        if (fn == 'manager_add_rep' || fn == 'admin_add_manager') {
+          pendingRepInvites = [
+            {
+              'id': 'pending-${params['p_email']}',
+              'email': params['p_email'],
+              'status': 'جارٍ التأكيد',
+            },
+            ...pendingRepInvites,
+          ];
+        }
+        if (fn == 'manager_cancel_rep_invite' ||
+            fn == 'admin_cancel_manager_grant') {
+          pendingRepInvites = pendingRepInvites
+              .where((e) =>
+                  e['id']?.toString() !=
+                  (params['p_invite_id'] ?? params['p_grant_id'])?.toString())
+              .toList();
+        }
+      },
+      rollback: () {
+        members = oldMembers;
+        business = oldBusiness;
+        pendingRepInvites = oldPending;
+        adminOverview = oldOverview;
+        auditEntries = oldAudit;
+      },
+      confirm: () async {
+        try {
+          await _sb!.rpc(fn, params: params);
+          await _loadFromSupabase();
+          return null;
+        } on PostgrestException catch (e) {
+          return e.message;
+        } catch (e) {
+          return '$e';
+        }
+      },
+    );
   }
 
   void _applyDemoAdmin(String fn, Map<String, dynamic> p) {
@@ -1421,23 +1553,42 @@ class AppController extends ChangeNotifier {
     if (!isSuperAdmin || _sb == null) {
       return 'إدارة إصدارات التطبيق للسوبر أدمن بس';
     }
-    try {
-      final payload = release.toSupabaseJson();
-      if (release.id != null && release.id!.isNotEmpty) {
-        await _sb!.from('app_releases').update(payload).eq('id', release.id!);
-      } else {
-        await _sb!.from('app_releases').upsert(
-              payload,
-              onConflict: 'version,build_number',
-            );
-      }
-      await _loadAdminAppReleases();
-      await checkForUpdates(manual: true);
-      notifyListeners();
-      return null;
-    } catch (e) {
-      return 'حفظ الإصدار اترفض: $e';
-    }
+    final oldReleases = appReleases;
+    return runOptimistic(
+      key: 'app-release-${release.version.full}',
+      label: 'حفظ إصدار التطبيق',
+      apply: () {
+        final i = appReleases.indexWhere((r) =>
+            r.id == release.id ||
+            (r.version.version == release.version.version &&
+                r.version.build == release.version.build));
+        appReleases = i >= 0
+            ? (List<AppReleaseInfo>.of(appReleases)..[i] = release)
+            : [release, ...appReleases];
+      },
+      rollback: () => appReleases = oldReleases,
+      confirm: () async {
+        try {
+          final payload = release.toSupabaseJson();
+          if (release.id != null && release.id!.isNotEmpty) {
+            await _sb!
+                .from('app_releases')
+                .update(payload)
+                .eq('id', release.id!);
+          } else {
+            await _sb!.from('app_releases').upsert(
+                  payload,
+                  onConflict: 'version,build_number',
+                );
+          }
+          await _loadAdminAppReleases();
+          await checkForUpdates(manual: true);
+          return null;
+        } catch (e) {
+          return '$e';
+        }
+      },
+    );
   }
 
   Future<String?> adminDeleteAppRelease(AppReleaseInfo release) async {
@@ -1449,15 +1600,24 @@ class AppController extends ChangeNotifier {
     if (!isSuperAdmin || _sb == null || release.id == null) {
       return 'حذف إصدار التطبيق للسوبر أدمن بس';
     }
-    try {
-      await _sb!.from('app_releases').delete().eq('id', release.id!);
-      await _loadAdminAppReleases();
-      await checkForUpdates(manual: true);
-      notifyListeners();
-      return null;
-    } catch (e) {
-      return 'حذف الإصدار اترفض: $e';
-    }
+    final oldReleases = appReleases;
+    return runOptimistic(
+      key: 'app-release-delete-${release.id}',
+      label: 'حذف إصدار التطبيق',
+      apply: () =>
+          appReleases = appReleases.where((r) => r.id != release.id).toList(),
+      rollback: () => appReleases = oldReleases,
+      confirm: () async {
+        try {
+          await _sb!.from('app_releases').delete().eq('id', release.id!);
+          await _loadAdminAppReleases();
+          await checkForUpdates(manual: true);
+          return null;
+        } catch (e) {
+          return '$e';
+        }
+      },
+    );
   }
 
   void _subscribeRealtime(String bizId) {
@@ -1506,6 +1666,9 @@ class AppController extends ChangeNotifier {
 
   // ---------- عمليات ----------
   Future<String?> createBusiness(String name, String displayName) async {
+    if (!beginAction('create-business', 'إنشاء النشاط')) {
+      return 'جارٍ التأكيد… استنى لحظة';
+    }
     try {
       await _sb!.rpc('create_business',
           params: {'p_name': name, 'p_display_name': displayName});
@@ -1515,11 +1678,16 @@ class AppController extends ChangeNotifier {
           : null;
     } catch (e) {
       return 'ما قدرناش نعمل النشاط: $e';
+    } finally {
+      endAction('create-business');
     }
   }
 
   /// استبدال كود دعوة مرة واحدة صالح 48 ساعة.
   Future<String?> joinBusiness(String code, String displayName) async {
+    if (!beginAction('join-business', 'الانضمام للنشاط')) {
+      return 'جارٍ التأكيد… استنى لحظة';
+    }
     try {
       await _sb!.rpc('redeem_invite_code', params: {
         'p_code': code.trim().toUpperCase(),
@@ -1534,6 +1702,8 @@ class AppController extends ChangeNotifier {
       return e.message;
     } catch (e) {
       return 'ما قدرناش نضمّك: تأكد من كود الدعوة';
+    } finally {
+      endAction('join-business');
     }
   }
 
@@ -1555,6 +1725,9 @@ class AppController extends ChangeNotifier {
         error: null
       );
     }
+    if (!beginAction('create-invite', 'إنشاء كود الدعوة')) {
+      return (code: null, expiresAt: null, error: 'جارٍ التأكيد… استنى لحظة');
+    }
     try {
       final res = await _sb!.rpc('manager_create_invite_code', params: {
         'p_business_id': business!.id,
@@ -1570,6 +1743,8 @@ class AppController extends ChangeNotifier {
       return (code: null, expiresAt: null, error: e.message);
     } catch (_) {
       return (code: null, expiresAt: null, error: 'ما قدرناش نعمل كود الدعوة');
+    } finally {
+      endAction('create-invite');
     }
   }
 
@@ -1591,39 +1766,260 @@ class AppController extends ChangeNotifier {
       return null;
     }
     if (!isSuperAdmin) return 'إنشاء الأصناف للسوبر أدمن بس';
-    try {
-      await _sb!.rpc('super_create_product', params: {
-        'p_business_id': business!.id,
-        'p_name': name,
-        'p_piece_price_piasters': pricePiasters ?? 0,
-        'p_client_created_at': DateTime.now().toUtc().toIso8601String(),
-      });
-      await _loadFromSupabase();
-      return null;
-    } on PostgrestException catch (e) {
-      return e.message;
-    } catch (_) {
-      return 'ما قدرناش نضيف المنتج';
-    }
+    final tempId = 'pending-${newId()}';
+    final oldProducts = products;
+    final oldUnits = productUnits;
+    return runOptimistic(
+      key: 'product-add-${name.trim()}',
+      label: 'إضافة المنتج',
+      apply: () {
+        products = [
+          ...products,
+          Product(
+              id: tempId,
+              code: 'P-${(products.length + 1).toString().padLeft(3, '0')}',
+              name: name.trim(),
+              unit: unit.trim().isEmpty ? 'قطعة' : unit.trim(),
+              baseUnit: unit.trim().isEmpty ? 'قطعة' : unit.trim(),
+              salePricePiasters: pricePiasters ?? 0),
+        ]..sort((a, b) => a.name.compareTo(b.name));
+        productUnits = [
+          ...productUnits,
+          ProductUnit(
+              id: 'pending-unit-$tempId',
+              productId: tempId,
+              unitName: unit.trim().isEmpty ? 'قطعة' : unit.trim(),
+              piecesPerUnit: 1,
+              pricePiasters: pricePiasters ?? 0),
+        ];
+      },
+      rollback: () {
+        products = oldProducts;
+        productUnits = oldUnits;
+      },
+      confirm: () async {
+        try {
+          await _sb!.rpc('super_create_product', params: {
+            'p_business_id': business!.id,
+            'p_name': name,
+            'p_piece_price_piasters': pricePiasters ?? 0,
+            'p_client_created_at': DateTime.now().toUtc().toIso8601String(),
+          });
+          await _loadFromSupabase();
+          return null;
+        } on PostgrestException catch (e) {
+          return e.message;
+        } catch (_) {
+          return 'ما قدرناش نضيف المنتج';
+        }
+      },
+    );
   }
 
-  Future<String?> setProductActive(Product p, bool active) async {
-    if (!demoMode && !isSuperAdmin) return 'تعديل الأصناف للسوبر أدمن بس';
+  /// تعديل تفاصيل منتج ووحداته — مدير/سوبر فقط، ذريًا من السيرفر.
+  /// لا يغيّر المخزون الحالي بالقطعة ولا الفواتير القديمة.
+  Future<String?> updateProductDetails({
+    required Product product,
+    required String name,
+    required String code,
+    String? category,
+    String? barcode,
+    required String baseUnit,
+    required bool active,
+    required int piecePricePiasters,
+    int? dozenPricePiasters,
+    required bool dozenActive,
+    int? cartonPricePiasters,
+    required bool cartonActive,
+    int? piecesPerCarton,
+    double? dozensPerCarton,
+  }) async {
+    if (!isManager && !demoMode) {
+      return 'تعديل الأصناف للمدير أو السوبر أدمن بس';
+    }
+    final cleanName = name.trim();
+    final cleanCode = code.trim().toUpperCase();
+    final cleanCategory =
+        category?.trim().isEmpty == true ? null : category?.trim();
+    final cleanBarcode =
+        barcode?.trim().isEmpty == true ? null : barcode?.trim();
+    final cleanBaseUnit = baseUnit.trim().isEmpty ? 'قطعة' : baseUnit.trim();
+    if (cleanName.isEmpty) return 'اكتب اسم المنتج';
+    if (cleanCode.isEmpty) return 'اكتب كود المنتج';
+    if (piecePricePiasters < 0 ||
+        (dozenActive &&
+            (dozenPricePiasters == null || dozenPricePiasters < 0)) ||
+        (cartonActive &&
+            (cartonPricePiasters == null || cartonPricePiasters < 0))) {
+      return 'اكتب أسعار الوحدات صح، والسعر ما ينفعش يكون سالب';
+    }
+    var pieces = piecesPerCarton;
+    if (cartonActive) {
+      if (pieces == null && dozensPerCarton != null) {
+        final derived = dozensPerCarton * 12;
+        if (derived != derived.roundToDouble()) {
+          return 'عدد القطع في الكرتونة لازم يكون عدد صحيح';
+        }
+        pieces = derived.round();
+      }
+      if (pieces == null || pieces <= 0) {
+        return 'حدد عدد القطع في الكرتونة';
+      }
+      if (dozensPerCarton != null && pieces != dozensPerCarton * 12) {
+        return 'تعارض: القطع في الكرتونة لازم تساوي الدستات × 12';
+      }
+    }
+    final duplicate = products.any((p) =>
+        p.id != product.id &&
+        (p.code?.trim().toUpperCase() == cleanCode ||
+            (cleanBarcode != null && p.barcode == cleanBarcode)));
+    if (duplicate) return 'الكود أو الباركود مستخدم لمنتج تاني';
+
+    final oldProducts = products;
+    final oldProductUnits = productUnits;
+    void applyLocal() {
+      final saved = Product(
+        id: product.id,
+        name: cleanName,
+        unit: cleanBaseUnit,
+        code: cleanCode,
+        category: cleanCategory,
+        barcode: cleanBarcode,
+        baseUnit: cleanBaseUnit,
+        salePricePiasters: piecePricePiasters,
+        active: active,
+      );
+      products = products.map((p) => p.id == product.id ? saved : p).toList()
+        ..sort((a, b) => a.name.compareTo(b.name));
+      ProductUnit unit(String kind, String unitName, int conversion, int price,
+              bool unitActive) =>
+          ProductUnit(
+            id: oldProductUnits
+                    .where(
+                        (u) => u.productId == product.id && u.unitKind == kind)
+                    .firstOrNull
+                    ?.id ??
+                'u-${newId().substring(0, 8)}',
+            productId: product.id,
+            unitName: unitName,
+            piecesPerUnit: conversion,
+            pricePiasters: price,
+            active: unitActive,
+            unitKind: kind,
+            piecesPerCarton: kind == 'carton' ? pieces : null,
+            dozensPerCarton: kind == 'carton' ? dozensPerCarton : null,
+          );
+      final oldUnits = {
+        for (final u in oldProductUnits.where((u) => u.productId == product.id))
+          u.unitKind: u
+      };
+      final nextUnits = <ProductUnit>[
+        unit('piece', cleanBaseUnit, 1, piecePricePiasters, true),
+        if (dozenActive || oldUnits.containsKey('dozen'))
+          unit(
+              'dozen',
+              'دستة',
+              12,
+              dozenPricePiasters ?? oldUnits['dozen']?.pricePiasters ?? 0,
+              dozenActive),
+        if (cartonActive || oldUnits.containsKey('carton'))
+          unit(
+              'carton',
+              'كرتونة',
+              pieces ?? oldUnits['carton']?.piecesPerUnit ?? 1,
+              cartonPricePiasters ?? oldUnits['carton']?.pricePiasters ?? 0,
+              cartonActive),
+      ];
+      productUnits = [
+        ...productUnits.where((u) => u.productId != product.id),
+        ...nextUnits,
+      ];
+    }
+
     if (demoMode) {
-      products = products
-          .map((x) => x.id == p.id ? x.copyWith(active: active) : x)
-          .toList();
+      applyLocal();
       await _saveDemo();
       notifyListeners();
       return null;
     }
-    try {
-      await _sb!.from('products').update({'active': active}).eq('id', p.id);
-      await _loadFromSupabase();
-      return null;
-    } catch (_) {
-      return 'ما قدرناش نعدّل المنتج';
+    if (business == null || _sb == null) return 'لسه مش مربوط بنشاط';
+    return runOptimistic(
+      key: 'product-edit-${product.id}',
+      label: 'تعديل المنتج',
+      apply: applyLocal,
+      rollback: () {
+        products = oldProducts;
+        productUnits = oldProductUnits;
+      },
+      confirm: () async {
+        try {
+          final res = await OhdaRepository(_sb!).updateProductDetails(
+            businessId: business!.id,
+            productId: product.id,
+            name: cleanName,
+            code: cleanCode,
+            category: cleanCategory,
+            barcode: cleanBarcode,
+            baseUnit: cleanBaseUnit,
+            active: active,
+            piecePricePiasters: piecePricePiasters,
+            dozenPricePiasters: dozenPricePiasters,
+            dozenActive: dozenActive,
+            cartonPricePiasters: cartonPricePiasters,
+            cartonActive: cartonActive,
+            piecesPerCarton: pieces,
+            dozensPerCarton: dozensPerCarton,
+          );
+          final saved = Product.fromJson(
+              Map<String, dynamic>.from(res['product'] as Map));
+          final savedUnits = ((res['product_units'] as List?) ?? const [])
+              .map((u) =>
+                  ProductUnit.fromJson(Map<String, dynamic>.from(u as Map)))
+              .toList();
+          products = products.map((p) => p.id == saved.id ? saved : p).toList()
+            ..sort((a, b) => a.name.compareTo(b.name));
+          productUnits = [
+            ...productUnits.where((u) => u.productId != saved.id),
+            ...savedUnits,
+          ];
+          notifyListeners();
+          await _loadFromSupabase();
+          return null;
+        } on PostgrestException catch (e) {
+          return e.message;
+        } catch (_) {
+          return 'ما قدرناش نحفظ تعديل المنتج، راجع الاتصال وحاول تاني';
+        }
+      },
+    );
+  }
+
+  Future<String?> setProductActive(Product p, bool active) async {
+    if (!isManager && !demoMode) {
+      return 'تعديل الأصناف للمدير أو السوبر أدمن بس';
     }
+    ProductUnit? byKind(String kind) => productUnits
+        .where((u) => u.productId == p.id && u.unitKind == kind)
+        .firstOrNull;
+    final piece = byKind('piece');
+    final dozen = byKind('dozen');
+    final carton = byKind('carton');
+    return updateProductDetails(
+      product: p,
+      name: p.name,
+      code: p.code ?? '',
+      category: p.category,
+      barcode: p.barcode,
+      baseUnit: p.baseUnit ?? p.unit,
+      active: active,
+      piecePricePiasters: piece?.pricePiasters ?? p.salePricePiasters ?? 0,
+      dozenPricePiasters: dozen?.pricePiasters,
+      dozenActive: dozen?.active ?? false,
+      cartonPricePiasters: carton?.pricePiasters,
+      cartonActive: carton?.active ?? false,
+      piecesPerCarton: carton?.piecesPerCarton ?? carton?.piecesPerUnit,
+      dozensPerCarton: carton?.dozensPerCarton,
+    );
   }
 
   /// صرف عهدة — مدير فقط، عبر الطابور (idempotent).
@@ -1648,6 +2044,7 @@ class AppController extends ChangeNotifier {
       notifyListeners();
       return null;
     }
+    notifyListeners(); // Optimistic: المحلي ظهر قبل كتابة الطابور
     await sync.enqueue(
       type: SyncOpTypes.custody,
       clientOpId: opId,
@@ -1690,16 +2087,30 @@ class AppController extends ChangeNotifier {
     if (closingSubmittedToday(me!.userId)) {
       return 'اليوم اتقفل خلاص — لازم المدير يرجّع التقفيل الأول';
     }
-    try {
-      await _sb!.rpc('confirm_load', params: {
-        'p_load_id': load.id,
-        'p_client_created_at': DateTime.now().toUtc().toIso8601String(),
-      });
-      await _loadFromSupabase();
-      return null;
-    } catch (_) {
-      return 'ما قدرناش نأكد الاستلام، جرّب تاني';
-    }
+    final oldLoads = loads;
+    return runOptimistic(
+      key: 'load-confirm-${load.id}',
+      label: 'تأكيد استلام العهدة',
+      apply: () => loads = loads
+          .map((l) => l.id == load.id
+              ? l.copyWith(
+                  status: LoadStatus.confirmed, confirmedAt: DateTime.now())
+              : l)
+          .toList(),
+      rollback: () => loads = oldLoads,
+      confirm: () async {
+        try {
+          await _sb!.rpc('confirm_load', params: {
+            'p_load_id': load.id,
+            'p_client_created_at': DateTime.now().toUtc().toIso8601String(),
+          });
+          await _loadFromSupabase();
+          return null;
+        } catch (_) {
+          return 'ما قدرناش نأكد الاستلام، جرّب تاني';
+        }
+      },
+    );
   }
 
   Future<String?> cancelLoad(LoadOrder load) async {
@@ -1713,15 +2124,27 @@ class AppController extends ChangeNotifier {
       return null;
     }
     if (!isManagerOnly) return 'إلغاء العهدة لمدير النشاط بس';
-    try {
-      await _sb!
-          .from('loads')
-          .update({'status': 'cancelled'}).eq('id', load.id);
-      await _loadFromSupabase();
-      return null;
-    } catch (_) {
-      return 'ما قدرناش نلغي التحميل';
-    }
+    final oldLoads = loads;
+    return runOptimistic(
+      key: 'load-cancel-${load.id}',
+      label: 'إلغاء تحميل العهدة',
+      apply: () => loads = loads
+          .map((l) =>
+              l.id == load.id ? l.copyWith(status: LoadStatus.cancelled) : l)
+          .toList(),
+      rollback: () => loads = oldLoads,
+      confirm: () async {
+        try {
+          await _sb!
+              .from('loads')
+              .update({'status': 'cancelled'}).eq('id', load.id);
+          await _loadFromSupabase();
+          return null;
+        } catch (_) {
+          return 'ما قدرناش نلغي التحميل';
+        }
+      },
+    );
   }
 
   /// تسجيل حركة عهدة بالقطعة — offline-first عبر طابور المزامنة.
@@ -1782,6 +2205,7 @@ class AppController extends ChangeNotifier {
       notifyListeners();
       return null;
     }
+    notifyListeners(); // Optimistic: المحلي ظهر قبل كتابة الطابور
     await sync.enqueue(
       type: SyncOpTypes.movement,
       clientOpId: opId,
@@ -1827,17 +2251,39 @@ class AppController extends ChangeNotifier {
       notifyListeners();
       return null;
     }
-    try {
-      await _sb!.rpc('reverse_movement', params: {
-        'p_movement_id': m.id,
-        'p_note': note,
-        'p_client_created_at': DateTime.now().toUtc().toIso8601String(),
-      });
-      await _loadFromSupabase();
-      return null;
-    } catch (_) {
-      return 'ما قدرناش نلغي الحركة';
-    }
+    final oldMovements = movements;
+    return runOptimistic(
+      key: 'movement-reverse-${m.id}',
+      label: 'إلغاء الحركة',
+      apply: () => movements = [
+        Movement(
+            id: 'pending-${newId()}',
+            repId: m.repId,
+            productId: m.productId,
+            type: MovementType.reversal,
+            quantity: -m.type.balanceSign * m.quantity,
+            unitPricePiasters: m.unitPricePiasters,
+            note: note,
+            reversesId: m.id,
+            createdAt: DateTime.now(),
+            pendingSync: true),
+        ...movements,
+      ],
+      rollback: () => movements = oldMovements,
+      confirm: () async {
+        try {
+          await _sb!.rpc('reverse_movement', params: {
+            'p_movement_id': m.id,
+            'p_note': note,
+            'p_client_created_at': DateTime.now().toUtc().toIso8601String(),
+          });
+          await _loadFromSupabase();
+          return null;
+        } catch (_) {
+          return 'ما قدرناش نلغي الحركة';
+        }
+      },
+    );
   }
 
   List<Invoice> invoicesForDay(String repId, DateTime day) => invoices
@@ -1887,6 +2333,7 @@ class AppController extends ChangeNotifier {
     String? imagePath;
     if (imageBytes != null && business != null) {
       imagePath = '${business!.id}/$repId/${inv.id}.jpg';
+      notifyListeners(); // Optimistic
       await sync.enqueueImage(
         kind: 'invoice',
         storagePath: imagePath,
@@ -1894,6 +2341,7 @@ class AppController extends ChangeNotifier {
         linkedOpId: opId,
       );
     }
+    notifyListeners(); // Optimistic: المحلي ظهر قبل كتابة الطابور
     await sync.enqueue(
       type: SyncOpTypes.invoice,
       clientOpId: opId,
@@ -1931,17 +2379,33 @@ class AppController extends ChangeNotifier {
       notifyListeners();
       return null;
     }
-    try {
-      await _sb!.rpc('review_invoice', params: {
-        'p_invoice_id': inv.id,
-        'p_approve': approve,
-        'p_note': note
-      });
-      await _loadFromSupabase();
-      return null;
-    } catch (e) {
-      return 'ما قدرناش نراجع الفاتورة: $e';
-    }
+    final oldInvoices = invoices;
+    return runOptimistic(
+      key: 'invoice-review-${inv.id}',
+      label: approve ? 'اعتماد الفاتورة' : 'رفض الفاتورة',
+      apply: () => invoices = invoices
+          .map((i) => i.id == inv.id
+              ? i.copyWith(
+                  status:
+                      approve ? InvoiceStatus.approved : InvoiceStatus.rejected,
+                  reviewNote: note)
+              : i)
+          .toList(),
+      rollback: () => invoices = oldInvoices,
+      confirm: () async {
+        try {
+          await _sb!.rpc('review_invoice', params: {
+            'p_invoice_id': inv.id,
+            'p_approve': approve,
+            'p_note': note
+          });
+          await _loadFromSupabase();
+          return null;
+        } catch (e) {
+          return '$e';
+        }
+      },
+    );
   }
 
   Future<String?> cancelInvoice(Invoice inv, String? reason) async {
@@ -1955,14 +2419,27 @@ class AppController extends ChangeNotifier {
       notifyListeners();
       return null;
     }
-    try {
-      await _sb!.rpc('cancel_invoice',
-          params: {'p_invoice_id': inv.id, 'p_reason': reason});
-      await _loadFromSupabase();
-      return null;
-    } catch (e) {
-      return 'ما قدرناش نلغي الفاتورة: $e';
-    }
+    final oldInvoices = invoices;
+    return runOptimistic(
+      key: 'invoice-cancel-${inv.id}',
+      label: 'إلغاء الفاتورة',
+      apply: () => invoices = invoices
+          .map((i) => i.id == inv.id
+              ? i.copyWith(status: InvoiceStatus.cancelled, reviewNote: reason)
+              : i)
+          .toList(),
+      rollback: () => invoices = oldInvoices,
+      confirm: () async {
+        try {
+          await _sb!.rpc('cancel_invoice',
+              params: {'p_invoice_id': inv.id, 'p_reason': reason});
+          await _loadFromSupabase();
+          return null;
+        } catch (e) {
+          return '$e';
+        }
+      },
+    );
   }
 
   Future<String?> invoiceImageUrl(Invoice inv) async {
@@ -1979,6 +2456,19 @@ class AppController extends ChangeNotifier {
   /// إرسال تقفيل اليوم (سيرفر يحسب) — يقفل يوم المندوب فورًا
   /// لحد ما المدير يرجّعه. عبر الطابور دون اتصال.
   Future<String?> submitClosing(String? note) async {
+    final repId = me?.userId;
+    if (repId == null) return 'سجّل دخول الأول';
+    if (!beginAction('closing-submit-$repId', 'إرسال تقفيل اليوم')) {
+      return 'جارٍ التأكيد… استنى لحظة';
+    }
+    try {
+      return await _submitClosingInner(note);
+    } finally {
+      endAction('closing-submit-$repId');
+    }
+  }
+
+  Future<String?> _submitClosingInner(String? note) async {
     final repId = me!.userId;
     if (isSuspended) return 'الحساب موقوف — العمليات مرفوضة';
     if (closingSubmittedToday(repId)) {
@@ -2002,6 +2492,7 @@ class AppController extends ChangeNotifier {
       notifyListeners();
       return null;
     }
+    notifyListeners(); // Optimistic: المحلي ظهر قبل كتابة الطابور
     await sync.enqueue(
       type: SyncOpTypes.closing,
       clientOpId: opId,
@@ -2037,17 +2528,38 @@ class AppController extends ChangeNotifier {
       return null;
     }
     if (!isManagerOnly) return 'اعتماد/إرجاع التقفيل لمدير النشاط بس';
-    try {
-      await _sb!.rpc('manager_approve_closing', params: {
-        'p_closing_id': c.id,
-        'p_approve': approve,
-        'p_note': note,
-        'p_client_created_at': DateTime.now().toUtc().toIso8601String(),
-      });
-      await _loadFromSupabase();
-      return null;
-    } catch (_) {
-      return 'ما قدرناش نراجع الإقفال';
-    }
+    final oldClosings = closings;
+    return runOptimistic(
+      key: 'closing-review-${c.id}',
+      label: approve ? 'اعتماد التقفيل' : 'إرجاع التقفيل',
+      apply: () => closings = closings
+          .map((x) => x.id == c.id
+              ? DayClosing(
+                  id: x.id,
+                  repId: x.repId,
+                  date: x.date,
+                  status:
+                      approve ? ClosingStatus.approved : ClosingStatus.returned,
+                  totals: x.totals,
+                  note: x.note,
+                  reviewNote: note)
+              : x)
+          .toList(),
+      rollback: () => closings = oldClosings,
+      confirm: () async {
+        try {
+          await _sb!.rpc('manager_approve_closing', params: {
+            'p_closing_id': c.id,
+            'p_approve': approve,
+            'p_note': note,
+            'p_client_created_at': DateTime.now().toUtc().toIso8601String(),
+          });
+          await _loadFromSupabase();
+          return null;
+        } catch (_) {
+          return 'ما قدرناش نراجع الإقفال';
+        }
+      },
+    );
   }
 }

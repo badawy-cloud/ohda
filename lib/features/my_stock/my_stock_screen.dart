@@ -15,6 +15,7 @@ import '../../data/models/catalog.dart';
 import '../../models.dart';
 import '../../screens.dart' show CreateLoadPage;
 import '../../shared_widgets/app_widgets.dart';
+import 'product_edit_sheet.dart';
 
 class MyStockScreen extends ConsumerWidget {
   const MyStockScreen({super.key});
@@ -52,7 +53,8 @@ class MyStockScreen extends ConsumerWidget {
                           style: Theme.of(context).textTheme.titleMedium),
                       if (load.note != null) Text(load.note!),
                       const SizedBox(height: 12),
-                      FilledButton.icon(
+                      BusyFilledButton(
+                        busy: c.isBusy('load-confirm-${load.id}'),
                         onPressed: () async {
                           final err = await c.confirmLoad(load);
                           if (context.mounted) {
@@ -61,7 +63,9 @@ class MyStockScreen extends ConsumerWidget {
                           }
                         },
                         icon: const Icon(Icons.check_circle_outline),
-                        label: const Text('أكّد الاستلام'),
+                        label: Text(c.isBusy('load-confirm-${load.id}')
+                            ? 'جارٍ التأكيد…'
+                            : 'أكّد الاستلام'),
                       ),
                     ],
                   ),
@@ -129,7 +133,7 @@ class MyStockScreen extends ConsumerWidget {
               child: Padding(
                 padding: EdgeInsets.all(14),
                 child: Text(
-                    'المخزون بالقطعة. الدستة 12 دايمًا، والكرتونة تحويلها لكل صنف. أسعار الوحدات مدير/سوبر، وإنشاء الصنف للسوبر بس. مفيش خصومات — التسعير من السيرفر.'),
+                    'المخزون بالقطعة. الدستة 12 دايمًا، والكرتونة تحويلها لكل صنف. المدير أو السوبر يقدر يعدّل تفاصيل وأسعار أي منتج من زر «تعديل»، وإنشاء الصنف للسوبر بس. مفيش خصومات — التسعير من السيرفر.'),
               ),
             ),
             const SizedBox(height: 12),
@@ -154,48 +158,55 @@ class MyStockScreen extends ConsumerWidget {
     final unit = TextEditingController(text: 'قطعة');
     final price = TextEditingController();
     final c = ref.read(appControllerProvider);
+    var busy = false;
     final done = await showAppSheet<bool>(
       context,
-      Padding(
-        padding: const EdgeInsetsDirectional.fromSTEB(20, 8, 20, 20),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text('منتج جديد', style: Theme.of(context).textTheme.titleLarge),
-            const SizedBox(height: 14),
-            TextField(
-                controller: name,
-                decoration: const InputDecoration(labelText: 'اسم المنتج')),
-            const SizedBox(height: 12),
-            TextField(
-                controller: unit,
-                decoration:
-                    const InputDecoration(labelText: 'الوحدة الأساسية (قطعة)')),
-            const SizedBox(height: 12),
-            TextField(
-                controller: price,
-                keyboardType:
-                    const TextInputType.numberWithOptions(decimal: true),
-                decoration: const InputDecoration(
-                    labelText: 'سعر القطعة', suffixText: 'ج')),
-            const SizedBox(height: 18),
-            FilledButton(
-              onPressed: () async {
-                final err = await c.addProduct(name.text.trim(),
-                    unit.text.trim(), parsePiasters(price.text));
-                if (!context.mounted) return;
-                if (err != null) {
-                  showAppMsg(context, err, error: true);
-                } else {
-                  Navigator.pop(context, true);
-                }
-              },
-              child: const Text('ضيف المنتج'),
-            ),
-          ],
-        ),
-      ),
+      StatefulBuilder(builder: (ctx, setState) {
+        return Padding(
+          padding: const EdgeInsetsDirectional.fromSTEB(20, 8, 20, 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text('منتج جديد', style: Theme.of(ctx).textTheme.titleLarge),
+              const SizedBox(height: 14),
+              TextField(
+                  controller: name,
+                  decoration: const InputDecoration(labelText: 'اسم المنتج')),
+              const SizedBox(height: 12),
+              TextField(
+                  controller: unit,
+                  decoration: const InputDecoration(
+                      labelText: 'الوحدة الأساسية (قطعة)')),
+              const SizedBox(height: 12),
+              TextField(
+                  controller: price,
+                  keyboardType:
+                      const TextInputType.numberWithOptions(decimal: true),
+                  decoration: const InputDecoration(
+                      labelText: 'سعر القطعة', suffixText: 'ج')),
+              const SizedBox(height: 18),
+              BusyFilledButton(
+                busy: busy,
+                onPressed: () async {
+                  setState(() => busy = true);
+                  final err = await c.addProduct(name.text.trim(),
+                      unit.text.trim(), parsePiasters(price.text));
+                  if (!ctx.mounted) return;
+                  setState(() => busy = false);
+                  if (err != null) {
+                    showAppMsg(ctx, err, error: true);
+                  } else {
+                    Navigator.pop(ctx, true);
+                  }
+                },
+                icon: const Icon(Icons.add),
+                label: Text(busy ? 'جارٍ التأكيد…' : 'ضيف المنتج'),
+              ),
+            ],
+          ),
+        );
+      }),
     );
     if (done == true && context.mounted) showAppMsg(context, 'اتضاف المنتج');
   }
@@ -257,7 +268,8 @@ class _StockTile extends ConsumerWidget {
                       ?.copyWith(color: low ? AppColors.amber : AppColors.navy),
                 ),
                 Text('قطعة', style: Theme.of(context).textTheme.bodySmall),
-                IconButton(
+                BusyIconButton(
+                  busy: c.isBusy('stock-alert-create-${product.id}'),
                   tooltip: 'تنبيه نقص للمدير',
                   icon: Icon(Icons.notification_important_outlined,
                       color: low ? AppColors.amber : AppColors.muted),
@@ -305,16 +317,40 @@ class _ProductUnitsCard extends ConsumerWidget {
                       overflow: TextOverflow.ellipsis,
                       style: Theme.of(context).textTheme.titleMedium),
                 ),
-                if (c.isSuperAdmin)
+                if (c.isManager) ...[
+                  if (c.isBusy('product-edit-${product.id}'))
+                    const PendingConfirmationChip(),
                   Switch(
                     value: product.active,
-                    onChanged: (v) => c.setProductActive(product, v),
+                    onChanged: c.isBusy('product-edit-${product.id}')
+                        ? null
+                        : (v) => c.setProductActive(product, v),
                   ),
+                ],
               ],
             ),
-            Text(
-                'سعر القطعة الأساسي: ${fmtMoney2(product.salePricePiasters ?? 0)}',
-                style: Theme.of(context).textTheme.bodySmall),
+            if (product.category != null || product.barcode != null)
+              Text(
+                  [product.category, product.barcode]
+                      .whereType<String>()
+                      .join(' • '),
+                  style: Theme.of(context).textTheme.bodySmall),
+            const SizedBox(height: 10),
+            if (c.isManager)
+              BusyFilledButton(
+                busy: c.isBusy('product-edit-${product.id}'),
+                locked: c.actionsLocked,
+                onPressed: () async {
+                  final done = await showProductEditSheet(context, product);
+                  if (done == true && context.mounted) {
+                    showAppMsg(context, 'اتحفظ تعديل المنتج');
+                  }
+                },
+                icon: const Icon(Icons.edit_outlined),
+                label: Text(c.isBusy('product-edit-${product.id}')
+                    ? 'جارٍ التأكيد'
+                    : 'تعديل'),
+              ),
             const SizedBox(height: 10),
             if (units.isEmpty)
               Text('لسه مفيش وحدات بيع إضافية',
@@ -325,7 +361,8 @@ class _ProductUnitsCard extends ConsumerWidget {
                 title: Text(
                     '${u.unitName} — ${fmtMoney2(u.pricePiasters)}${u.active ? '' : ' (معطّلة)'}'),
                 subtitle: Text('الوحدة = ${fmtQty2(u.piecesPerUnit)} قطعة'),
-                trailing: TextButton(
+                trailing: BusyTextButton(
+                  busy: c.isBusy('product-unit-${product.id}-${u.unitKind}'),
                   onPressed: () async {
                     final err = await c.saveProductUnit(ProductUnit(
                       id: u.id,
@@ -342,7 +379,13 @@ class _ProductUnitsCard extends ConsumerWidget {
                       showAppMsg(context, err, error: true);
                     }
                   },
-                  child: Text(u.active ? 'تعطيل' : 'تفعيل'),
+                  icon: Icon(u.active
+                      ? Icons.pause_circle_outline
+                      : Icons.play_circle_outline),
+                  label: Text(
+                      c.isBusy('product-unit-${product.id}-${u.unitKind}')
+                          ? 'جارٍ التأكيد'
+                          : (u.active ? 'تعطيل' : 'تفعيل')),
                 ),
               ),
             OutlinedButton.icon(
@@ -361,83 +404,91 @@ class _ProductUnitsCard extends ConsumerWidget {
     final factor = TextEditingController();
     final price = TextEditingController();
     final c = ref.read(appControllerProvider);
+    var busy = false;
     final done = await showAppSheet<bool>(
       context,
-      Padding(
-        padding: const EdgeInsetsDirectional.fromSTEB(20, 8, 20, 20),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text('وحدة بيع — ${product.displayCode} ${product.name}',
-                style: Theme.of(context).textTheme.titleLarge),
-            const SizedBox(height: 14),
-            Wrap(spacing: 8, children: [
-              for (final preset in ['كرتونة', 'دستة', 'قطعة'])
-                ActionChip(
-                    label: Text(preset), onPressed: () => name.text = preset),
-            ]),
-            const SizedBox(height: 12),
-            TextField(
-                controller: name,
-                decoration: const InputDecoration(labelText: 'اسم الوحدة')),
-            const SizedBox(height: 12),
-            TextField(
-                controller: factor,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(
-                  labelText: 'فيها كام قطعة؟',
-                  helperText: 'دستة = 12 دايمًا، قطعة = 1، كرتونة حسب الصنف.',
-                )),
-            const SizedBox(height: 12),
-            TextField(
-                controller: price,
-                keyboardType:
-                    const TextInputType.numberWithOptions(decimal: true),
-                decoration: const InputDecoration(
-                    labelText: 'سعر الوحدة', suffixText: 'ج')),
-            const SizedBox(height: 18),
-            FilledButton(
-              onPressed: () async {
-                final pieces = int.tryParse(factor.text.trim()) ??
-                    (name.text.trim() == 'دستة'
-                        ? 12
-                        : name.text.trim() == 'قطعة'
-                            ? 1
-                            : null);
-                final pricePiasters = parsePiasters(price.text);
-                if (name.text.trim().isEmpty ||
-                    pieces == null ||
-                    pricePiasters == null) {
-                  showAppMsg(context, 'اكتب الوحدة وعدد القطع والسعر صح',
-                      error: true);
-                  return;
-                }
-                final err = await c.saveProductUnit(ProductUnit(
-                  id: '',
-                  productId: product.id,
-                  unitName: name.text.trim(),
-                  piecesPerUnit: pieces,
-                  pricePiasters: pricePiasters,
-                  unitKind: ProductUnit.kindForName(name.text.trim()),
-                  piecesPerCarton: name.text.trim() == 'كرتونة' ? pieces : null,
-                  dozensPerCarton:
-                      name.text.trim() == 'كرتونة' && pieces % 12 == 0
-                          ? pieces / 12
-                          : null,
-                ));
-                if (!context.mounted) return;
-                if (err != null) {
-                  showAppMsg(context, err, error: true);
-                } else {
-                  Navigator.pop(context, true);
-                }
-              },
-              child: const Text('حفظ الوحدة'),
-            ),
-          ],
-        ),
-      ),
+      StatefulBuilder(builder: (ctx, setState) {
+        return Padding(
+          padding: const EdgeInsetsDirectional.fromSTEB(20, 8, 20, 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text('وحدة بيع — ${product.displayCode} ${product.name}',
+                  style: Theme.of(ctx).textTheme.titleLarge),
+              const SizedBox(height: 14),
+              Wrap(spacing: 8, children: [
+                for (final preset in ['كرتونة', 'دستة', 'قطعة'])
+                  ActionChip(
+                      label: Text(preset), onPressed: () => name.text = preset),
+              ]),
+              const SizedBox(height: 12),
+              TextField(
+                  controller: name,
+                  decoration: const InputDecoration(labelText: 'اسم الوحدة')),
+              const SizedBox(height: 12),
+              TextField(
+                  controller: factor,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(
+                    labelText: 'فيها كام قطعة؟',
+                    helperText: 'دستة = 12 دايمًا، قطعة = 1، كرتونة حسب الصنف.',
+                  )),
+              const SizedBox(height: 12),
+              TextField(
+                  controller: price,
+                  keyboardType:
+                      const TextInputType.numberWithOptions(decimal: true),
+                  decoration: const InputDecoration(
+                      labelText: 'سعر الوحدة', suffixText: 'ج')),
+              const SizedBox(height: 18),
+              BusyFilledButton(
+                busy: busy,
+                onPressed: () async {
+                  final pieces = int.tryParse(factor.text.trim()) ??
+                      (name.text.trim() == 'دستة'
+                          ? 12
+                          : name.text.trim() == 'قطعة'
+                              ? 1
+                              : null);
+                  final pricePiasters = parsePiasters(price.text);
+                  if (name.text.trim().isEmpty ||
+                      pieces == null ||
+                      pricePiasters == null) {
+                    showAppMsg(ctx, 'اكتب الوحدة وعدد القطع والسعر صح',
+                        error: true);
+                    return;
+                  }
+                  setState(() => busy = true);
+                  final err = await c.saveProductUnit(ProductUnit(
+                    id: '',
+                    productId: product.id,
+                    unitName: name.text.trim(),
+                    piecesPerUnit: pieces,
+                    pricePiasters: pricePiasters,
+                    unitKind: ProductUnit.kindForName(name.text.trim()),
+                    piecesPerCarton:
+                        name.text.trim() == 'كرتونة' ? pieces : null,
+                    dozensPerCarton:
+                        name.text.trim() == 'كرتونة' && pieces % 12 == 0
+                            ? pieces / 12
+                            : null,
+                  ));
+                  if (!ctx.mounted) return;
+                  setState(() => busy = false);
+                  if (err != null) {
+                    showAppMsg(ctx, err, error: true);
+                  } else {
+                    Navigator.pop(ctx, true);
+                  }
+                },
+                icon: const Icon(Icons.save_outlined),
+                label: Text(busy ? 'جارٍ التأكيد…' : 'حفظ الوحدة'),
+              ),
+            ],
+          ),
+        );
+      }),
     );
     if (done == true && context.mounted) showAppMsg(context, 'اتحفظت الوحدة');
   }

@@ -180,6 +180,7 @@ extension OhdaOps on AppController {
       try {
         for (final e in jsonDecode(rawMovements) as List) {
           final params = Map<String, dynamic>.from(e as Map);
+          refreshUi(); // Optimistic: المحلي ظهر قبل كتابة الطابور
           await sync.enqueue(
             type: SyncOpTypes.movement,
             payload: params,
@@ -199,6 +200,7 @@ extension OhdaOps on AppController {
           String? imagePath;
           if (b64 != null && business != null) {
             imagePath = '${business!.id}/${inv.repId}/${inv.id}.jpg';
+            refreshUi(); // Optimistic
             await sync.enqueueImage(
               kind: 'invoice',
               storagePath: imagePath,
@@ -206,6 +208,7 @@ extension OhdaOps on AppController {
               linkedOpId: inv.clientOpId,
             );
           }
+          refreshUi(); // Optimistic: المحلي ظهر قبل كتابة الطابور
           await sync.enqueue(
             type: SyncOpTypes.invoice,
             clientOpId: inv.clientOpId,
@@ -600,6 +603,7 @@ extension OhdaOps on AppController {
       ),
       ...routeVisits,
     ];
+    refreshUi(); // Optimistic: المحلي ظهر قبل كتابة الطابور
     await sync.enqueue(
       type: SyncOpTypes.order,
       clientOpId: opId,
@@ -705,6 +709,7 @@ extension OhdaOps on AppController {
     orders = orders.map((o) => o.id == order.id ? edited : o).toList();
     _applyDebtDelta(order.customerId, newDelta - oldDelta);
     if (!demoMode) {
+      refreshUi(); // Optimistic: المحلي ظهر قبل كتابة الطابور
       await sync.enqueue(
         type: SyncOpTypes.orderEdit,
         payload: {
@@ -734,6 +739,18 @@ extension OhdaOps on AppController {
   /// cancel_customer_order في الطابور (رفضها يظهر ويرجع الطلب).
   Future<String?> cancelCustomerOrder(CustomerOrder order,
       {String? note}) async {
+    if (!beginAction('order-cancel-${order.id}', 'إلغاء الطلب')) {
+      return 'جارٍ التأكيد… استنى لحظة';
+    }
+    try {
+      return await _cancelCustomerOrderInner(order, note: note);
+    } finally {
+      endAction('order-cancel-${order.id}');
+    }
+  }
+
+  Future<String?> _cancelCustomerOrderInner(CustomerOrder order,
+      {String? note}) async {
     if (_repOpBlocked != null) return _repOpBlocked;
     if (order.isCancelled) return 'الطلب ملغي أصلًا';
     if (!sameDay(order.createdAt, cairoNow())) {
@@ -753,6 +770,15 @@ extension OhdaOps on AppController {
           'والإلغاء هيخلي الدين سالب';
     }
     if (order.pendingSync && order.clientOpId != null) {
+      // Optimistic: الإلغاء يظهر محليًا قبل لمس طابور المزامنة.
+      orders = orders
+          .map((o) => o.id == order.id
+              ? o.copyWith(status: 'cancelled', pendingSync: true)
+              : o)
+          .toList();
+      _applyDebtDelta(order.customerId,
+          -(order.debtAddedPiasters - order.oldDebtCollectedPiasters));
+      refreshUi();
       final removed = await sync.removePending(order.clientOpId!);
       if (removed) {
         orders = orders
@@ -760,11 +786,22 @@ extension OhdaOps on AppController {
                 ? o.copyWith(status: 'cancelled', pendingSync: false)
                 : o)
             .toList();
-        _applyDebtDelta(order.customerId,
-            -(order.debtAddedPiasters - order.oldDebtCollectedPiasters));
         await _afterLocalOp();
         return null;
       }
+      // لو العملية اتبعتت خلاص، كمّل بعملية إلغاء في الطابور من غير
+      // تطبيق الدين مرة تانية.
+      await sync.enqueue(
+        type: SyncOpTypes.orderCancel,
+        payload: {
+          'business_id': business?.id,
+          'order_id': order.id,
+          'customer_id': order.customerId,
+          'note': note,
+        },
+      );
+      await _afterLocalOp();
+      return null;
     }
     if (demoMode) {
       orders = orders
@@ -780,6 +817,7 @@ extension OhdaOps on AppController {
             ? o.copyWith(status: 'cancelled', pendingSync: true)
             : o)
         .toList();
+    refreshUi(); // Optimistic: المحلي ظهر قبل كتابة الطابور
     await sync.enqueue(
       type: SyncOpTypes.orderCancel,
       payload: {
@@ -822,6 +860,7 @@ extension OhdaOps on AppController {
       ),
       ...routeVisits,
     ];
+    refreshUi(); // Optimistic: المحلي ظهر قبل كتابة الطابور
     await sync.enqueue(
       type: SyncOpTypes.collection,
       clientOpId: opId,
@@ -862,6 +901,7 @@ extension OhdaOps on AppController {
       ),
       ...routeVisits,
     ];
+    refreshUi(); // Optimistic: المحلي ظهر قبل كتابة الطابور
     await sync.enqueue(
       type: SyncOpTypes.noPurchase,
       clientOpId: opId,
@@ -918,6 +958,7 @@ extension OhdaOps on AppController {
           .toList();
     }
     if (!demoMode) {
+      refreshUi(); // Optimistic: المحلي ظهر قبل كتابة الطابور
       await sync.enqueue(
         type: SyncOpTypes.deliveryCreate,
         clientOpId: opId,
@@ -946,13 +987,24 @@ extension OhdaOps on AppController {
       await _afterLocalOp();
       return null;
     }
-    try {
-      await OhdaRepository(_sb!).cancelDeliveryOrder(order.id);
-      await _loadFromSupabase();
-      return null;
-    } catch (e) {
-      return 'ما قدرناش نلغي طلب التوصيل';
-    }
+    final oldOrders = deliveryOrders;
+    return runOptimistic(
+      key: 'delivery-cancel-${order.id}',
+      label: 'إلغاء طلب التوصيل',
+      apply: () => deliveryOrders = deliveryOrders
+          .map((d) => d.id == order.id ? d.copyWith(status: 'cancelled') : d)
+          .toList(),
+      rollback: () => deliveryOrders = oldOrders,
+      confirm: () async {
+        try {
+          await OhdaRepository(_sb!).cancelDeliveryOrder(order.id);
+          await _loadFromSupabase();
+          return null;
+        } catch (_) {
+          return 'ما قدرناش نلغي طلب التوصيل';
+        }
+      },
+    );
   }
 
   /// تسليم توصيل منفصل — لا يخصم عهدة العربية ولا يعمل حركة مخزون.
@@ -990,6 +1042,7 @@ extension OhdaOps on AppController {
             : d)
         .toList();
     _applyDebtDelta(order.customerId, order.totalPiasters - paidPiasters);
+    refreshUi(); // Optimistic: المحلي ظهر قبل كتابة الطابور
     await sync.enqueue(
       type: SyncOpTypes.delivery,
       clientOpId: opId,
@@ -1020,16 +1073,9 @@ extension OhdaOps on AppController {
     if (amountPiasters <= 0) return 'اكتب مبلغ المصروف';
     final opId = SyncService.newClientOpId();
     final today = cairoNow();
-    String? imagePath;
-    if (imageBytes != null && !demoMode && business != null) {
-      imagePath = '${business!.id}/expenses/$opId.jpg';
-      await sync.enqueueImage(
-        kind: 'expense',
-        storagePath: imagePath,
-        bytes: imageBytes,
-        linkedOpId: opId,
-      );
-    }
+    final imagePath = imageBytes != null && !demoMode && business != null
+        ? '${business!.id}/expenses/$opId.jpg'
+        : null;
     expenses = [
       Expense(
         id: opId,
@@ -1047,6 +1093,16 @@ extension OhdaOps on AppController {
       ),
       ...expenses,
     ];
+    // Optimistic: المصروف نفسه يظهر قبل طابور الصورة وطابور العملية.
+    refreshUi();
+    if (imageBytes != null && imagePath != null) {
+      await sync.enqueueImage(
+        kind: 'expense',
+        storagePath: imagePath,
+        bytes: imageBytes,
+        linkedOpId: opId,
+      );
+    }
     await sync.enqueue(
       type: SyncOpTypes.expense,
       clientOpId: opId,
@@ -1064,6 +1120,22 @@ extension OhdaOps on AppController {
   }
 
   Future<String?> createStockAlert({
+    required Product product,
+    required int quantityLeftPieces,
+    String? note,
+  }) async {
+    if (!beginAction('stock-alert-create-${product.id}', 'تنبيه نقص للمدير')) {
+      return 'جارٍ التأكيد… استنى لحظة';
+    }
+    try {
+      return await _createStockAlertInner(
+          product: product, quantityLeftPieces: quantityLeftPieces, note: note);
+    } finally {
+      endAction('stock-alert-create-${product.id}');
+    }
+  }
+
+  Future<String?> _createStockAlertInner({
     required Product product,
     required int quantityLeftPieces,
     String? note,
@@ -1089,6 +1161,7 @@ extension OhdaOps on AppController {
     stockAlerts = existingOpen.isNotEmpty
         ? stockAlerts.map((a) => a.id == alert.id ? alert : a).toList()
         : [alert, ...stockAlerts];
+    refreshUi(); // Optimistic: المحلي ظهر قبل كتابة الطابور
     await sync.enqueue(
       type: SyncOpTypes.stockAlert,
       clientOpId: opId,
@@ -1135,6 +1208,7 @@ extension OhdaOps on AppController {
         ...ledger,
       ];
     }
+    refreshUi(); // Optimistic: المحلي ظهر قبل كتابة الطابور
     await sync.enqueue(
       type: SyncOpTypes.debtAdjust,
       clientOpId: opId,
@@ -1204,16 +1278,30 @@ extension OhdaOps on AppController {
       return null;
     }
     if (!isNew) {
-      // تعديل موجود: المدير أو منشئه (RLS) — مباشر أونلاين
-      try {
-        await OhdaRepository(_sb!).updateCustomer(customer);
-        await _loadFromSupabase();
-        return null;
-      } on PostgrestException catch (e) {
-        return 'ما قدرناش نحفظ العميل: ${e.message}';
-      } catch (_) {
-        return 'تعديل العميل محتاج اتصال';
-      }
+      // تعديل موجود: يظهر محليًا فورًا، والسيرفر يؤكد في الخلفية.
+      final oldCustomers = customers;
+      return runOptimistic(
+        key: 'customer-edit-${customer.id}',
+        label: 'تعديل العميل',
+        apply: () {
+          customers = customers
+              .map((c) => c.id == customer.id ? customer : c)
+              .toList()
+            ..sort((a, b) => a.routeOrder.compareTo(b.routeOrder));
+        },
+        rollback: () => customers = oldCustomers,
+        confirm: () async {
+          try {
+            await OhdaRepository(_sb!).updateCustomer(customer);
+            await _loadFromSupabase();
+            return null;
+          } on PostgrestException catch (e) {
+            return e.message;
+          } catch (_) {
+            return 'تعديل العميل محتاج اتصال';
+          }
+        },
+      );
     }
     final customerId = SyncService.newClientOpId();
     final saved = Customer(
@@ -1233,6 +1321,7 @@ extension OhdaOps on AppController {
     );
     customers = [...customers, saved]
       ..sort((a, b) => a.routeOrder.compareTo(b.routeOrder));
+    refreshUi(); // Optimistic: المحلي ظهر قبل كتابة الطابور
     await sync.enqueue(
       type: SyncOpTypes.customer,
       clientOpId: customerId,
@@ -1281,15 +1370,45 @@ extension OhdaOps on AppController {
       await _afterLocalOp();
       return null;
     }
-    try {
-      await OhdaRepository(_sb!).upsertProductUnit(business!.id, normalized);
-      await _loadFromSupabase();
-      return null;
-    } on PostgrestException catch (e) {
-      return 'ما قدرناش نحفظ الوحدة: ${e.message}';
-    } catch (_) {
-      return 'حفظ الوحدة محتاج اتصال';
-    }
+    final oldUnits = productUnits;
+    final localUnit = normalized.isSynthetic || normalized.id.isEmpty
+        ? ProductUnit(
+            id: 'pending-${newId()}',
+            productId: normalized.productId,
+            unitName: normalized.unitName,
+            piecesPerUnit: normalized.piecesPerUnit,
+            pricePiasters: normalized.pricePiasters,
+            active: normalized.active,
+            unitKind: normalized.unitKind,
+            piecesPerCarton: normalized.piecesPerCarton,
+            dozensPerCarton: normalized.dozensPerCarton,
+          )
+        : normalized;
+    return runOptimistic(
+      key: 'product-unit-${normalized.productId}-${normalized.unitKind}',
+      label: 'حفظ وحدة المنتج',
+      apply: () {
+        final i = productUnits.indexWhere((u) =>
+            u.productId == localUnit.productId &&
+            u.unitKind == localUnit.unitKind);
+        productUnits = i >= 0
+            ? (List<ProductUnit>.of(productUnits)..[i] = localUnit)
+            : [...productUnits, localUnit];
+      },
+      rollback: () => productUnits = oldUnits,
+      confirm: () async {
+        try {
+          await OhdaRepository(_sb!)
+              .upsertProductUnit(business!.id, normalized);
+          await _loadFromSupabase();
+          return null;
+        } on PostgrestException catch (e) {
+          return e.message;
+        } catch (_) {
+          return 'حفظ الوحدة محتاج اتصال';
+        }
+      },
+    );
   }
 
   Future<String?> reviewExpense(Expense expense, bool approve) async {
@@ -1303,13 +1422,26 @@ extension OhdaOps on AppController {
       await _afterLocalOp();
       return null;
     }
-    try {
-      await OhdaRepository(_sb!).reviewExpense(expense.id, approve);
-      await _loadFromSupabase();
-      return null;
-    } catch (_) {
-      return 'ما قدرناش نراجع المصروف';
-    }
+    final oldExpenses = expenses;
+    return runOptimistic(
+      key: 'expense-review-${expense.id}',
+      label: approve ? 'اعتماد المصروف' : 'رفض المصروف',
+      apply: () => expenses = expenses
+          .map((e) => e.id == expense.id
+              ? e.copyWith(status: approve ? 'approved' : 'rejected')
+              : e)
+          .toList(),
+      rollback: () => expenses = oldExpenses,
+      confirm: () async {
+        try {
+          await OhdaRepository(_sb!).reviewExpense(expense.id, approve);
+          await _loadFromSupabase();
+          return null;
+        } catch (_) {
+          return 'ما قدرناش نراجع المصروف';
+        }
+      },
+    );
   }
 
   Future<String?> setStockAlertStatus(StockAlert alert, String status) async {
@@ -1333,13 +1465,34 @@ extension OhdaOps on AppController {
       await _afterLocalOp();
       return null;
     }
-    try {
-      await OhdaRepository(_sb!).setStockAlertStatus(alert.id, status);
-      await _loadFromSupabase();
-      return null;
-    } catch (_) {
-      return 'ما قدرناش نحدّث التنبيه';
-    }
+    final oldAlerts = stockAlerts;
+    StockAlert withStatus(StockAlert a) => StockAlert(
+        id: a.id,
+        repId: a.repId,
+        productId: a.productId,
+        productName: a.productName,
+        unitName: a.unitName,
+        quantityLeftPieces: a.quantityLeftPieces,
+        note: a.note,
+        status: status,
+        clientOpId: a.clientOpId,
+        createdAt: a.createdAt);
+    return runOptimistic(
+      key: 'stock-alert-${alert.id}',
+      label: 'تحديث تنبيه النقص',
+      apply: () => stockAlerts =
+          stockAlerts.map((a) => a.id == alert.id ? withStatus(a) : a).toList(),
+      rollback: () => stockAlerts = oldAlerts,
+      confirm: () async {
+        try {
+          await OhdaRepository(_sb!).setStockAlertStatus(alert.id, status);
+          await _loadFromSupabase();
+          return null;
+        } catch (_) {
+          return 'ما قدرناش نحدّث التنبيه';
+        }
+      },
+    );
   }
 
   // ---------- بيانات تجريبية (قطع + قروش) ----------

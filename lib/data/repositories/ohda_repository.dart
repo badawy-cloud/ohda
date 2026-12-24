@@ -171,6 +171,46 @@ class OhdaRepository {
     });
   }
 
+  /// تعديل تفاصيل المنتج ووحداته ذريًا — مدير/سوبر فقط عبر RPC.
+  /// الأسعار الجديدة للعمليات الجديدة فقط؛ المخزون بالقطعة لا يتغير.
+  Future<Map<String, dynamic>> updateProductDetails({
+    required String businessId,
+    required String productId,
+    required String name,
+    required String code,
+    String? category,
+    String? barcode,
+    required String baseUnit,
+    required bool active,
+    required int piecePricePiasters,
+    int? dozenPricePiasters,
+    required bool dozenActive,
+    int? cartonPricePiasters,
+    required bool cartonActive,
+    int? piecesPerCarton,
+    double? dozensPerCarton,
+  }) async {
+    final res = await sb.rpc('update_product_details', params: {
+      'p_business_id': businessId,
+      'p_product_id': productId,
+      'p_name': name,
+      'p_sku': code,
+      'p_category': category,
+      'p_barcode': barcode,
+      'p_base_unit': baseUnit,
+      'p_active': active,
+      'p_piece_price_piasters': piecePricePiasters,
+      'p_dozen_price_piasters': dozenPricePiasters,
+      'p_dozen_active': dozenActive,
+      'p_carton_price_piasters': cartonPricePiasters,
+      'p_carton_active': cartonActive,
+      'p_pieces_per_carton': piecesPerCarton,
+      'p_dozens_per_carton': dozensPerCarton,
+      'p_client_created_at': DateTime.now().toUtc().toIso8601String(),
+    });
+    return Map<String, dynamic>.from(res as Map);
+  }
+
   /// إلغاء طلب توصيل معلّق (مدير/سوبر) — المندوب يشوفه ملغيًا ولا يسلّمه.
   Future<void> cancelDeliveryOrder(String deliveryId) async {
     await sb

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'shared_widgets/app_widgets.dart';
 import 'store.dart';
 import 'updates.dart';
 import 'widgets.dart';
@@ -639,10 +640,12 @@ class AdminReleasesSection extends StatelessWidget {
       children: [
         SectionTitle(
           'إصدارات التطبيق والتحديثات',
-          action: FilledButton.tonalIcon(
+          action: BusyFilledButton(
+            busy: c.isBusyPrefix('app-release-'),
             onPressed: () => _editRelease(context),
             icon: const Icon(Icons.add),
-            label: const Text('إصدار'),
+            label:
+                Text(c.isBusyPrefix('app-release-') ? 'جارٍ التأكيد' : 'إصدار'),
           ),
         ),
         if (c.appReleases.isEmpty)
@@ -669,10 +672,13 @@ class AdminReleasesSection extends StatelessWidget {
                 ),
                 subtitle: Text(
                   'أقل مدعوم ${release.minSupportedVersion?.full ?? 'غير محدد'}'
-                  ' • ${fmtBytes(release.sizeBytes)}\n${release.downloadUrl}',
+                  ' • ${fmtBytes(release.sizeBytes)}\n${release.downloadUrl}'
+                  '${c.isBusy('app-release-${release.version.full}') || c.isBusy('app-release-delete-${release.id}') ? '\nجارٍ التأكيد' : ''}',
                 ),
                 isThreeLine: true,
                 trailing: PopupMenuButton<String>(
+                  enabled: !c.isBusy('app-release-${release.version.full}') &&
+                      !c.isBusy('app-release-delete-${release.id}'),
                   onSelected: (value) async {
                     if (value == 'edit') {
                       await _editRelease(context, release);

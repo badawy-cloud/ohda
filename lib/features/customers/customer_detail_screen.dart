@@ -230,7 +230,8 @@ class CustomerDetailScreen extends ConsumerWidget {
                       if (!o.isCancelled &&
                           sameDay(o.createdAt, cairoNow()) &&
                           !c.closingSubmittedToday(o.repId))
-                        IconButton(
+                        BusyIconButton(
+                          busy: c.isBusy('order-cancel-${o.id}'),
                           tooltip: 'إلغاء الطلب (نفس اليوم قبل التقفيل)',
                           icon: const Icon(Icons.cancel_outlined),
                           onPressed: () async {
@@ -278,55 +279,62 @@ class CustomerDetailScreen extends ConsumerWidget {
     final amount = TextEditingController(
         text: piastersToText(customer.currentDebtPiasters));
     final note = TextEditingController();
+    var busy = false;
     final done = await showAppSheet<bool>(
       context,
-      Padding(
-        padding: const EdgeInsetsDirectional.fromSTEB(20, 8, 20, 20),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text('تعديل دين — ${customer.name}',
-                style: Theme.of(context).textTheme.titleLarge),
-            Text('الدين الحالي ${fmtMoney2(customer.currentDebtPiasters)} — '
-                'اكتب الدين الجديد كله، والتغيير بيتسجل في الدفتر.'),
-            const SizedBox(height: 14),
-            TextField(
-              controller: amount,
-              keyboardType: const TextInputType.numberWithOptions(
-                  decimal: true, signed: true),
-              decoration: const InputDecoration(
-                  labelText: 'الدين الجديد', suffixText: 'ج'),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-                controller: note,
-                decoration: const InputDecoration(labelText: 'السبب')),
-            const SizedBox(height: 18),
-            FilledButton(
-              onPressed: () async {
-                final value = parsePiasters(amount.text);
-                if (value == null) {
-                  showAppMsg(context, 'اكتب مبلغ صحيح', error: true);
-                  return;
-                }
-                final err = await c.adjustCustomerDebt(
-                  customer: customer,
-                  newDebtPiasters: value,
-                  note: note.text.trim().isEmpty ? null : note.text.trim(),
-                );
-                if (!context.mounted) return;
-                if (err != null) {
-                  showAppMsg(context, err, error: true);
-                } else {
-                  Navigator.pop(context, true);
-                }
-              },
-              child: const Text('سجّل التعديل'),
-            ),
-          ],
-        ),
-      ),
+      StatefulBuilder(builder: (ctx, setState) {
+        return Padding(
+          padding: const EdgeInsetsDirectional.fromSTEB(20, 8, 20, 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text('تعديل دين — ${customer.name}',
+                  style: Theme.of(context).textTheme.titleLarge),
+              Text('الدين الحالي ${fmtMoney2(customer.currentDebtPiasters)} — '
+                  'اكتب الدين الجديد كله، والتغيير بيتسجل في الدفتر.'),
+              const SizedBox(height: 14),
+              TextField(
+                controller: amount,
+                keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true, signed: true),
+                decoration: const InputDecoration(
+                    labelText: 'الدين الجديد', suffixText: 'ج'),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                  controller: note,
+                  decoration: const InputDecoration(labelText: 'السبب')),
+              const SizedBox(height: 18),
+              BusyFilledButton(
+                busy: busy,
+                onPressed: () async {
+                  final value = parsePiasters(amount.text);
+                  if (value == null) {
+                    showAppMsg(ctx, 'اكتب مبلغ صحيح', error: true);
+                    return;
+                  }
+                  setState(() => busy = true);
+                  final err = await c.adjustCustomerDebt(
+                    customer: customer,
+                    newDebtPiasters: value,
+                    note: note.text.trim().isEmpty ? null : note.text.trim(),
+                  );
+                  if (!ctx.mounted) return;
+                  setState(() => busy = false);
+                  if (err != null) {
+                    showAppMsg(ctx, err, error: true);
+                  } else {
+                    Navigator.pop(ctx, true);
+                  }
+                },
+                icon: const Icon(Icons.tune_outlined),
+                label: Text(busy ? 'جارٍ التأكيد…' : 'سجّل التعديل'),
+              ),
+            ],
+          ),
+        );
+      }),
     );
     if (done == true && context.mounted) showAppMsg(context, 'اتسجل التعديل');
   }

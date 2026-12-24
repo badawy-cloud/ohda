@@ -12,6 +12,7 @@ import '../../core/utils/responsive.dart';
 import '../../data/models/customer.dart';
 import '../../data/models/orders.dart';
 import '../../shared_widgets/app_widgets.dart';
+import '../my_stock/product_edit_sheet.dart';
 
 class CreateDeliveryScreen extends ConsumerStatefulWidget {
   final Customer? customer;
@@ -154,8 +155,9 @@ class _State extends ConsumerState<CreateDeliveryScreen> {
               ),
             ),
             const SizedBox(width: 12),
-            FilledButton.icon(
-              onPressed: busy || items.isEmpty
+            BusyFilledButton(
+              busy: busy,
+              onPressed: items.isEmpty
                   ? null
                   : () async {
                       final customer = customerId == null
@@ -187,7 +189,7 @@ class _State extends ConsumerState<CreateDeliveryScreen> {
                       }
                     },
               icon: const Icon(Icons.local_shipping_outlined),
-              label: const Text('إنشاء الطلب'),
+              label: Text(busy ? 'جارٍ التأكيد…' : 'إنشاء الطلب'),
             ),
           ],
         ),
@@ -212,11 +214,33 @@ class _State extends ConsumerState<CreateDeliveryScreen> {
             Row(
               children: [
                 Expanded(
-                    child: Text(product.name,
+                    child: Text('${product.displayCode} • ${product.name}',
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                         style: Theme.of(context).textTheme.titleMedium)),
-                Text(fmtMoney2(unit.pricePiasters)),
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Text(fmtMoney2(unit.pricePiasters)),
+                    if (c.isManager)
+                      BusyTextButton(
+                        busy: c.isBusy('product-edit-${product.id}'),
+                        onPressed: c.actionsLocked
+                            ? null
+                            : () async {
+                                final done = await showProductEditSheet(
+                                    context, product);
+                                if (done == true && context.mounted) {
+                                  showAppMsg(context, 'اتحفظ تعديل المنتج');
+                                }
+                              },
+                        icon: const Icon(Icons.edit_outlined, size: 18),
+                        label: Text(c.isBusy('product-edit-${product.id}')
+                            ? 'جارٍ التأكيد'
+                            : 'تعديل'),
+                      ),
+                  ],
+                ),
               ],
             ),
             const SizedBox(height: 8),

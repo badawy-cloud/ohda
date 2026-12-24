@@ -6,6 +6,8 @@ import 'core/utils/money.dart';
 import 'models.dart';
 import 'store.dart';
 import 'features/help/usage_guide_screen.dart';
+import 'features/my_stock/product_edit_sheet.dart';
+import 'shared_widgets/app_widgets.dart';
 import 'update_ui.dart';
 import 'widgets.dart';
 
@@ -47,8 +49,11 @@ class _AuthScreenState extends State<AuthScreen> {
   }
 
   Future<void> _forgot() async {
+    if (busy) return;
+    setState(() => busy = true);
     final err = await widget.c.resetPassword(email.text);
     if (!mounted) return;
+    setState(() => busy = false);
     showMsg(context, err ?? 'بعتنا رابط تغيير الباسورد على إيميلك',
         error: err != null);
   }
@@ -79,8 +84,9 @@ class _AuthScreenState extends State<AuthScreen> {
                       'عربية المندوب وحساب المورد في مكان واحد، من غير كراسة سجلات',
                       textAlign: TextAlign.center),
                   const SizedBox(height: 28),
-                  OutlinedButton.icon(
-                    onPressed: busy ? null : _google,
+                  BusyOutlinedButton(
+                    busy: busy,
+                    onPressed: _google,
                     icon: const CircleAvatar(
                       radius: 13,
                       backgroundColor: Colors.white,
@@ -89,9 +95,7 @@ class _AuthScreenState extends State<AuthScreen> {
                               color: Color(0xFF4285F4),
                               fontWeight: FontWeight.bold)),
                     ),
-                    label: const Text('متابعة بحساب جوجل'),
-                    style: OutlinedButton.styleFrom(
-                        minimumSize: const Size(0, 54)),
+                    label: Text(busy ? 'جارٍ التأكيد…' : 'متابعة بحساب جوجل'),
                   ),
                   const Padding(
                     padding: EdgeInsets.symmetric(vertical: 18),
@@ -138,16 +142,20 @@ class _AuthScreenState extends State<AuthScreen> {
                           child: const Text('نسيت الباسورد؟')),
                     ),
                   const SizedBox(height: 8),
-                  FilledButton(
-                    onPressed: busy ? null : _submit,
-                    child: Text(busy
-                        ? 'لحظة…'
+                  BusyFilledButton(
+                    busy: busy,
+                    onPressed: _submit,
+                    icon: const Icon(Icons.login_outlined),
+                    label: Text(busy
+                        ? 'جارٍ التأكيد…'
                         : isSignUp
                             ? 'اعمل حساب'
                             : 'سجّل دخول'),
                   ),
                   TextButton(
-                    onPressed: () => setState(() => isSignUp = !isSignUp),
+                    onPressed: busy
+                        ? null
+                        : () => setState(() => isSignUp = !isSignUp),
                     child: Text(isSignUp
                         ? 'عندي حساب، سجّل دخول'
                         : 'لسه جديد؟ اعمل حساب'),
@@ -235,12 +243,14 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                         decoration: const InputDecoration(
                             labelText: 'اسم النشاط / المخزن')),
                     const SizedBox(height: 12),
-                    FilledButton(
-                      onPressed: busy
-                          ? null
-                          : () => _run(() => widget.c.createBusiness(
-                              bizName.text.trim(), name.text.trim())),
-                      child: const Text('اعمل النشاط'),
+                    BusyFilledButton(
+                      busy: busy || widget.c.isBusy('create-business'),
+                      onPressed: () => _run(() => widget.c.createBusiness(
+                          bizName.text.trim(), name.text.trim())),
+                      icon: const Icon(Icons.storefront_outlined),
+                      label: Text(busy || widget.c.isBusy('create-business')
+                          ? 'جارٍ التأكيد…'
+                          : 'اعمل النشاط'),
                     ),
                   ],
                 ),
@@ -263,19 +273,25 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                     decoration: const InputDecoration(labelText: 'كود الدعوة'),
                   ),
                   const SizedBox(height: 12),
-                  FilledButton.tonal(
-                    onPressed: busy
-                        ? null
-                        : () => _run(() =>
-                            widget.c.joinBusiness(code.text, name.text.trim())),
-                    child: const Text('انضم للنشاط'),
+                  BusyFilledButton(
+                    busy: busy || widget.c.isBusy('join-business'),
+                    onPressed: () => _run(() =>
+                        widget.c.joinBusiness(code.text, name.text.trim())),
+                    icon: const Icon(Icons.key_outlined),
+                    label: Text(busy || widget.c.isBusy('join-business')
+                        ? 'جارٍ التأكيد…'
+                        : 'انضم للنشاط'),
                   ),
                 ],
               ),
             ),
           ),
-          TextButton(
-              onPressed: widget.c.signOut, child: const Text('تسجيل خروج')),
+          BusyTextButton(
+              busy: widget.c.signingOut,
+              onPressed: widget.c.signOut,
+              icon: const Icon(Icons.logout),
+              label:
+                  Text(widget.c.signingOut ? 'جارٍ التأكيد…' : 'تسجيل خروج')),
         ],
       ),
     );
@@ -300,7 +316,11 @@ class _ShellState extends State<Shell> {
         appBar: AppBar(
           title: const Text('عهدة — إدارة المنصة'),
           actions: [
-            IconButton(icon: const Icon(Icons.logout), onPressed: c.signOut),
+            BusyIconButton(
+                busy: c.signingOut,
+                tooltip: 'تسجيل خروج',
+                icon: const Icon(Icons.logout),
+                onPressed: c.signOut),
           ],
         ),
         body: AdminPage(c: c),
@@ -610,9 +630,13 @@ class LoadTile extends StatelessWidget {
                         fontWeight: FontWeight.bold, fontSize: 16),
                   ),
                 ),
-                Chip(
-                    label: Text(load.status.label),
-                    visualDensity: VisualDensity.compact),
+                if (c.isBusy('load-confirm-${load.id}') ||
+                    c.isBusy('load-cancel-${load.id}'))
+                  const PendingConfirmationChip()
+                else
+                  Chip(
+                      label: Text(load.status.label),
+                      visualDensity: VisualDensity.compact),
               ],
             ),
             Text('${fmtDate(load.createdAt)} • ${fmtTime(load.createdAt)}',
@@ -633,7 +657,8 @@ class LoadTile extends StatelessWidget {
               Text('ملاحظة: ${load.note}'),
             if (canConfirm) ...[
               const SizedBox(height: 10),
-              FilledButton.icon(
+              BusyFilledButton(
+                busy: c.isBusy('load-confirm-${load.id}'),
                 onPressed: () async {
                   final ok = await confirmDialog(
                       context,
@@ -649,13 +674,16 @@ class LoadTile extends StatelessWidget {
                   }
                 },
                 icon: const Icon(Icons.check),
-                label: const Text('استلمت التحميل'),
+                label: Text(c.isBusy('load-confirm-${load.id}')
+                    ? 'جارٍ التأكيد…'
+                    : 'استلمت التحميل'),
               ),
             ],
             if (canCancel)
               Align(
                 alignment: AlignmentDirectional.centerEnd,
-                child: TextButton(
+                child: BusyTextButton(
+                  busy: c.isBusy('load-cancel-${load.id}'),
                   onPressed: () async {
                     final ok = await confirmDialog(
                         context,
@@ -668,7 +696,10 @@ class LoadTile extends StatelessWidget {
                       showMsg(context, err, error: true);
                     }
                   },
-                  child: const Text('إلغاء التحميل'),
+                  icon: const Icon(Icons.cancel_outlined),
+                  label: Text(c.isBusy('load-cancel-${load.id}')
+                      ? 'جارٍ التأكيد'
+                      : 'إلغاء التحميل'),
                 ),
               ),
           ],
@@ -821,6 +852,7 @@ class MovementTile extends StatelessWidget {
           if (m.paymentType == 'cash') 'نقدي',
           if (m.paymentType == 'credit') 'آجل',
           if (m.pendingSync) 'مستنية مزامنة',
+          if (c.isBusy('movement-reverse-${m.id}')) 'جارٍ التأكيد',
           if (reversed) 'ملغاة بحركة عكسية',
         ].join(' • ')),
         trailing: Column(
@@ -831,9 +863,11 @@ class MovementTile extends StatelessWidget {
                 style:
                     const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
             if (m.totalPiastersCalc > 0) Text(fmtMoney(m.totalPiastersCalc)),
+            if (c.isBusy('movement-reverse-${m.id}'))
+              const PendingConfirmationChip(),
           ],
         ),
-        onTap: canReverse
+        onTap: canReverse && !c.isBusy('movement-reverse-${m.id}')
             ? () async {
                 final ok = await confirmDialog(
                     context,
@@ -980,35 +1014,33 @@ class _RecordMovementPageState extends State<RecordMovementPage> {
                 decoration:
                     const InputDecoration(labelText: 'ملاحظة (اختياري)')),
             const SizedBox(height: 20),
-            FilledButton.icon(
-              onPressed: busy
-                  ? null
-                  : () async {
-                      setState(() => busy = true);
-                      final err = await c.recordMovement(
-                        repId: repId,
-                        product: product!,
-                        type: type,
-                        quantity: qty,
-                        paymentType: null,
-                        customerName: customer.text.trim().isEmpty
-                            ? null
-                            : customer.text.trim(),
-                        note:
-                            note.text.trim().isEmpty ? null : note.text.trim(),
-                        amountPiasters: null,
-                      );
-                      if (!context.mounted) return;
-                      setState(() => busy = false);
-                      if (err != null) {
-                        showMsg(context, err, error: true);
-                      } else {
-                        showMsg(context, 'اتسجلت ${type.label}');
-                        Navigator.pop(context);
-                      }
-                    },
+            BusyFilledButton(
+              busy: busy,
+              onPressed: () async {
+                setState(() => busy = true);
+                final err = await c.recordMovement(
+                  repId: repId,
+                  product: product!,
+                  type: type,
+                  quantity: qty,
+                  paymentType: null,
+                  customerName: customer.text.trim().isEmpty
+                      ? null
+                      : customer.text.trim(),
+                  note: note.text.trim().isEmpty ? null : note.text.trim(),
+                  amountPiasters: null,
+                );
+                if (!context.mounted) return;
+                setState(() => busy = false);
+                if (err != null) {
+                  showMsg(context, err, error: true);
+                } else {
+                  showMsg(context, 'اتسجلت ${type.label}');
+                  Navigator.pop(context);
+                }
+              },
               icon: const Icon(Icons.check),
-              label: Text('سجّل ${type.label}'),
+              label: Text(busy ? 'جارٍ التأكيد…' : 'سجّل ${type.label}'),
             ),
           ],
         ],
@@ -1122,8 +1154,9 @@ class _CreateLoadPageState extends State<CreateLoadPage> {
               controller: note,
               decoration: const InputDecoration(labelText: 'ملاحظة (اختياري)')),
           const SizedBox(height: 20),
-          FilledButton.icon(
-            onPressed: busy || rep == null || selected.isEmpty
+          BusyFilledButton(
+            busy: busy,
+            onPressed: rep == null || selected.isEmpty
                 ? null
                 : () async {
                     setState(() => busy = true);
@@ -1157,9 +1190,11 @@ class _CreateLoadPageState extends State<CreateLoadPage> {
                     }
                   },
             icon: const Icon(Icons.local_shipping_outlined),
-            label: Text(selected.isEmpty
-                ? 'اختار كميات الأول'
-                : 'ابعت التحميل (${selected.length} صنف)'),
+            label: Text(busy
+                ? 'جارٍ التأكيد…'
+                : selected.isEmpty
+                    ? 'اختار كميات الأول'
+                    : 'ابعت التحميل (${selected.length} صنف)'),
           ),
         ],
       ),
@@ -1227,7 +1262,8 @@ class ClosingPage extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 16),
-        FilledButton.icon(
+        BusyFilledButton(
+          busy: c.isBusyPrefix('closing-submit-'),
           onPressed: () async {
             final noteCtrl = TextEditingController();
             final ok = await showDialog<bool>(
@@ -1259,7 +1295,9 @@ class ClosingPage extends StatelessWidget {
             }
           },
           icon: const Icon(Icons.fact_check_outlined),
-          label: const Text('اقفل اليومية وابعتها للمورد'),
+          label: Text(c.isBusyPrefix('closing-submit-')
+              ? 'جارٍ التأكيد…'
+              : 'اقفل اليومية وابعتها للمورد'),
         ),
         const SectionTitle('إقفالاتي اللي فاتت'),
         if (mine.isEmpty)
@@ -1318,9 +1356,12 @@ class ClosingTile extends StatelessWidget {
                       avatar: Icon(Icons.warning_amber_outlined, size: 16),
                       label: Text('يحتاج إعادة اعتماد'),
                       visualDensity: VisualDensity.compact),
-                Chip(
-                    label: Text(closing.status.label),
-                    visualDensity: VisualDensity.compact),
+                if (c.isBusy('closing-review-${closing.id}'))
+                  const PendingConfirmationChip()
+                else
+                  Chip(
+                      label: Text(closing.status.label),
+                      visualDensity: VisualDensity.compact),
               ],
             ),
             Text('محمّل ${fmtQty(_t('loaded'))} • مباع ${fmtQty(_t('sold'))} • '
@@ -1339,7 +1380,8 @@ class ClosingTile extends StatelessWidget {
               Row(
                 children: [
                   Expanded(
-                    child: FilledButton.icon(
+                    child: BusyFilledButton(
+                      busy: c.isBusy('closing-review-${closing.id}'),
                       onPressed: () async {
                         final err = await c.reviewClosing(closing, true, null);
                         if (context.mounted) {
@@ -1348,12 +1390,15 @@ class ClosingTile extends StatelessWidget {
                         }
                       },
                       icon: const Icon(Icons.check),
-                      label: const Text('اعتماد'),
+                      label: Text(c.isBusy('closing-review-${closing.id}')
+                          ? 'جارٍ التأكيد'
+                          : 'اعتماد'),
                     ),
                   ),
                   const SizedBox(width: 10),
                   Expanded(
-                    child: OutlinedButton.icon(
+                    child: BusyOutlinedButton(
+                      busy: c.isBusy('closing-review-${closing.id}'),
                       onPressed: () async {
                         final noteCtrl = TextEditingController();
                         final ok = await showDialog<bool>(
@@ -1386,7 +1431,9 @@ class ClosingTile extends StatelessWidget {
                         }
                       },
                       icon: const Icon(Icons.undo),
-                      label: const Text('إرجاع بملاحظة'),
+                      label: Text(c.isBusy('closing-review-${closing.id}')
+                          ? 'جارٍ التأكيد'
+                          : 'إرجاع بملاحظة'),
                     ),
                   ),
                 ],
@@ -1510,18 +1557,22 @@ class MorePage extends StatelessWidget {
               leading: const Icon(Icons.key_outlined),
               title: const Text('اعمل كود دعوة جديد'),
               subtitle: const Text('للمدير فقط — مرة واحدة وصالح 48 ساعة'),
-              trailing: FilledButton.tonalIcon(
+              trailing: BusyFilledButton(
+                busy: c.isBusy('create-invite'),
                 onPressed: () => _createInvite(context),
                 icon: const Icon(Icons.add),
-                label: const Text('كود جديد'),
+                label: Text(
+                    c.isBusy('create-invite') ? 'جارٍ التأكيد' : 'كود جديد'),
               ),
             ),
           ),
           SectionTitle('الموزعون / المناديب',
-              action: FilledButton.tonalIcon(
+              action: BusyFilledButton(
+                busy: c.isBusy('create-invite'),
                 onPressed: () => _createInvite(context),
                 icon: const Icon(Icons.key_outlined),
-                label: const Text('دعوة'),
+                label:
+                    Text(c.isBusy('create-invite') ? 'جارٍ التأكيد' : 'دعوة'),
               )),
           if (c.reps.isEmpty && c.pendingRepInvites.isEmpty)
             const EmptyState(
@@ -1536,17 +1587,24 @@ class MorePage extends StatelessWidget {
                       const CircleAvatar(child: Icon(Icons.person_outline)),
                   title: Text(r.displayName,
                       style: const TextStyle(fontWeight: FontWeight.bold)),
-                  subtitle: Text(r.active ? 'نشط' : 'موقوف'),
+                  subtitle: Text(
+                      c.isBusyPrefix('admin-manager_set_rep_active-${r.userId}')
+                          ? 'جارٍ التأكيد'
+                          : (r.active ? 'نشط' : 'موقوف')),
                   trailing: Switch(
                     value: r.active,
-                    onChanged: (v) async {
-                      final err = await c.managerSetRepActive(r.userId, v);
-                      if (context.mounted) {
-                        showMsg(context,
-                            err ?? (v ? 'اتفعّل الموزع' : 'اتوقف الموزع'),
-                            error: err != null);
-                      }
-                    },
+                    onChanged: c.isBusyPrefix(
+                            'admin-manager_set_rep_active-${r.userId}')
+                        ? null
+                        : (v) async {
+                            final err =
+                                await c.managerSetRepActive(r.userId, v);
+                            if (context.mounted) {
+                              showMsg(context,
+                                  err ?? (v ? 'اتفعّل الموزع' : 'اتوقف الموزع'),
+                                  error: err != null);
+                            }
+                          },
                   ),
                 ),
               ),
@@ -1559,7 +1617,10 @@ class MorePage extends StatelessWidget {
                       ? 'دعوة معلقة — لسه ما سجلش'
                       : 'اتفعّلت الدعوة'),
                   trailing: inv['pending'] == true
-                      ? IconButton(
+                      ? BusyIconButton(
+                          busy: c.isBusyPrefix(
+                              'admin-manager_cancel_rep_invite-${inv['id']}'),
+                          tooltip: 'إلغاء الدعوة',
                           icon: const Icon(Icons.close),
                           onPressed: () async {
                             final err = await c
@@ -1576,10 +1637,13 @@ class MorePage extends StatelessWidget {
           ],
           SectionTitle('المنتجات',
               action: c.isSuperAdmin
-                  ? FilledButton.tonalIcon(
+                  ? BusyFilledButton(
+                      busy: c.isBusyPrefix('product-add-'),
                       onPressed: () => _addProduct(context),
                       icon: const Icon(Icons.add),
-                      label: const Text('منتج (سوبر)'),
+                      label: Text(c.isBusyPrefix('product-add-')
+                          ? 'جارٍ التأكيد'
+                          : 'منتج (سوبر)'),
                     )
                   : null),
           if (c.products.isEmpty)
@@ -1596,16 +1660,36 @@ class MorePage extends StatelessWidget {
                       style: const TextStyle(fontWeight: FontWeight.bold)),
                   subtitle: Text(
                       '${p.unit}${p.salePricePiasters != null ? ' • ${fmtMoney(p.salePricePiasters!)}' : ' • من غير سعر'}'),
-                  trailing: c.isSuperAdmin
-                      ? Switch(
-                          value: p.active,
-                          onChanged: (v) async {
-                            final err = await c.setProductActive(p, v);
-                            if (context.mounted && err != null) {
-                              showMsg(context, err, error: true);
-                            }
-                          },
-                        )
+                  trailing: c.isManager
+                      ? Row(mainAxisSize: MainAxisSize.min, children: [
+                          BusyTextButton(
+                            busy: c.isBusy('product-edit-${p.id}'),
+                            onPressed: c.actionsLocked
+                                ? null
+                                : () async {
+                                    final done =
+                                        await showProductEditSheet(context, p);
+                                    if (done == true && context.mounted) {
+                                      showMsg(context, 'اتحفظ تعديل المنتج');
+                                    }
+                                  },
+                            icon: const Icon(Icons.edit_outlined, size: 18),
+                            label: Text(c.isBusy('product-edit-${p.id}')
+                                ? 'جارٍ التأكيد'
+                                : 'تعديل'),
+                          ),
+                          Switch(
+                            value: p.active,
+                            onChanged: c.isBusy('product-edit-${p.id}')
+                                ? null
+                                : (v) async {
+                                    final err = await c.setProductActive(p, v);
+                                    if (context.mounted && err != null) {
+                                      showMsg(context, err, error: true);
+                                    }
+                                  },
+                          ),
+                        ])
                       : null,
                 ),
               ),
@@ -1659,12 +1743,20 @@ class MorePage extends StatelessWidget {
         Card(
           child: ListTile(
             leading: const Icon(Icons.logout),
-            title: const Text('تسجيل خروج'),
-            onTap: () async {
-              final ok = await confirmDialog(
-                  context, 'تسجيل خروج', 'متأكد إنك عاوز تخرج؟', 'خروج');
-              if (ok) await c.signOut();
-            },
+            title: Text(c.signingOut ? 'جارٍ التأكيد…' : 'تسجيل خروج'),
+            trailing: c.signingOut
+                ? const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2.4))
+                : null,
+            onTap: c.signingOut
+                ? null
+                : () async {
+                    final ok = await confirmDialog(
+                        context, 'تسجيل خروج', 'متأكد إنك عاوز تخرج؟', 'خروج');
+                    if (ok) await c.signOut();
+                  },
           ),
         ),
         const SizedBox(height: 12),
@@ -1871,9 +1963,12 @@ class _DailyPageState extends State<DailyPage> {
           ),
           if (!c.isSupplier && isToday && !approved) ...[
             const SizedBox(height: 10),
-            FilledButton.icon(
+            BusyFilledButton(
+              busy: c.isBusyPrefix('closing-submit-'),
               icon: const Icon(Icons.fact_check_outlined),
-              label: const Text('اقفل يومية النهارده وابعتها للمدير'),
+              label: Text(c.isBusyPrefix('closing-submit-')
+                  ? 'جارٍ التأكيد…'
+                  : 'اقفل يومية النهارده وابعتها للمدير'),
               onPressed: () async {
                 final noteCtrl = TextEditingController();
                 final ok = await showDialog<bool>(
@@ -2103,10 +2198,13 @@ class AdminPage extends StatelessWidget {
           ],
         ),
         SectionTitle('المديرون',
-            action: FilledButton.tonalIcon(
+            action: BusyFilledButton(
+              busy: c.isBusyPrefix('admin-admin_add_manager-'),
               onPressed: () => _addManager(context),
               icon: const Icon(Icons.person_add_outlined),
-              label: const Text('مدير'),
+              label: Text(c.isBusyPrefix('admin-admin_add_manager-')
+                  ? 'جارٍ التأكيد'
+                  : 'مدير'),
             )),
         if (pendingManagers.isEmpty)
           const Card(
@@ -2126,7 +2224,10 @@ class AdminPage extends StatelessWidget {
                 subtitle: Text(
                     '${g['business_name'] ?? 'ينشئ نشاطه بنفسه'} • ${g['pending'] == true ? 'لسه ما سجلش' : 'مفعّل'}'),
                 trailing: g['pending'] == true
-                    ? IconButton(
+                    ? BusyIconButton(
+                        busy: c.isBusyPrefix(
+                            'admin-admin_cancel_manager_grant-${g['id']}'),
+                        tooltip: 'إلغاء الدعوة',
                         icon: const Icon(Icons.close),
                         onPressed: () async {
                           final err = await c
@@ -2141,10 +2242,13 @@ class AdminPage extends StatelessWidget {
               ),
             ),
         SectionTitle('السوبر أدمن',
-            action: OutlinedButton.icon(
+            action: BusyOutlinedButton(
+              busy: c.isBusyPrefix('admin-admin_add_super_admin_email-'),
               onPressed: () => _addSuperAdmin(context),
               icon: const Icon(Icons.admin_panel_settings_outlined),
-              label: const Text('سوبر أدمن'),
+              label: Text(c.isBusyPrefix('admin-admin_add_super_admin_email-')
+                  ? 'جارٍ التأكيد'
+                  : 'سوبر أدمن'),
             )),
         const SectionTitle('النشاطات'),
         if (businesses.isEmpty)
@@ -2159,19 +2263,24 @@ class AdminPage extends StatelessWidget {
                 leading: const Icon(Icons.storefront_outlined),
                 title: Text(b['name']?.toString() ?? '',
                     style: const TextStyle(fontWeight: FontWeight.bold)),
-                subtitle: Text(
-                    '${b['members_count'] ?? ''} عضو • ${b['active'] == false ? 'موقوف' : 'نشط'}'),
+                subtitle: Text(c.isBusyPrefix(
+                        'admin-admin_set_business_active-${b['id']}')
+                    ? '${b['members_count'] ?? ''} عضو • جارٍ التأكيد'
+                    : '${b['members_count'] ?? ''} عضو • ${b['active'] == false ? 'موقوف' : 'نشط'}'),
                 trailing: Switch(
                   value: b['active'] != false,
-                  onChanged: (v) async {
-                    final err =
-                        await c.adminSetBusinessActive(b['id'].toString(), v);
-                    if (context.mounted) {
-                      showMsg(context,
-                          err ?? (v ? 'اتفعّل النشاط' : 'اتوقف النشاط'),
-                          error: err != null);
-                    }
-                  },
+                  onChanged: c.isBusyPrefix(
+                          'admin-admin_set_business_active-${b['id']}')
+                      ? null
+                      : (v) async {
+                          final err = await c.adminSetBusinessActive(
+                              b['id'].toString(), v);
+                          if (context.mounted) {
+                            showMsg(context,
+                                err ?? (v ? 'اتفعّل النشاط' : 'اتوقف النشاط'),
+                                error: err != null);
+                          }
+                        },
                 ),
               ),
             ),
@@ -2248,9 +2357,13 @@ class AdminPage extends StatelessWidget {
               runSpacing: 8,
               children: [
                 if (!isManager)
-                  FilledButton.tonalIcon(
+                  BusyFilledButton(
+                    busy: c.isBusyPrefix('admin-admin_promote_manager-$userId'),
                     icon: const Icon(Icons.arrow_upward),
-                    label: const Text('ارفع لمدير'),
+                    label: Text(
+                        c.isBusyPrefix('admin-admin_promote_manager-$userId')
+                            ? 'جارٍ التأكيد'
+                            : 'ارفع لمدير'),
                     onPressed: () async {
                       final err = await c.adminPromote(userId, businessId);
                       if (context.mounted) {
@@ -2259,9 +2372,13 @@ class AdminPage extends StatelessWidget {
                     },
                   )
                 else
-                  OutlinedButton.icon(
+                  BusyOutlinedButton(
+                    busy: c.isBusyPrefix('admin-admin_demote_manager-$userId'),
                     icon: const Icon(Icons.arrow_downward),
-                    label: const Text('نزّل لمندوب'),
+                    label: Text(
+                        c.isBusyPrefix('admin-admin_demote_manager-$userId')
+                            ? 'جارٍ التأكيد'
+                            : 'نزّل لمندوب'),
                     onPressed: () async {
                       final err = await c.adminDemote(userId, businessId);
                       if (context.mounted) {
@@ -2270,11 +2387,15 @@ class AdminPage extends StatelessWidget {
                       }
                     },
                   ),
-                OutlinedButton.icon(
+                BusyOutlinedButton(
+                  busy: c.isBusyPrefix('admin-admin_set_member_active-$userId'),
                   icon: Icon(active
                       ? Icons.block_outlined
                       : Icons.check_circle_outline),
-                  label: Text(active ? 'إيقاف' : 'تفعيل'),
+                  label: Text(
+                      c.isBusyPrefix('admin-admin_set_member_active-$userId')
+                          ? 'جارٍ التأكيد'
+                          : (active ? 'إيقاف' : 'تفعيل')),
                   onPressed: () async {
                     final err = await c.adminSetMemberActive(
                         userId, businessId, !active);
@@ -2284,9 +2405,13 @@ class AdminPage extends StatelessWidget {
                     }
                   },
                 ),
-                OutlinedButton.icon(
+                BusyOutlinedButton(
+                  busy: c.isBusyPrefix('admin-admin_set_super_admin-$userId'),
                   icon: const Icon(Icons.admin_panel_settings_outlined),
-                  label: Text(isSuper ? 'سحب سوبر أدمن' : 'منح سوبر أدمن'),
+                  label: Text(
+                      c.isBusyPrefix('admin-admin_set_super_admin-$userId')
+                          ? 'جارٍ التأكيد'
+                          : (isSuper ? 'سحب سوبر أدمن' : 'منح سوبر أدمن')),
                   onPressed: () async {
                     final ok = await confirmDialog(
                       context,
@@ -2403,9 +2528,13 @@ class InvoiceTile extends StatelessWidget {
                     ],
                   ),
                 ),
-                Chip(
-                    label: Text(inv.status.label),
-                    visualDensity: VisualDensity.compact),
+                if (c.isBusy('invoice-review-${inv.id}') ||
+                    c.isBusy('invoice-cancel-${inv.id}'))
+                  const PendingConfirmationChip()
+                else
+                  Chip(
+                      label: Text(inv.status.label),
+                      visualDensity: VisualDensity.compact),
               ],
             ),
             if (canReview) ...[
@@ -2413,9 +2542,12 @@ class InvoiceTile extends StatelessWidget {
               Row(
                 children: [
                   Expanded(
-                    child: FilledButton.icon(
+                    child: BusyFilledButton(
+                      busy: c.isBusy('invoice-review-${inv.id}'),
                       icon: const Icon(Icons.check),
-                      label: const Text('اعتماد الفاتورة'),
+                      label: Text(c.isBusy('invoice-review-${inv.id}')
+                          ? 'جارٍ التأكيد'
+                          : 'اعتماد الفاتورة'),
                       onPressed: () async {
                         final err = await c.reviewInvoice(inv, true, null);
                         if (context.mounted) {
@@ -2427,9 +2559,12 @@ class InvoiceTile extends StatelessWidget {
                   ),
                   const SizedBox(width: 10),
                   Expanded(
-                    child: OutlinedButton.icon(
+                    child: BusyOutlinedButton(
+                      busy: c.isBusy('invoice-review-${inv.id}'),
                       icon: const Icon(Icons.close),
-                      label: const Text('رفض بسبب'),
+                      label: Text(c.isBusy('invoice-review-${inv.id}')
+                          ? 'جارٍ التأكيد'
+                          : 'رفض بسبب'),
                       onPressed: () async {
                         final noteCtrl = TextEditingController();
                         final ok = await showDialog<bool>(
@@ -2468,7 +2603,8 @@ class InvoiceTile extends StatelessWidget {
             if (canCancel)
               Align(
                 alignment: AlignmentDirectional.centerEnd,
-                child: TextButton(
+                child: BusyTextButton(
+                  busy: c.isBusy('invoice-cancel-${inv.id}'),
                   onPressed: () async {
                     final reasonCtrl = TextEditingController();
                     final ok = await showDialog<bool>(
@@ -2506,7 +2642,10 @@ class InvoiceTile extends StatelessWidget {
                           error: err != null);
                     }
                   },
-                  child: const Text('إلغاء الفاتورة'),
+                  icon: const Icon(Icons.cancel_outlined),
+                  label: Text(c.isBusy('invoice-cancel-${inv.id}')
+                      ? 'جارٍ التأكيد'
+                      : 'إلغاء الفاتورة'),
                 ),
               ),
           ],
@@ -2580,7 +2719,7 @@ class _AddInvoicePageState extends State<AddInvoicePage> {
             children: [
               Expanded(
                 child: FilledButton.tonalIcon(
-                  onPressed: () => _pick(ImageSource.camera),
+                  onPressed: busy ? null : () => _pick(ImageSource.camera),
                   icon: const Icon(Icons.photo_camera_outlined),
                   label: const Text('كاميرا'),
                 ),
@@ -2588,7 +2727,7 @@ class _AddInvoicePageState extends State<AddInvoicePage> {
               const SizedBox(width: 10),
               Expanded(
                 child: FilledButton.tonalIcon(
-                  onPressed: () => _pick(ImageSource.gallery),
+                  onPressed: busy ? null : () => _pick(ImageSource.gallery),
                   icon: const Icon(Icons.photo_library_outlined),
                   label: const Text('المعرض'),
                 ),
@@ -2639,35 +2778,33 @@ class _AddInvoicePageState extends State<AddInvoicePage> {
               decoration: const InputDecoration(labelText: 'ملاحظة (اختياري)'),
               maxLines: 2),
           const SizedBox(height: 20),
-          FilledButton.icon(
-            onPressed: busy
-                ? null
-                : () async {
-                    setState(() => busy = true);
-                    final err = await widget.c.submitInvoice(
-                      repId: widget.repId,
-                      date: widget.date,
-                      shopName: shop.text,
-                      invoiceNumber: number.text.trim().isEmpty
-                          ? null
-                          : number.text.trim(),
-                      totalPiasters: totalV,
-                      paidPiasters: paidV,
-                      note: note.text.trim().isEmpty ? null : note.text.trim(),
-                      imageBytes: imageBytes,
-                    );
-                    if (!context.mounted) return;
-                    setState(() => busy = false);
-                    if (err != null) {
-                      showMsg(context, err, error: true);
-                    } else {
-                      showMsg(context,
-                          'اتضافت الفاتورة ليوم ${fmtDate(widget.date)}');
-                      Navigator.pop(context);
-                    }
-                  },
+          BusyFilledButton(
+            busy: busy,
+            onPressed: () async {
+              setState(() => busy = true);
+              final err = await widget.c.submitInvoice(
+                repId: widget.repId,
+                date: widget.date,
+                shopName: shop.text,
+                invoiceNumber:
+                    number.text.trim().isEmpty ? null : number.text.trim(),
+                totalPiasters: totalV,
+                paidPiasters: paidV,
+                note: note.text.trim().isEmpty ? null : note.text.trim(),
+                imageBytes: imageBytes,
+              );
+              if (!context.mounted) return;
+              setState(() => busy = false);
+              if (err != null) {
+                showMsg(context, err, error: true);
+              } else {
+                showMsg(
+                    context, 'اتضافت الفاتورة ليوم ${fmtDate(widget.date)}');
+                Navigator.pop(context);
+              }
+            },
             icon: const Icon(Icons.check),
-            label: const Text('ضيف الفاتورة لليوم ده'),
+            label: Text(busy ? 'جارٍ التأكيد…' : 'ضيف الفاتورة لليوم ده'),
           ),
         ],
       ),
