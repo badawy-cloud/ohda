@@ -48,7 +48,7 @@ jobs:
               f.write("FCM_SERVICE_ACCOUNT_JSON=" + os.environ["FCM_SERVICE_ACCOUNT_JSON"].replace("\n", "\\n") + "\n")
               f.write("PUSH_DISPATCH_SECRET=" + os.environ["PUSH_DISPATCH_SECRET"] + "\n")
           PY
-            npx --yes supabase@latest secrets set --project-ref "$PROJECT_REF" --env-file "$tmp"
+            npx --yes supabase@latest secrets set --remote="$PROJECT_REF" --env-file "$tmp" --yes
             echo "Push secrets synced to Supabase Edge Function secrets."
           else
             echo "::warning::FCM_SERVICE_ACCOUNT_JSON and/or PUSH_DISPATCH_SECRET GitHub secrets are missing. The function will deploy but return 503 until both are set in Supabase Edge Function secrets."
@@ -58,5 +58,7 @@ jobs:
         run: |
           set -euo pipefail
           npx --yes supabase@latest functions deploy send-push \
-            --project-ref "$PROJECT_REF" \
-            --no-verify-jwt
+            --remote="$PROJECT_REF" \
+            --use-api \
+            --no-verify-jwt \
+            --yes
