@@ -456,7 +456,7 @@ class PatchSnapshot {
 
   String get statusLabel => switch (status) {
         PatchStatus.unavailable => 'الباتشات غير مفعّلة في النسخة دي',
-        PatchStatus.upToDate => 'مفيش باتش جديد',
+        PatchStatus.upToDate => 'مفيش باتش جديد — نسختك محدثة',
         PatchStatus.outdated => 'في باتش جديد جاهز للتحميل',
         PatchStatus.downloading => 'بيتحمّل الباتش…',
         PatchStatus.restartRequired =>
