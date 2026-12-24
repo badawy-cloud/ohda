@@ -666,10 +666,14 @@ class PendingConfirmationChip extends StatelessWidget {
   final String label;
   const PendingConfirmationChip({super.key, this.label = 'جارٍ التأكيد'});
   @override
-  Widget build(BuildContext context) => Chip(
-        visualDensity: VisualDensity.compact,
-        avatar: _busySpinner(),
-        label: Text(label),
+  Widget build(BuildContext context) => Semantics(
+        liveRegion: true,
+        label: label,
+        child: Chip(
+          visualDensity: VisualDensity.compact,
+          avatar: _busySpinner(),
+          label: Text(label),
+        ),
       );
 }
 
@@ -688,47 +692,50 @@ class OptimisticStatusBar extends StatelessWidget {
   Widget build(BuildContext context) {
     if (pending.isEmpty && rejection == null) return const SizedBox.shrink();
     final rejected = rejection != null;
-    return SafeArea(
-      child: Align(
-        alignment: AlignmentDirectional.topCenter,
-        child: Padding(
-          padding: const EdgeInsetsDirectional.fromSTEB(12, 8, 12, 0),
-          child: Material(
-            elevation: 6,
-            color: rejected ? AppColors.danger : AppColors.navy,
-            borderRadius: BorderRadius.circular(16),
-            child: Padding(
-              padding: const EdgeInsetsDirectional.fromSTEB(14, 10, 8, 10),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (!rejected) ...[
-                    const SizedBox(
-                      width: 18,
-                      height: 18,
-                      child: CircularProgressIndicator(
-                          strokeWidth: 2.4, color: Colors.white),
+    return Semantics(
+      liveRegion: true,
+      child: SafeArea(
+        child: Align(
+          alignment: AlignmentDirectional.topCenter,
+          child: Padding(
+            padding: const EdgeInsetsDirectional.fromSTEB(12, 8, 12, 0),
+            child: Material(
+              elevation: 6,
+              color: rejected ? AppColors.danger : AppColors.navy,
+              borderRadius: BorderRadius.circular(16),
+              child: Padding(
+                padding: const EdgeInsetsDirectional.fromSTEB(14, 10, 8, 10),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (!rejected) ...[
+                      const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(
+                            strokeWidth: 2.4, color: Colors.white),
+                      ),
+                      const SizedBox(width: 10),
+                    ],
+                    Flexible(
+                      child: Text(
+                        rejected
+                            ? rejection!
+                            : pending.length == 1
+                                ? 'جارٍ التأكيد: ${pending.values.first}'
+                                : 'جارٍ تأكيد ${pending.length} عمليات…',
+                        style: const TextStyle(
+                            color: Colors.white, fontWeight: FontWeight.w700),
+                      ),
                     ),
-                    const SizedBox(width: 10),
+                    if (rejected)
+                      IconButton(
+                        tooltip: 'إغلاق',
+                        onPressed: onDismissRejection,
+                        icon: const Icon(Icons.close, color: Colors.white),
+                      ),
                   ],
-                  Flexible(
-                    child: Text(
-                      rejected
-                          ? rejection!
-                          : pending.length == 1
-                              ? 'جارٍ التأكيد: ${pending.values.first}'
-                              : 'جارٍ تأكيد ${pending.length} عمليات…',
-                      style: const TextStyle(
-                          color: Colors.white, fontWeight: FontWeight.w700),
-                    ),
-                  ),
-                  if (rejected)
-                    IconButton(
-                      tooltip: 'إغلاق',
-                      onPressed: onDismissRejection,
-                      icon: const Icon(Icons.close, color: Colors.white),
-                    ),
-                ],
+                ),
               ),
             ),
           ),

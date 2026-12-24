@@ -75,7 +75,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 1600));
       await tester.pump(const Duration(milliseconds: 1600));
       await expectLater(
-          find.byType(MaterialApp), matchesGoldenFile('../screenshots/$name'));
+          find.byType(MaterialApp), matchesGoldenFile('screenshots/$name'));
     }
 
     Future<AppController> demo(Role? role) async {
