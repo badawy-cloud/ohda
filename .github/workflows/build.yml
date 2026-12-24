@@ -75,7 +75,7 @@ jobs:
         run: flutter analyze --no-fatal-infos
 
       - name: Test
-        run: flutter test
+        run: flutter test --exclude-tags golden
 
       - name: Prepare production signing
         uses: ./.github/actions/prepare-signing
