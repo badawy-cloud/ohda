@@ -455,13 +455,13 @@ class PatchSnapshot {
   });
 
   String get statusLabel => switch (status) {
-        PatchStatus.unavailable => 'الباتشات غير مفعّلة في النسخة دي',
-        PatchStatus.upToDate => 'مفيش باتش جديد — نسختك محدثة',
-        PatchStatus.outdated => 'في باتش جديد جاهز للتحميل',
-        PatchStatus.downloading => 'بيتحمّل الباتش…',
+        PatchStatus.unavailable => 'التحديث السريع غير متاح في النسخة دي',
+        PatchStatus.upToDate => 'مفيش تحديث سريع جديد',
+        PatchStatus.outdated => 'في تحديث سريع جديد',
+        PatchStatus.downloading => 'بينزّل التحديث السريع…',
         PatchStatus.restartRequired =>
-          'الباتش اتحمّل وهيشتغل بعد إعادة فتح التطبيق',
-        PatchStatus.failed => 'فحص الباتش فشل',
+          'التحديث السريع جاهز وهيشتغل بعد إعادة فتح التطبيق',
+        PatchStatus.failed => 'فحص التحديث السريع فشل',
       };
 }
 
@@ -507,10 +507,10 @@ class ShorebirdPatchUpdater implements PatchUpdater {
 String patchErrorMessage(Object error) {
   if (error is UpdateException) {
     final reason = switch (error.reason) {
-      UpdateFailureReason.noUpdate => 'لا يوجد باتش جديد',
-      UpdateFailureReason.downloadFailed => 'تحميل الباتش فشل',
-      UpdateFailureReason.installFailed => 'تثبيت الباتش على الجهاز فشل',
-      UpdateFailureReason.unknown => 'سبب غير معروف من Shorebird',
+      UpdateFailureReason.noUpdate => 'لا يوجد تحديث سريع جديد',
+      UpdateFailureReason.downloadFailed => 'تنزيل التحديث السريع فشل',
+      UpdateFailureReason.installFailed => 'تجهيز التحديث السريع على الجهاز فشل',
+      UpdateFailureReason.unknown => 'سبب غير معروف في التحديث السريع',
     };
     final detail = error.message.trim();
     return detail.isEmpty ? reason : '$reason: $detail';

@@ -76,6 +76,7 @@ class CartNotifier extends StateNotifier<Map<String, CartLine>> {
       state['$productId|$unitId']?.quantity ?? 0;
 
   void clear() => state = const {};
+  void restore(Map<String, CartLine> snapshot) => state = Map.of(snapshot);
 }
 
 final cartProvider =

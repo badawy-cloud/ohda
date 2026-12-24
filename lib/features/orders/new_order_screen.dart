@@ -24,6 +24,7 @@ class NewOrderScreen extends ConsumerStatefulWidget {
 
 class _State extends ConsumerState<NewOrderScreen> {
   String query = '';
+  final searchController = TextEditingController();
   final Map<String, String> selectedUnit = {}; // productId -> unitId
 
   @override
@@ -32,10 +33,12 @@ class _State extends ConsumerState<NewOrderScreen> {
     final cart = ref.watch(cartProvider(widget.customer.id));
     final repId = c.me!.userId;
 
-    final products = c.activeProducts.where((p) {
-      if (query.isEmpty) return true;
-      return p.name.contains(query.trim());
-    }).toList();
+    final products = c.activeProducts.where((p) => p.matches(query)).toList()
+      ..sort((a, b) {
+        if (a.id == c.lastProductId) return -1;
+        if (b.id == c.lastProductId) return 1;
+        return (a.code ?? '').compareTo(b.code ?? '');
+      });
 
     // إجمالي السلة وبنودها
     final items = <OrderItem>[];
@@ -83,10 +86,21 @@ class _State extends ConsumerState<NewOrderScreen> {
               const SizedBox(height: 12),
             ],
             TextField(
+              controller: searchController,
               onChanged: (v) => setState(() => query = v),
-              decoration: const InputDecoration(
-                hintText: 'دوّر على صنف',
+              decoration: InputDecoration(
+                hintText: 'دوّر بالاسم أو الكود، مثال P-001',
                 prefixIcon: Icon(Icons.search),
+                suffixIcon: query.isEmpty
+                    ? null
+                    : IconButton(
+                        tooltip: 'مسح البحث',
+                        onPressed: () => setState(() {
+                          query = '';
+                          searchController.clear();
+                        }),
+                        icon: const Icon(Icons.close),
+                      ),
               ),
             ),
             const SizedBox(height: 14),
@@ -131,6 +145,26 @@ class _State extends ConsumerState<NewOrderScreen> {
                 ],
               ),
             ),
+            if (items.isNotEmpty)
+              IconButton(
+                tooltip: 'مسح السلة',
+                onPressed: () {
+                  final snapshot = Map.of(cart);
+                  ref.read(cartProvider(widget.customer.id).notifier).clear();
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: const Text('اتمسحت السلة'),
+                      action: SnackBarAction(
+                        label: 'تراجع',
+                        onPressed: () => ref
+                            .read(cartProvider(widget.customer.id).notifier)
+                            .restore(snapshot),
+                      ),
+                    ),
+                  );
+                },
+                icon: const Icon(Icons.delete_outline),
+              ),
             const SizedBox(width: 12),
             FilledButton.icon(
               onPressed: items.isEmpty
@@ -204,10 +238,21 @@ class _ProductOrderTile extends ConsumerWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(product.name,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: Theme.of(context).textTheme.titleMedium),
+                      Wrap(
+                        spacing: 8,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Chip(
+                            visualDensity: VisualDensity.compact,
+                            label: Text(product.displayCode),
+                          ),
+                          Text(product.name,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: Theme.of(context).textTheme.titleMedium),
+                        ],
+                      ),
+                      const SizedBox(height: 4),
                       Text(
                         available <= 0
                             ? 'مش موجود في العربية'

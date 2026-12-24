@@ -617,6 +617,9 @@ extension OhdaOps on AppController {
       },
     );
     Crash.breadcrumb('order_created', data: {'items': items.length});
+    unawaited(rememberRecent(
+        customerId: customer.id,
+        productId: items.isEmpty ? null : items.first.productId));
     // صوت بيع مميز عند نجاح الحفظ محليًا (يحترم الكتم والصامت)
     unawaited(SaleSoundService.instance.playSale());
     await _afterLocalOp();
@@ -831,6 +834,7 @@ extension OhdaOps on AppController {
         'note': note,
       },
     );
+    unawaited(rememberRecent(customerId: customer.id));
     await _afterLocalOp();
     return null;
   }

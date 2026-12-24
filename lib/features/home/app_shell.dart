@@ -18,6 +18,7 @@ import '../../shared_widgets/app_widgets.dart';
 import '../../update_ui.dart';
 import '../customers/customers_screen.dart';
 import '../expenses/expenses_screen.dart';
+import '../help/usage_guide_screen.dart';
 import '../history/history_screen.dart';
 import '../my_stock/my_stock_screen.dart';
 import '../orders/delivery_screen.dart';
@@ -352,9 +353,16 @@ class _MoreScreen extends ConsumerWidget {
             const SizedBox(height: 10),
           ],
           tile(
+            Icons.menu_book_outlined,
+            'طريقة الاستخدام',
+            'خطوات بسيطة حسب دورك، مع بحث',
+            const UsageGuideScreen(),
+          ),
+          const SizedBox(height: 10),
+          tile(
             Icons.system_update_outlined,
-            'التحديثات والباتشات',
-            'الإصدار ${c.currentAppVersion.full} — Shorebird',
+            'التحديثات',
+            'الإصدار ${c.currentAppVersion.full} • ابحث عن تحديث',
             UpdateSettingsPage(c: c),
           ),
           const SizedBox(height: 10),

@@ -5,6 +5,7 @@ import 'package:image_picker/image_picker.dart';
 import 'core/utils/money.dart';
 import 'models.dart';
 import 'store.dart';
+import 'features/help/usage_guide_screen.dart';
 import 'update_ui.dart';
 import 'widgets.dart';
 
@@ -159,8 +160,8 @@ class _AuthScreenState extends State<AuthScreen> {
                       ),
                     ),
                     icon: const Icon(Icons.system_update_outlined),
-                    label: Text(
-                        'التحديثات والباتشات • ${widget.c.currentAppVersion.full}'),
+                    label:
+                        Text('التحديثات • ${widget.c.currentAppVersion.full}'),
                   ),
                 ],
               ),
@@ -875,8 +876,7 @@ class _RecordMovementPageState extends State<RecordMovementPage> {
     final c = widget.c;
     final repId = c.me!.userId;
     final q = search.text.trim();
-    final products =
-        c.activeProducts.where((p) => q.isEmpty || p.name.contains(q)).toList();
+    final products = c.activeProducts.where((p) => p.matches(q)).toList();
     return Scaffold(
       appBar: AppBar(title: const Text('تسجيل حركة')),
       body: ListView(
@@ -904,7 +904,8 @@ class _RecordMovementPageState extends State<RecordMovementPage> {
             controller: search,
             onChanged: (_) => setState(() {}),
             decoration: const InputDecoration(
-                labelText: 'دوّر على منتج', prefixIcon: Icon(Icons.search)),
+                labelText: 'دوّر بالاسم أو الكود P-001',
+                prefixIcon: Icon(Icons.search)),
           ),
           const SizedBox(height: 8),
           if (products.isEmpty)
@@ -919,7 +920,7 @@ class _RecordMovementPageState extends State<RecordMovementPage> {
                     ? Theme.of(context).colorScheme.primaryContainer
                     : null,
                 child: ListTile(
-                  title: Text(p.name,
+                  title: Text('${p.displayCode} • ${p.name}',
                       style: const TextStyle(fontWeight: FontWeight.bold)),
                   subtitle: Text(
                       'في العربية ${fmtQty(c.balance(repId, p.id))} قطعة'
@@ -1036,8 +1037,7 @@ class _CreateLoadPageState extends State<CreateLoadPage> {
   Widget build(BuildContext context) {
     final c = widget.c;
     final q = search.text.trim();
-    final products =
-        c.activeProducts.where((p) => q.isEmpty || p.name.contains(q)).toList();
+    final products = c.activeProducts.where((p) => p.matches(q)).toList();
     final selected = quantities.entries.where((e) => e.value > 0).toList();
     return Scaffold(
       appBar: AppBar(title: const Text('تحميل عربية')),
@@ -1069,7 +1069,8 @@ class _CreateLoadPageState extends State<CreateLoadPage> {
             controller: search,
             onChanged: (_) => setState(() {}),
             decoration: const InputDecoration(
-                labelText: 'دوّر على منتج', prefixIcon: Icon(Icons.search)),
+                labelText: 'دوّر بالاسم أو الكود P-001',
+                prefixIcon: Icon(Icons.search)),
           ),
           const SizedBox(height: 8),
           if (products.isEmpty)
@@ -1087,7 +1088,7 @@ class _CreateLoadPageState extends State<CreateLoadPage> {
                     children: [
                       Row(children: [
                         Expanded(
-                            child: Text(p.name,
+                            child: Text('${p.displayCode} • ${p.name}',
                                 style: const TextStyle(
                                     fontWeight: FontWeight.bold))),
                         QtyStepper(
@@ -1591,7 +1592,7 @@ class MorePage extends StatelessWidget {
               Card(
                 child: ListTile(
                   leading: const Icon(Icons.inventory_2_outlined),
-                  title: Text(p.name,
+                  title: Text('${p.displayCode} • ${p.name}',
                       style: const TextStyle(fontWeight: FontWeight.bold)),
                   subtitle: Text(
                       '${p.unit}${p.salePricePiasters != null ? ' • ${fmtMoney(p.salePricePiasters!)}' : ' • من غير سعر'}'),
@@ -1631,10 +1632,22 @@ class MorePage extends StatelessWidget {
         const SectionTitle('الإعدادات'),
         Card(
           child: ListTile(
+            leading: const Icon(Icons.menu_book_outlined),
+            title: const Text('طريقة الاستخدام'),
+            subtitle: const Text('خطوات بسيطة حسب دورك، مع بحث'),
+            trailing: const Icon(Icons.chevron_left),
+            onTap: () => Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => const UsageGuideScreen()),
+            ),
+          ),
+        ),
+        Card(
+          child: ListTile(
             leading: const Icon(Icons.system_update_outlined),
-            title: const Text('التحديثات والباتشات'),
-            subtitle: Text(
-                'النسخة ${c.currentAppVersion.full} • ${c.patchSnapshot.statusLabel}'),
+            title: const Text('التحديثات'),
+            subtitle:
+                Text('النسخة ${c.currentAppVersion.full} • ابحث عن تحديث'),
             trailing: const Icon(Icons.chevron_left),
             onTap: () => Navigator.push(
               context,

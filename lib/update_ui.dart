@@ -56,16 +56,31 @@ class UpdatePanel extends StatelessWidget {
 
   Future<void> _downloadAndInstall(BuildContext context) async {
     final err = await c.downloadAndInstallUpdate();
-    if (context.mounted && err != null) {
-      showMsg(context, err, error: true);
-    }
+    if (context.mounted && err != null) showMsg(context, err, error: true);
   }
 
   @override
   Widget build(BuildContext context) {
     final release = c.latestRelease;
-    final decision = c.updateDecision;
-    final hasNewer = release != null && release.version > c.currentAppVersion;
+    final hasFull = c.hasNewerFullUpdate;
+    final patch = c.patchSnapshot;
+    final busy = c.updateBusy;
+    final title = forced || c.hasForcedUpdate
+        ? 'لازم تحدّث عهدة عشان تكمل'
+        : busy
+            ? 'بنفحص التحديثات…'
+            : hasFull
+                ? 'في تحديث كامل جديد'
+                : patch.status == PatchStatus.restartRequired
+                    ? 'التحديث السريع جاهز'
+                    : patch.status == PatchStatus.outdated
+                        ? 'في تحديث سريع جديد'
+                        : 'إنت على أحدث نسخة';
+    final subtitle = hasFull
+        ? 'نسختك ${c.currentAppVersion.full} • الجديد ${release!.version.full}'
+        : 'نسختك ${c.currentAppVersion.full}';
+    final error = c.unifiedUpdateError ?? c.updateError ?? c.patchError;
+
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -73,112 +88,118 @@ class UpdatePanel extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Icon(
-                  forced || decision == UpdateDecision.forced
-                      ? Icons.system_update_alt
-                      : Icons.update_outlined,
-                  size: 30,
+                Container(
+                  width: 52,
+                  height: 52,
+                  decoration: BoxDecoration(
+                    color: Theme.of(context)
+                        .colorScheme
+                        .primary
+                        .withValues(alpha: 0.10),
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                  child: Icon(
+                    patch.status == PatchStatus.restartRequired
+                        ? Icons.restart_alt
+                        : Icons.system_update_alt,
+                    size: 28,
+                  ),
                 ),
-                const SizedBox(width: 10),
+                const SizedBox(width: 12),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        forced || decision == UpdateDecision.forced
-                            ? 'لازم تحدّث عهدة عشان تكمل'
-                            : hasNewer
-                                ? 'في تحديث جديد لعهدة'
-                                : 'تحديثات عهدة',
-                        style: Theme.of(context)
-                            .textTheme
-                            .titleLarge
-                            ?.copyWith(fontWeight: FontWeight.bold),
-                      ),
-                      Text(
-                        'النسخة الحالية ${c.currentAppVersion.full}'
-                        '${release == null ? '' : ' • أحدث إصدار ${release.version.full}'}',
-                      ),
+                      Text(title,
+                          style: Theme.of(context)
+                              .textTheme
+                              .titleLarge
+                              ?.copyWith(fontWeight: FontWeight.bold)),
+                      Text(subtitle),
                     ],
                   ),
                 ),
               ],
             ),
+            const SizedBox(height: 12),
+            if (busy) ...[
+              const LinearProgressIndicator(),
+              const SizedBox(height: 8),
+              Text(c.updateDownloading
+                  ? 'بينزّل التحديث الكامل…'
+                  : patch.status == PatchStatus.downloading
+                      ? 'بينزّل التحديث السريع…'
+                      : 'بنفحص التحديث السريع والكامل معًا…'),
+            ] else if (hasFull && release != null) ...[
+              Text('تحديث كامل • حجم التحميل ${fmtBytes(release.sizeBytes)}'),
+              ReleaseNotesView(notes: release.notes),
+              if (!release.canInstall)
+                Text(
+                  'بيانات التحديث ناقصة، فالتثبيت مقفول لحد ما تتصلح.',
+                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+                ),
+            ] else if (patch.status == PatchStatus.restartRequired) ...[
+              const Text(
+                  'نزل التحديث السريع. اقفل عهدة وافتحه تاني وهيشتغل على طول.'),
+            ] else if (patch.status == PatchStatus.outdated) ...[
+              const Text('التحديث السريع هينزل لوحده لما تضغط بحث.'),
+            ] else if (c.hasForcedUpdate) ...[
+              const Text(
+                  'النسخة دي أقل من الحد الأدنى المدعوم، لكن مفيش تحديث كامل منشور دلوقتي. جرّب البحث تاني.'),
+            ] else ...[
+              const Text('مفيش تحديث سريع أو كامل جديد دلوقتي.'),
+            ],
             if (c.updateWarning != null) ...[
-              const SizedBox(height: 10),
+              const SizedBox(height: 8),
               Text(c.updateWarning!,
                   style: TextStyle(
                       color: Theme.of(context).colorScheme.onSurfaceVariant)),
             ],
-            if (c.updateError != null) ...[
+            if (error != null && !busy) ...[
               const SizedBox(height: 10),
-              Text(c.updateError!,
+              Text(error,
                   style: TextStyle(color: Theme.of(context).colorScheme.error)),
-            ],
-            if (release != null && hasNewer) ...[
-              const SizedBox(height: 8),
-              Text(
-                'حجم التحميل ${fmtBytes(release.sizeBytes)} • المصدر ${release.source == 'supabase' ? 'Supabase' : 'Cloudflare'}',
-              ),
-              ReleaseNotesView(notes: release.notes),
-              if (!release.canInstall) ...[
-                const SizedBox(height: 10),
-                Text(
-                  'بيانات الإصدار ناقصة رابط HTTPS أو SHA-256 صحيح، فالتثبيت مقفول لحد ما السوبر أدمن يصلحها.',
-                  style: TextStyle(color: Theme.of(context).colorScheme.error),
-                ),
-              ],
-            ] else if (decision == UpdateDecision.forced) ...[
-              const SizedBox(height: 10),
-              const Text(
-                'النسخة دي أقل من الحد الأدنى المدعوم، لكن مفيش APK أحدث منشور دلوقتي. جرّب الفحص تاني أو كلّم السوبر أدمن.',
-              ),
-            ] else if (!c.updateChecking && c.updateError == null) ...[
-              const SizedBox(height: 10),
-              const Text('إنت على أحدث إصدار منشور.'),
             ],
             if (c.updateDownloading || c.updateDownloadedBytes > 0) ...[
               const SizedBox(height: 14),
               LinearProgressIndicator(value: c.updateDownloadProgress),
               const SizedBox(height: 6),
-              Text(
-                c.updateDownloadProgress == null
-                    ? 'اتحمّل ${fmtBytes(c.updateDownloadedBytes)}'
-                    : 'اتحمّل ${fmtBytes(c.updateDownloadedBytes)} من ${fmtBytes(c.updateDownloadTotalBytes)} '
-                        '(${(c.updateDownloadProgress! * 100).toStringAsFixed(0)}٪)',
-              ),
+              Text(c.updateDownloadProgress == null
+                  ? 'اتحمّل ${fmtBytes(c.updateDownloadedBytes)}'
+                  : 'اتحمّل ${fmtBytes(c.updateDownloadedBytes)} من ${fmtBytes(c.updateDownloadTotalBytes)} (${(c.updateDownloadProgress! * 100).toStringAsFixed(0)}٪)'),
             ],
             if (c.updateInstallError != null) ...[
               const SizedBox(height: 10),
               Text(c.updateInstallError!,
                   style: TextStyle(color: Theme.of(context).colorScheme.error)),
             ],
-            const SizedBox(height: 14),
+            const SizedBox(height: 16),
             Wrap(
               spacing: 8,
               runSpacing: 8,
               children: [
                 OutlinedButton.icon(
-                  onPressed: c.updateChecking
-                      ? null
-                      : () => c.checkForUpdates(manual: true),
-                  icon: c.updateChecking
+                  onPressed:
+                      busy ? null : () => c.checkAllUpdates(manual: true),
+                  icon: busy
                       ? const SizedBox(
                           width: 18,
                           height: 18,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Icon(Icons.refresh),
-                  label: Text(c.updateChecking ? 'بيفحص…' : 'افحص التحديثات'),
+                          child: CircularProgressIndicator(strokeWidth: 2))
+                      : const Icon(Icons.search),
+                  label: Text(
+                      error != null && !busy ? 'حاول تاني' : 'ابحث عن تحديث'),
                 ),
-                if (hasNewer && release.canInstall && !c.updateDownloading)
+                if (hasFull &&
+                    release != null &&
+                    release.canInstall &&
+                    !c.updateDownloading)
                   FilledButton.icon(
                     onPressed: () => _downloadAndInstall(context),
                     icon: const Icon(Icons.download_outlined),
-                    label: Text(c.downloadedUpdatePath == null
-                        ? 'نزّل وثبّت التحديث'
-                        : 'نزّل من جديد وثبّت'),
+                    label: const Text('نزّل وثبّت التحديث الكامل'),
                   ),
                 if (c.updateDownloading)
                   OutlinedButton.icon(
@@ -196,6 +217,17 @@ class UpdatePanel extends StatelessWidget {
                     },
                     icon: const Icon(Icons.install_mobile_outlined),
                     label: const Text('افتح المثبت'),
+                  ),
+                if (!hasFull && patch.status == PatchStatus.restartRequired)
+                  FilledButton.icon(
+                    onPressed: () async {
+                      final err = await c.restartForPatch();
+                      if (context.mounted && err != null) {
+                        showMsg(context, err, error: true);
+                      }
+                    },
+                    icon: const Icon(Icons.restart_alt),
+                    label: const Text('أعد فتح التطبيق'),
                   ),
                 if (c.updateInstallError != null &&
                     c.updateInstallError!.contains('إذن'))
@@ -218,129 +250,59 @@ class UpdatePanel extends StatelessWidget {
   }
 }
 
+/// توافق قديم: مفيش بطاقة منفصلة للباتش بعد الدمج.
 class PatchPanel extends StatelessWidget {
   final AppController c;
   const PatchPanel({super.key, required this.c});
-
   @override
-  Widget build(BuildContext context) {
-    final patch = c.patchSnapshot;
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              children: [
-                const Icon(Icons.healing_outlined, size: 30),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'باتشات Shorebird',
-                        style: Theme.of(context)
-                            .textTheme
-                            .titleLarge
-                            ?.copyWith(fontWeight: FontWeight.bold),
-                      ),
-                      Text(patch.statusLabel),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 10),
-            Text(
-              'الباتش الشغال: ${patch.currentPatch?.toString() ?? 'مفيش'}'
-              ' • الباتش الجاي: ${patch.nextPatch?.toString() ?? 'مفيش'}',
-            ),
-            if (patch.message != null) ...[
-              const SizedBox(height: 8),
-              Text(patch.message!),
-            ],
-            if (c.patchError != null) ...[
-              const SizedBox(height: 8),
-              Text(c.patchError!,
-                  style: TextStyle(color: Theme.of(context).colorScheme.error)),
-            ],
-            const SizedBox(height: 14),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                OutlinedButton.icon(
-                  onPressed: c.patchChecking
-                      ? null
-                      : () => c.checkPatch(autoDownload: false),
-                  icon: c.patchChecking
-                      ? const SizedBox(
-                          width: 18,
-                          height: 18,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Icon(Icons.refresh),
-                  label: Text(c.patchChecking ? 'بيفحص…' : 'افحص الباتش'),
-                ),
-                if (patch.status == PatchStatus.outdated)
-                  FilledButton.icon(
-                    onPressed: () async {
-                      final err = await c.downloadPatch();
-                      if (context.mounted) {
-                        showMsg(context, err ?? 'اتحمّل الباتش',
-                            error: err != null);
-                      }
-                    },
-                    icon: const Icon(Icons.download_outlined),
-                    label: const Text('نزّل الباتش'),
-                  ),
-                if (patch.status == PatchStatus.restartRequired)
-                  FilledButton.icon(
-                    onPressed: () async {
-                      final err = await c.restartForPatch();
-                      if (context.mounted && err != null) {
-                        showMsg(context, err, error: true);
-                      }
-                    },
-                    icon: const Icon(Icons.restart_alt),
-                    label: const Text('أعد فتح التطبيق'),
-                  ),
-              ],
-            ),
-          ],
-        ),
-      ),
-    );
-  }
+  Widget build(BuildContext context) => const SizedBox.shrink();
 }
 
-class UpdateSettingsPage extends StatelessWidget {
+class UpdateSettingsPage extends StatefulWidget {
   final AppController c;
   const UpdateSettingsPage({super.key, required this.c});
 
   @override
+  State<UpdateSettingsPage> createState() => _UpdateSettingsPageState();
+}
+
+class _UpdateSettingsPageState extends State<UpdateSettingsPage> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      widget.c.checkAllUpdates();
+    });
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final c = widget.c;
     return AnimatedBuilder(
       animation: c,
       builder: (context, _) => Scaffold(
-        appBar: AppBar(title: const Text('التحديثات والباتشات')),
+        appBar: AppBar(title: const Text('التحديثات')),
         body: ListView(
           padding: const EdgeInsets.all(16),
           children: [
-            UpdatePanel(c: c),
-            const SizedBox(height: 12),
-            PatchPanel(c: c),
-            const SizedBox(height: 12),
-            Card(
-              child: ListTile(
-                leading: const Icon(Icons.info_outline),
-                title: Text('عهدة ${c.currentAppVersion.full}'),
-                subtitle: Text(
-                  c.lastUpdateCheck == null
-                      ? 'لسه ما اتفحصش التحديث في الجلسة دي'
-                      : 'آخر فحص تحديث: ${c.lastUpdateCheck}',
+            Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 720),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    UpdatePanel(c: c),
+                    const SizedBox(height: 12),
+                    Card(
+                      child: ListTile(
+                        leading: const Icon(Icons.info_outline),
+                        title: Text('عهدة ${c.currentAppVersion.full}'),
+                        subtitle: Text(c.lastUpdateCheck == null
+                            ? 'لسه ما اتفحصش التحديث في الجلسة دي'
+                            : 'آخر فحص: ${c.lastUpdateCheck}'),
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ),
@@ -351,8 +313,8 @@ class UpdateSettingsPage extends StatelessWidget {
   }
 }
 
-/// بوابة التحديث: اختياري يظهر مرة لكل بناء، وإجباري يقفل الاستخدام لحد
-/// ما المستخدم ينزّل النسخة المدعومة أو السوبر أدمن يلغي الإجبار.
+/// بوابة التحديث الموحدة: الكامل الاختياري يظهر مرة، والسريع الجاهز
+/// يطلب إعادة فتح، والإجباري يقفل الاستخدام.
 class UpdateGate extends StatefulWidget {
   final AppController c;
   final Widget child;
@@ -392,7 +354,8 @@ class _UpdateGateState extends State<UpdateGate> {
       return;
     }
     final nextPatch = widget.c.patchSnapshot.nextPatch;
-    if (widget.c.patchSnapshot.status == PatchStatus.restartRequired &&
+    if (!widget.c.hasNewerFullUpdate &&
+        widget.c.patchSnapshot.status == PatchStatus.restartRequired &&
         nextPatch != null &&
         _shownPatchRestart != nextPatch) {
       _shownPatchRestart = nextPatch;
@@ -400,7 +363,7 @@ class _UpdateGateState extends State<UpdateGate> {
         if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: const Text('اتحمّل باتش جديد، أعد فتح عهدة عشان يشتغل'),
+            content: const Text('نزل تحديث سريع، أعد فتح عهدة عشان يشتغل'),
             action: SnackBarAction(
               label: 'أعد الفتح',
               onPressed: () => widget.c.restartForPatch(),
@@ -415,13 +378,14 @@ class _UpdateGateState extends State<UpdateGate> {
     final action = await showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Text('تحديث جديد ${release.version.full}'),
+        title: const Text('في تحديث كامل جديد'),
         content: SingleChildScrollView(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text('إنت على ${widget.c.currentAppVersion.full}.'),
+              Text(
+                  'نسختك ${widget.c.currentAppVersion.full} • الجديد ${release.version.full}'),
               ReleaseNotesView(notes: release.notes),
             ],
           ),
@@ -471,8 +435,6 @@ class _UpdateGateState extends State<UpdateGate> {
                         ),
                         const SizedBox(height: 12),
                         UpdatePanel(c: widget.c, forced: true),
-                        const SizedBox(height: 12),
-                        PatchPanel(c: widget.c),
                       ],
                     ),
                   ),

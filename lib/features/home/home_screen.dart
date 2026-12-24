@@ -10,6 +10,7 @@ import '../../core/services/providers.dart';
 import '../../core/utils/formatters.dart';
 import '../../core/utils/responsive.dart';
 import '../../shared_widgets/app_widgets.dart';
+import '../customers/customer_actions.dart';
 import '../customers/customer_detail_screen.dart';
 import '../customers/customers_screen.dart';
 import '../expenses/expenses_screen.dart';
@@ -191,7 +192,31 @@ class HomeScreen extends ConsumerWidget {
                     color: AppColors.amber),
               ],
             ).staggerIn(1),
-            const SectionHeader(title: 'اختصارات'),
+            const SectionHeader(title: 'اعملها على طول'),
+            if (c.lastCustomer != null || c.lastProduct != null) ...[
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  if (c.lastCustomer != null)
+                    ActionChip(
+                      avatar: const Icon(Icons.history, size: 18),
+                      label: Text('آخر عميل: ${c.lastCustomer!.name}'),
+                      onPressed: () => Navigator.push(
+                          context,
+                          sharedAxisRoute(
+                              NewOrderScreen(customer: c.lastCustomer!))),
+                    ),
+                  if (c.lastProduct != null)
+                    Chip(
+                      avatar: const Icon(Icons.inventory_2_outlined, size: 18),
+                      label: Text(
+                          'آخر صنف: ${c.lastProduct!.displayCode} ${c.lastProduct!.name}'),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 12),
+            ],
             AdaptiveGrid(
               minTileWidth: 150,
               mainAxisExtent: 56,
@@ -200,27 +225,40 @@ class HomeScreen extends ConsumerWidget {
                   onPressed: route.isEmpty
                       ? () => onTab(1)
                       : () => _quickOrder(context, ref),
-                  icon: const Icon(Icons.bolt_outlined),
-                  label: const Text('طلب سريع'),
+                  icon: const Icon(Icons.point_of_sale_outlined),
+                  label: const Text('بيع'),
+                ),
+                FilledButton.tonalIcon(
+                  onPressed: () => _quickCollect(context, ref),
+                  icon: const Icon(Icons.payments_outlined),
+                  label: const Text('تحصيل'),
+                ),
+                OutlinedButton.icon(
+                  onPressed: () => Navigator.push(
+                      context,
+                      sharedAxisRoute(const Scaffold(
+                        appBar: null,
+                        body: SafeArea(child: ExpensesScreen()),
+                      ))),
+                  icon: const Icon(Icons.receipt_outlined),
+                  label: const Text('مصروف'),
                 ),
                 OutlinedButton.icon(
                   onPressed: () => onTab(2),
                   icon: const Icon(Icons.local_shipping_outlined),
                   label: const Text('عهدتي'),
                 ),
+                if (c.isManagerOnly)
+                  OutlinedButton.icon(
+                    onPressed: () => Navigator.push(
+                        context, sharedAxisRoute(const CreateDeliveryScreen())),
+                    icon: const Icon(Icons.delivery_dining_outlined),
+                    label: const Text('طلب توصيل'),
+                  ),
                 OutlinedButton.icon(
-                  onPressed: () => Navigator.push(
-                      context,
-                      sharedAxisRoute(const Scaffold(
-                        body: SafeArea(child: ExpensesScreen()),
-                      ))),
-                  icon: const Icon(Icons.receipt_outlined),
-                  label: const Text('مصاريف'),
-                ),
-                OutlinedButton.icon(
-                  onPressed: () => onTab(3),
-                  icon: const Icon(Icons.history_outlined),
-                  label: const Text('السجل'),
+                  onPressed: () => onTab(1),
+                  icon: const Icon(Icons.storefront_outlined),
+                  label: const Text('العملاء'),
                 ),
               ],
             ).staggerIn(2),
@@ -275,6 +313,52 @@ class HomeScreen extends ConsumerWidget {
     );
   }
 
+  Future<void> _quickCollect(BuildContext context, WidgetRef ref) async {
+    final c = ref.read(appControllerProvider);
+    final debtors = c.customers
+        .where((cu) => cu.currentDebtPiasters > 0)
+        .toList()
+      ..sort((a, b) => b.currentDebtPiasters.compareTo(a.currentDebtPiasters));
+    if (debtors.isEmpty) {
+      showAppMsg(context, 'مفيش عملاء عليهم آجل دلوقتي');
+      return;
+    }
+    final picked = await showAppSheet<dynamic>(
+      context,
+      Padding(
+        padding: const EdgeInsetsDirectional.fromSTEB(20, 8, 20, 20),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text('تحصيل — اختار العميل',
+                style: Theme.of(context).textTheme.titleLarge),
+            const SizedBox(height: 8),
+            const Text('مرتبين من أكبر آجل لأصغر آجل.'),
+            const SizedBox(height: 12),
+            Flexible(
+              child: ListView(
+                shrinkWrap: true,
+                children: [
+                  for (final cu in debtors)
+                    ListTile(
+                      leading: const Icon(Icons.storefront_outlined),
+                      title: Text(cu.name),
+                      trailing: DebtChip(debt: cu.currentDebtPiasters),
+                      onTap: () => Navigator.pop(context, cu),
+                    ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (picked != null && context.mounted) {
+      await showCollectSheet(context, ref, picked);
+    }
+  }
+
   Future<void> _quickOrder(BuildContext context, WidgetRef ref) async {
     final route = ref.read(routeCustomersProvider);
     final picked = await showAppSheet<dynamic>(
@@ -285,7 +369,7 @@ class HomeScreen extends ConsumerWidget {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text('طلب سريع — اختار العميل',
+            Text('بيع — اختار العميل',
                 style: Theme.of(context).textTheme.titleLarge),
             const SizedBox(height: 12),
             Flexible(

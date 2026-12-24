@@ -223,7 +223,7 @@ class _StockTile extends ConsumerWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(product.name,
+                  Text('${product.displayCode} • ${product.name}',
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: Theme.of(context).textTheme.titleMedium),
@@ -300,7 +300,7 @@ class _ProductUnitsCard extends ConsumerWidget {
             Row(
               children: [
                 Expanded(
-                  child: Text(product.name,
+                  child: Text('${product.displayCode} • ${product.name}',
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: Theme.of(context).textTheme.titleMedium),
@@ -369,7 +369,7 @@ class _ProductUnitsCard extends ConsumerWidget {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text('وحدة بيع — ${product.name}',
+            Text('وحدة بيع — ${product.displayCode} ${product.name}',
                 style: Theme.of(context).textTheme.titleLarge),
             const SizedBox(height: 14),
             Wrap(spacing: 8, children: [

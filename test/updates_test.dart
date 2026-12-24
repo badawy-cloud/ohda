@@ -259,6 +259,6 @@ void main() {
     final c = AppController();
     await c.checkPatch();
     expect(c.patchSnapshot.status, PatchStatus.unavailable);
-    expect(c.patchSnapshot.statusLabel, contains('غير مفعّلة'));
+    expect(c.patchSnapshot.statusLabel, contains('غير متاح'));
   });
 }

@@ -13,6 +13,7 @@ import 'package:ohda/core/theme/app_theme.dart';
 import 'package:ohda/data/local_db/app_database.dart';
 import 'package:ohda/features/auth/auth_screen.dart';
 import 'package:ohda/features/customers/customers_screen.dart';
+import 'package:ohda/features/help/usage_guide_screen.dart';
 import 'package:ohda/features/history/history_screen.dart';
 import 'package:ohda/features/home/app_shell.dart';
 import 'package:ohda/features/my_stock/my_stock_screen.dart';
@@ -132,6 +133,12 @@ void main() {
 
     await tester.pumpWidget(wrap(admin, UpdateSettingsPage(c: admin)));
     await shot('10-updates.png', large);
+    await shot('21-updates-small.png', small);
+
+    await tester.pumpWidget(wrap(rep, const UsageGuideScreen()));
+    await shot('22-usage-guide.png', large);
+    await shot('23-usage-guide-small.png', small);
+    await shot('24-usage-guide-tablet.png', tablet);
 
     admin.currentAppVersion = const AppVersion(0, 2, 0, build: 2);
     admin.latestRelease = const AppReleaseInfo(

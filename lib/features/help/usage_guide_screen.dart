@@ -1,0 +1,331 @@
+/// «طريقة الاستخدام» — دليل عملي عربي داخل الإعدادات، قابل للبحث
+/// وأقسام قابلة للطي وخطوات مرقمة حسب الدور.
+library;
+
+import 'package:flutter/material.dart';
+
+import '../../core/constants/app_constants.dart';
+import '../../core/utils/responsive.dart';
+import '../../shared_widgets/app_widgets.dart';
+
+class _GuideSection {
+  final IconData icon;
+  final String title;
+  final String audience;
+  final List<String> steps;
+  final String? tip;
+  const _GuideSection(this.icon, this.title, this.audience, this.steps,
+      {this.tip});
+}
+
+const _sections = <_GuideSection>[
+  _GuideSection(
+      Icons.bolt_outlined,
+      'ابدأ بسرعة',
+      'كل المستخدمين',
+      [
+        'من الرئيسية اختار الإجراء مباشرة: بيع، تحصيل، مصروف، أو عهدتي.',
+        'لو اشتغلت مع عميل أو صنف قبل كده، هتلاقيه في «الأخير» عشان توصله بضغطة.',
+        'دوّر في العملاء بالاسم أو التليفون، وفي الأصناف بالاسم أو الكود القصير.',
+        'شارة المزامنة فوق بتقولك: متزامن، بيزامن، أو في عمليات مستنية النت.',
+      ],
+      tip: 'الإجراء الأساسي ظاهر على طول، مش مستخبي جوه قائمة.'),
+  _GuideSection(
+      Icons.admin_panel_settings_outlined, 'السوبر أدمن', 'سوبر أدمن', [
+    'افتح «إدارة المنصة» لإضافة نشاط أو مدير جديد.',
+    'ضيف المدير بالإيميل حتى لو لسه ما سجلش؛ أول ما يسجل بنفس الإيميل هيتفعّل.',
+    'ضيف الأصناف وحدد سعر القطعة، وبعدين ظبط أسعار الدستة والكرتونة.',
+    'راجع النشاطات والمدراء والمناديب وسجل التدخلات من لوحة السوبر أدمن.',
+    'إصدارات التطبيق والتحديث الكامل تُدار من قسم إصدارات التطبيق.',
+  ]),
+  _GuideSection(Icons.groups_outlined, 'المدير والمناديب والدعوات', 'مدير', [
+    'من «المناديب والدعوات والمنتجات» ضيف مندوب بالإيميل أو اعمل كود دعوة.',
+    'كود الدعوة يستخدم مرة واحدة وينتهي بعد 48 ساعة.',
+    'ابعث الكود للمندوب؛ لما يسجل ويدخله هيتربط بنشاطك تلقائيًا.',
+    'تابع عهدة كل مندوب، تنبيهات النقص، المصاريف، ودفتر العملاء من إدارة المدير.',
+    'راجع تقفيل اليوم واعتمده أو رجّعه للمندوب لو فيه ملاحظة.',
+  ]),
+  _GuideSection(
+      Icons.inventory_2_outlined,
+      'الأصناف والكود والأسعار',
+      'سوبر أدمن ومدير',
+      [
+        'كل صنف له كود قصير فريد زي P-001 بيظهر جنب اسمه.',
+        'ابحث بالكود أو جزء من الاسم، مثال: اكتب 001 أو أول حروف الصنف.',
+        'الدستة دائمًا 12 قطعة.',
+        'الكرتونة تختلف من صنف للتاني: حدد عدد القطع فيها، ولو كتبت عدد الدستات لازم يطابق القطع × 12.',
+        'المدير أو السوبر أدمن يحدد سعر كل وحدة: قطعة، دستة، كرتونة.',
+        'المخزون يتحسب دائمًا بالقطعة، فتقدر تكسر كرتونة وتبيع منها قطع.',
+      ],
+      tip:
+          'الكود يتولد تلقائيًا للأصناف الحالية والجديدة وممنوع تكراره داخل النشاط.'),
+  _GuideSection(Icons.local_shipping_outlined, 'تحميل العهدة', 'مدير ومندوب', [
+    'المدير يفتح تحميل عهدة ويختار المندوب.',
+    'يضيف الأصناف بالكرتونة أو الدستة أو القطعة ويراجع الإجمالي بالقطع.',
+    'يبعت التحميل، والمندوب يراجع اللي وصله ويؤكد الاستلام.',
+    'بعد التأكيد تظهر الكمية في «عهدتي» ويقل الرصيد مع كل بيع.',
+    'لو صنف قرب يخلص، المندوب يبعت تنبيه نقص للمدير من عهدتي.',
+  ]),
+  _GuideSection(
+      Icons.storefront_outlined, 'العملاء والآجل الافتتاحي', 'مندوب ومدير', [
+    'من العملاء اضغط «عميل جديد» واكتب الاسم والتليفون والعنوان.',
+    'لو العميل عليه مبلغ قديم، اكتبه في الآجل الافتتاحي؛ أي مستخدم يقدر يدخله ويتسجل في الدفتر.',
+    'المندوب يشوف رقم الآجل الحالي فقط، والتفاصيل الكاملة للمدير والسوبر أدمن.',
+    'من بطاقة العميل تقدر تتصل، تبعت واتساب، تفتح الخريطة، أو تبدأ طلب سريع.',
+    'لو زرت العميل وما اشتراش، سجل سبب عدم الشراء عشان الزيارة تتحسب.',
+  ]),
+  _GuideSection(
+      Icons.point_of_sale_outlined,
+      'البيع والتحصيل وتعديل الفاتورة',
+      'مندوب',
+      [
+        'افتح العميل واضغط «طلب سريع»، أو اختار «بيع» من الرئيسية.',
+        'دوّر بالاسم أو الكود، واختار الوحدة، وبعدين زوّد وقلّل بـ + و−.',
+        'اضغط «مراجعة وتأكيد» وراجع الأصناف والإجمالي.',
+        'اختار الدفع: كاش، تحويل، آجل، أو جزء مدفوع والباقي آجل.',
+        'لو العميل عليه آجل قديم، اكتب مبلغ تحصيله في نفس الفاتورة وهيتجمع مع المطلوب.',
+        'بعد الحفظ هتسمع صوت البيع ويقل مخزون العربية تلقائيًا.',
+        'تقدر تعدّل فاتورتك خلال 10 دقائق من البيع؛ المدير يقدر يعدّلها في أي وقت.',
+      ],
+      tip: 'التحصيل لا يمكن يتجاوز آجل العميل، والمخزون لا يمكن يبقى بالسالب.'),
+  _GuideSection(Icons.handshake_outlined, 'تحصيل آجل من غير بيع', 'مندوب', [
+    'من الرئيسية اضغط «تحصيل».',
+    'اختار عميل عليه آجل، واكتب المبلغ وطريقة الدفع.',
+    'احفظ؛ هيقل آجل العميل ويظهر التحصيل في ملخص اليوم.',
+  ]),
+  _GuideSection(
+      Icons.delivery_dining_outlined, 'طلبات توصيل المحل', 'مدير ومندوب', [
+    'المدير ينشئ طلب توصيل ويختار العميل والمندوب والأصناف.',
+    'الطلب يظهر فوق في رئيسية المندوب ويوصله إشعار بصوت مميز.',
+    'عند التسليم سجل المدفوع: كاش، تحويل، أو جزء والباقي آجل.',
+    'بضاعة التوصيل منفصلة ولا تخصم من عهدة العربية.',
+    'لو الطلب اتلغى وانت أوفلاين، هيظهر تعارض للمدير والفلوس المحصلة مش هتضيع.',
+  ]),
+  _GuideSection(Icons.receipt_long_outlined, 'المصاريف', 'مندوب ومدير', [
+    'من الرئيسية اضغط «مصروف» واختار بنزين، كارتة، صيانة، أو أخرى.',
+    'اكتب المبلغ وملاحظة قصيرة، وصوّر الفاتورة لو موجودة.',
+    'احفظ؛ المصروف يتخصم من كاش اليوم عند التقفيل.',
+    'صور المصاريف بتترفع في طابور منفصل عشان ما تعطّلش العمليات.',
+  ]),
+  _GuideSection(
+      Icons.lock_clock_outlined, 'تقفيل اليوم واعتماده', 'مندوب ومدير', [
+    'آخر اليوم افتح «إقفال اليوم» وراجع المبيعات والتحصيل والتحويلات والمصاريف والعهدة المتبقية.',
+    'صافي الكاش = الكاش المحصّل − مصاريف اليوم.',
+    'ابعت التقفيل للمدير؛ اليوم يتقفل لحد الاعتماد أو الإرجاع.',
+    'المدير يراجع ويعتمد أو يرجّع التقفيل بملاحظة.',
+    'لو المدير عدّل فاتورة بعد اعتماد اليوم، اليوم يحتاج إعادة اعتماد.',
+  ]),
+  _GuideSection(
+      Icons.cloud_off_outlined, 'الأوفلاين والمزامنة', 'كل المستخدمين', [
+    'تقدر تفتح التطبيق وتشتغل من غير نت لو جلستك محفوظة.',
+    'كل عملية تتحفظ على الموبايل الأول وبعدين تترفع بالترتيب واحدة واحدة.',
+    'أثناء الجلب من السيرفر يظهر Skeleton loading وتتقفل أزرار الإرسال عشان ما يتكررش الشغل.',
+    'لو عملية اترفضت هتظهر في السجل بسببها، ومش هتتمسح بصمت.',
+    'ما تسجلش خروج وانت عندك عمليات مستنية إلا لو متأكد إنها اتزامنت.',
+  ]),
+  _GuideSection(Icons.notifications_active_outlined, 'الإشعارات والأصوات',
+      'كل المستخدمين', [
+    'اقبل إذن الإشعارات أول مرة عشان توصلك التنبيهات والتطبيق مقفول.',
+    'لكل حدث صوت مختلف: توصيل، عهدة، تقفيل، نقص مخزون، ومزامنة.',
+    'اضغط الإشعار وهيفتح الشاشة المرتبطة بيه مباشرة.',
+    'صوت بيع الفاتورة تقدر تقفله من المزيد، وبيحترم وضع الصامت.',
+  ]),
+  _GuideSection(Icons.system_update_outlined, 'التحديثات', 'كل المستخدمين', [
+    'افتح المزيد ثم «التحديثات» واضغط «ابحث عن تحديث».',
+    'التطبيق يفحص التحديث السريع والتحديث الكامل معًا ويعرض نتيجة واحدة.',
+    'التحديث السريع ينزل لوحده ويشتغل بعد ما تقفل التطبيق وتفتحه تاني.',
+    'التحديث الكامل يعرض زر تنزيل وتثبيت من نفس الصفحة.',
+    'لو فيه تحديث كامل أحدث، هو اللي يتقدم ومش هننزّل تحديث سريع قديم فوقه.',
+    'قبل تثبيت التحديث الكامل التطبيق يتحقق من حجم الملف وبصمته.',
+  ]),
+];
+
+class UsageGuideScreen extends StatefulWidget {
+  const UsageGuideScreen({super.key});
+
+  @override
+  State<UsageGuideScreen> createState() => _UsageGuideScreenState();
+}
+
+class _UsageGuideScreenState extends State<UsageGuideScreen> {
+  String _query = '';
+
+  List<_GuideSection> get _visible {
+    final q = _query.trim();
+    if (q.isEmpty) return _sections;
+    return _sections.where((s) {
+      return s.title.contains(q) ||
+          s.audience.contains(q) ||
+          s.steps.any((step) => step.contains(q)) ||
+          (s.tip?.contains(q) ?? false);
+    }).toList();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final sections = _visible;
+    return Scaffold(
+      appBar: AppBar(title: const Text('طريقة الاستخدام')),
+      body: ContentWidth(
+        maxWidth: 920,
+        child: ListView(
+          padding: EdgeInsetsDirectional.fromSTEB(
+              context.pagePadding, 14, context.pagePadding, 32),
+          children: [
+            Card(
+              color: AppColors.navy,
+              child: Padding(
+                padding: const EdgeInsets.all(18),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Container(
+                      width: 52,
+                      height: 52,
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.14),
+                        borderRadius: BorderRadius.circular(16),
+                      ),
+                      child: const Icon(Icons.menu_book_outlined,
+                          color: Colors.white, size: 28),
+                    ),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text('اشتغل من غير لف',
+                              style: Theme.of(context)
+                                  .textTheme
+                                  .titleLarge
+                                  ?.copyWith(
+                                      color: Colors.white,
+                                      fontWeight: FontWeight.w800)),
+                          const SizedBox(height: 4),
+                          const Text(
+                            'خطوات قصيرة حسب دورك: سوبر أدمن، مدير، أو مندوب. دوّر بكلمة أو افتح القسم اللي محتاجه.',
+                            style: TextStyle(color: Colors.white70),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ).staggerIn(0),
+            const SizedBox(height: 14),
+            TextField(
+              onChanged: (v) => setState(() => _query = v),
+              textInputAction: TextInputAction.search,
+              decoration: InputDecoration(
+                hintText: 'دوّر: فاتورة، آجل، كود، تقفيل…',
+                prefixIcon: const Icon(Icons.search),
+                suffixIcon: _query.isEmpty
+                    ? null
+                    : IconButton(
+                        tooltip: 'مسح البحث',
+                        onPressed: () => setState(() => _query = ''),
+                        icon: const Icon(Icons.close),
+                      ),
+              ),
+            ),
+            const SizedBox(height: 14),
+            if (sections.isEmpty)
+              const EmptyView(
+                icon: Icons.search_off_outlined,
+                title: 'مفيش نتيجة',
+                subtitle: 'جرّب كلمة أقصر زي «بيع» أو «آجل» أو «تحديث».',
+              )
+            else
+              for (var i = 0; i < sections.length; i++) ...[
+                _GuideCard(
+                  section: sections[i],
+                  initiallyExpanded: _query.isNotEmpty || i == 0,
+                ).staggerIn(i + 1),
+                const SizedBox(height: 10),
+              ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _GuideCard extends StatelessWidget {
+  final _GuideSection section;
+  final bool initiallyExpanded;
+  const _GuideCard({required this.section, required this.initiallyExpanded});
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Card(
+      clipBehavior: Clip.antiAlias,
+      child: ExpansionTile(
+        initiallyExpanded: initiallyExpanded,
+        minTileHeight: 64,
+        leading: Container(
+          width: 44,
+          height: 44,
+          decoration: BoxDecoration(
+            color: AppColors.navy.withValues(alpha: 0.08),
+            borderRadius: BorderRadius.circular(14),
+          ),
+          child: Icon(section.icon, color: AppColors.navy),
+        ),
+        title: Text(section.title,
+            style: const TextStyle(fontWeight: FontWeight.w800)),
+        subtitle: Text(section.audience),
+        childrenPadding: const EdgeInsetsDirectional.fromSTEB(18, 0, 18, 18),
+        expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (var i = 0; i < section.steps.length; i++)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  CircleAvatar(
+                    radius: 14,
+                    backgroundColor: AppColors.navy,
+                    child: Text('${i + 1}',
+                        style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w800)),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Padding(
+                      padding: const EdgeInsets.only(top: 3),
+                      child: Text(section.steps[i],
+                          style: Theme.of(context).textTheme.bodyLarge),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          if (section.tip != null)
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: AppColors.emerald.withValues(alpha: 0.08),
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(
+                    color: AppColors.emerald.withValues(alpha: 0.18)),
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Icon(Icons.lightbulb_outline, color: AppColors.emerald),
+                  const SizedBox(width: 10),
+                  Expanded(child: Text(section.tip!)),
+                ],
+              ),
+            ),
+          if (scheme.brightness == Brightness.dark) const SizedBox(height: 2),
+        ],
+      ),
+    );
+  }
+}

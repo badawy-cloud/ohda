@@ -91,6 +91,36 @@ class AppController extends ChangeNotifier {
   List<LedgerEntry> ledger = [];
   bool newBackendReady = false;
 
+  /// اختصارات ذكية: آخر عميل/صنف اشتغلت معاهم على الجهاز ده.
+  String? lastCustomerId;
+  String? lastProductId;
+  Customer? get lastCustomer {
+    for (final c in customers) {
+      if (c.id == lastCustomerId) return c;
+    }
+    return null;
+  }
+
+  Product? get lastProduct {
+    for (final p in activeProducts) {
+      if (p.id == lastProductId) return p;
+    }
+    return null;
+  }
+
+  Future<void> rememberRecent({String? customerId, String? productId}) async {
+    if (customerId != null) lastCustomerId = customerId;
+    if (productId != null) lastProductId = productId;
+    final prefs = await SharedPreferences.getInstance();
+    if (customerId != null) {
+      await prefs.setString('ohda_last_customer_id', customerId);
+    }
+    if (productId != null) {
+      await prefs.setString('ohda_last_product_id', productId);
+    }
+    notifyListeners();
+  }
+
   /// قاعدة drift المحلية + خدمة المزامنة (تُحقن في الاختبارات).
   final AppDatabase db;
   late final SyncService sync;
@@ -144,6 +174,18 @@ class AppController extends ChangeNotifier {
   PatchSnapshot patchSnapshot = const PatchSnapshot();
   bool patchChecking = false;
   String? patchError;
+
+  /// تجربة تحديث واحدة: فحص سريع + كامل معًا، ونتيجة واحدة للمستخدم.
+  bool unifiedUpdateChecking = false;
+  String? unifiedUpdateError;
+  bool get hasNewerFullUpdate =>
+      latestRelease != null && latestRelease!.version > currentAppVersion;
+  bool get updateBusy =>
+      unifiedUpdateChecking ||
+      updateChecking ||
+      patchChecking ||
+      updateDownloading ||
+      patchSnapshot.status == PatchStatus.downloading;
   List<AppReleaseInfo> appReleases = [];
   final UpdateInstaller _updateInstaller = UpdateInstaller();
   final PatchUpdater _patchUpdater = ShorebirdPatchUpdater();
@@ -325,6 +367,8 @@ class AppController extends ChangeNotifier {
             ? ThemeMode.light
             : ThemeMode.system;
     dismissedUpdateBuild = prefs.getInt('ohda_dismissed_update_build') ?? 0;
+    lastCustomerId = prefs.getString('ohda_last_customer_id');
+    lastProductId = prefs.getString('ohda_last_product_id');
     try {
       final info = await PackageInfo.fromPlatform();
       currentAppVersion = AppVersion.parse(
@@ -365,9 +409,8 @@ class AppController extends ChangeNotifier {
     }
     loading = false;
     notifyListeners();
-    // فحص التحديث الكامل والباتش عند فتح التطبيق، من غير ما نعطّل الدخول.
-    unawaited(checkForUpdates());
-    unawaited(checkPatch(autoDownload: true));
+    // فحص واحد عند فتح التطبيق: سريع + كامل، من غير تعطيل الدخول.
+    unawaited(checkAllUpdates());
   }
 
   @override
@@ -397,6 +440,30 @@ class AppController extends ChangeNotifier {
   }
 
   // ---------- التحديثات الداخلية ----------
+
+  /// فحص موحّد: التحديث الكامل الأحدث يتقدم دائمًا. التحديث السريع
+  /// ينزل تلقائيًا فقط لو مفيش تحديث كامل أحدث.
+  Future<void> checkAllUpdates({bool manual = false}) async {
+    if (unifiedUpdateChecking) return;
+    unifiedUpdateChecking = true;
+    if (manual) unifiedUpdateError = null;
+    notifyListeners();
+    try {
+      await checkForUpdates(manual: manual);
+      if (hasNewerFullUpdate) {
+        // لا ننزّل سريعًا على نسخة سيستبدلها تحديث كامل أحدث.
+        return;
+      }
+      await checkPatch(autoDownload: true);
+      unifiedUpdateError = updateError ?? patchError;
+    } catch (e) {
+      unifiedUpdateError = e.toString();
+    } finally {
+      unifiedUpdateChecking = false;
+      notifyListeners();
+    }
+  }
+
   Future<void> checkForUpdates({bool manual = false}) async {
     if (updateChecking) return;
     if (demoMode) {
@@ -548,7 +615,7 @@ class AppController extends ChangeNotifier {
         patchSnapshot = const PatchSnapshot(
           status: PatchStatus.unavailable,
           message:
-              'النسخة دي مش مبنية بـShorebird release، فالباتشات هتشتغل من أول نسخة Shorebird رسمية.',
+              'التحديث السريع مش متاح على النسخة دي؛ التحديث الكامل هيظهر هنا لو نزل.',
         );
         return;
       }
@@ -580,9 +647,9 @@ class AppController extends ChangeNotifier {
   }
 
   Future<String?> downloadPatch() async {
-    if (demoMode) return 'الباتشات مش بتشتغل في الوضع التجريبي';
+    if (demoMode) return 'التحديث السريع مش بيشتغل في الوضع التجريبي';
     if (!_patchUpdater.isAvailable) {
-      return 'النسخة دي مش مبنية بـShorebird release، فمفيش باتش يتحمّل عليها';
+      return 'التحديث السريع مش متاح على النسخة دي';
     }
     final current = patchSnapshot.currentPatch;
     patchSnapshot = PatchSnapshot(
@@ -602,7 +669,7 @@ class AppController extends ChangeNotifier {
             : status,
         currentPatch: current,
         nextPatch: next,
-        message: 'الباتش جاهز وهيشتغل بعد إعادة فتح التطبيق.',
+        message: 'التحديث السريع جاهز وهيشتغل بعد إعادة فتح التطبيق.',
       );
       notifyListeners();
       return null;
@@ -748,22 +815,31 @@ class AppController extends ChangeNotifier {
     products = const [
       Product(
           id: 'p1',
+          code: 'P-001',
           name: 'مياه معدنية ٦٠٠ مل',
           unit: 'قطعة',
           salePricePiasters: 500),
       Product(
           id: 'p2',
+          code: 'P-002',
           name: 'عصير برتقال ١ لتر',
           unit: 'قطعة',
           salePricePiasters: 2200),
-      Product(id: 'p3', name: 'شيبس ملح', unit: 'قطعة', salePricePiasters: 800),
+      Product(
+          id: 'p3',
+          code: 'P-003',
+          name: 'شيبس ملح',
+          unit: 'قطعة',
+          salePricePiasters: 800),
       Product(
           id: 'p4',
+          code: 'P-004',
           name: 'بسكويت شوكولاتة',
           unit: 'علبة',
           salePricePiasters: 6500),
       Product(
           id: 'p5',
+          code: 'P-005',
           name: 'مشروب غازي كانز',
           unit: 'قطعة',
           salePricePiasters: 1000),
@@ -1505,6 +1581,7 @@ class AppController extends ChangeNotifier {
         ...products,
         Product(
             id: newId(),
+            code: 'P-${(products.length + 1).toString().padLeft(3, '0')}',
             name: name,
             unit: 'قطعة',
             salePricePiasters: pricePiasters)

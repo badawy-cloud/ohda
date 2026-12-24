@@ -131,6 +131,9 @@ class Member {
 class Product {
   final String id, name, unit;
 
+  /// كود قصير فريد داخل النشاط (P-001) — للبحث والعرض السريع.
+  final String? code;
+
   /// سعر القطعة بالقروش (الوحدات وأسعارها في product_units).
   final int? salePricePiasters;
   final bool active;
@@ -138,12 +141,14 @@ class Product {
       {required this.id,
       required this.name,
       required this.unit,
+      this.code,
       this.salePricePiasters,
       this.active = true});
   factory Product.fromJson(Map<String, dynamic> j) => Product(
         id: j['id'] as String,
         name: j['name'] as String? ?? '',
         unit: j['unit'] as String? ?? 'قطعة',
+        code: (j['sku'] ?? j['code'])?.toString(),
         // sale_price مهجور في السيرفر (null دايمًا) — الأسعار في product_units
         salePricePiasters: (j['sale_price_piasters'] as num?)?.toInt(),
         active: j['active'] as bool? ?? true,
@@ -152,15 +157,31 @@ class Product {
         'id': id,
         'name': name,
         'unit': unit,
+        'sku': code,
         'sale_price_piasters': salePricePiasters,
         'active': active
       };
+  String get displayCode => code ?? '—';
+  String get searchText => '$name ${code ?? ''}'.toLowerCase();
+  bool matches(String query) {
+    final q = query.trim().toLowerCase().replaceAll(RegExp(r'[\s-]'), '');
+    if (q.isEmpty) return true;
+    final compact = searchText.replaceAll(RegExp(r'[\s-]'), '');
+    return name.toLowerCase().contains(query.trim().toLowerCase()) ||
+        compact.contains(q);
+  }
+
   Product copyWith(
-          {String? name, String? unit, int? salePricePiasters, bool? active}) =>
+          {String? name,
+          String? unit,
+          String? code,
+          int? salePricePiasters,
+          bool? active}) =>
       Product(
           id: id,
           name: name ?? this.name,
           unit: unit ?? this.unit,
+          code: code ?? this.code,
           salePricePiasters: salePricePiasters ?? this.salePricePiasters,
           active: active ?? this.active);
 }

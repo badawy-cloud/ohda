@@ -1,0 +1,61 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:ohda/features/help/usage_guide_screen.dart';
+import 'package:ohda/models.dart';
+import 'package:ohda/store.dart';
+import 'package:ohda/update_ui.dart';
+import 'package:ohda/updates.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  test('بحث الصنف بالاسم أو الكود بأشكال مختلفة', () {
+    const p =
+        Product(id: '1', code: 'P-001', name: 'مياه معدنية', unit: 'قطعة');
+    expect(p.matches('مياه'), isTrue);
+    expect(p.matches('P-001'), isTrue);
+    expect(p.matches('p001'), isTrue);
+    expect(p.matches('001'), isTrue);
+    expect(p.matches('عصير'), isFalse);
+  });
+
+  test('التحديث الكامل الأحدث له أولوية واضحة', () {
+    final c = AppController();
+    c.currentAppVersion = const AppVersion(0, 4, 1, build: 6);
+    c.latestRelease = AppReleaseInfo(
+      version: const AppVersion(0, 4, 2, build: 7),
+      downloadUrl: 'https://example.com/ohda.apk',
+      sha256: 'a' * 64,
+    );
+    expect(c.hasNewerFullUpdate, isTrue);
+  });
+
+  testWidgets('طريقة الاستخدام قابلة للبحث والأقسام', (tester) async {
+    await tester.pumpWidget(const MaterialApp(
+      locale: Locale('ar'),
+      home: UsageGuideScreen(),
+    ));
+    expect(find.text('طريقة الاستخدام'), findsOneWidget);
+    expect(find.text('ابدأ بسرعة'), findsOneWidget);
+    await tester.enterText(find.byType(TextField), 'صافي الكاش');
+    await tester.pump();
+    expect(find.text('تقفيل اليوم واعتماده'), findsOneWidget);
+    expect(find.textContaining('صافي الكاش'), findsWidgets);
+    await tester.pump(const Duration(seconds: 1));
+  });
+
+  testWidgets('التحديثات بطاقة واحدة بزر بحث واحد', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final c = AppController();
+    c.currentAppVersion = const AppVersion(0, 4, 2, build: 7);
+    c.patchSnapshot = const PatchSnapshot(status: PatchStatus.upToDate);
+    await tester.pumpWidget(MaterialApp(
+      locale: const Locale('ar'),
+      home: Scaffold(body: UpdatePanel(c: c)),
+    ));
+    expect(find.text('ابحث عن تحديث'), findsOneWidget);
+    expect(find.textContaining('Shorebird'), findsNothing);
+    expect(find.textContaining('باتش'), findsNothing);
+  });
+}

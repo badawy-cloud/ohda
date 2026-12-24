@@ -23,6 +23,7 @@ class CustomersScreen extends ConsumerStatefulWidget {
 
 class _State extends ConsumerState<CustomersScreen> {
   String query = '';
+  final searchController = TextEditingController();
 
   @override
   Widget build(BuildContext context) {
@@ -47,10 +48,21 @@ class _State extends ConsumerState<CustomersScreen> {
                 context.pagePadding, 12, context.pagePadding, 96),
             children: [
               TextField(
+                controller: searchController,
                 onChanged: (v) => setState(() => query = v),
-                decoration: const InputDecoration(
+                decoration: InputDecoration(
                   hintText: 'دوّر على عميل بالاسم أو التليفون أو العنوان',
                   prefixIcon: Icon(Icons.search),
+                  suffixIcon: query.isEmpty
+                      ? null
+                      : IconButton(
+                          tooltip: 'مسح البحث',
+                          onPressed: () => setState(() {
+                            query = '';
+                            searchController.clear();
+                          }),
+                          icon: const Icon(Icons.close),
+                        ),
                 ),
               ),
               const SectionHeader(title: 'خط السير'),

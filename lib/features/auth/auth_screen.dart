@@ -203,7 +203,7 @@ class _AuthScreen2State extends ConsumerState<AuthScreen2> {
                     ),
                     icon: const Icon(Icons.system_update_outlined),
                     label: Text(
-                        'التحديثات والباتشات • ${c.currentAppVersion.full}'),
+                        'التحديثات • ${c.currentAppVersion.full}'),
                   ),
                 ],
               ),
