@@ -48,6 +48,16 @@ void main() {
       c.loading = false;
       await tester.pumpWidget(wrap(c));
       await settle(tester);
+      if (role != Role.rep) {
+        await tester.scrollUntilVisible(find.text('تحميل عربية'), 300,
+            scrollable: find.byType(Scrollable).first);
+        expect(find.text('بيع'), findsNothing);
+        expect(find.text('تحميل عربية'), findsWidgets);
+        await tester.pumpWidget(const SizedBox());
+        c.dispose();
+        await tester.pump(const Duration(seconds: 3));
+        return;
+      }
       await tester.scrollUntilVisible(
           find.byIcon(Icons.point_of_sale_outlined), 300,
           scrollable: find.byType(Scrollable).first);

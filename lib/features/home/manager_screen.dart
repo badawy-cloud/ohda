@@ -9,11 +9,13 @@ import '../../core/constants/app_constants.dart';
 import '../../core/services/providers.dart';
 import '../../core/utils/formatters.dart';
 import '../../core/utils/responsive.dart';
-import '../../screens.dart' show AdminPage, MorePage;
+import '../../models.dart' show ClosingStatus, LoadStatus;
+import '../../screens.dart' show AdminPage, ClosingPage, MorePage;
 import '../../shared_widgets/app_widgets.dart';
 import '../expenses/expenses_screen.dart';
 import '../history/ledger_screen.dart';
 import '../orders/create_delivery_screen.dart';
+import '../orders/delivery_screen.dart';
 
 class ManagerScreen extends ConsumerWidget {
   const ManagerScreen({super.key});
@@ -30,6 +32,17 @@ class ManagerScreen extends ConsumerWidget {
     final openAlerts = c.stockAlerts.where((a) => a.status == 'open').toList();
     final submittedExpenses =
         c.expenses.where((e) => e.status == 'submitted').toList();
+    final sortedExpenses = [...c.expenses]..sort((a, b) {
+        int rank(String status) => status == 'submitted' ? 0 : 1;
+        final byStatus = rank(a.status).compareTo(rank(b.status));
+        return byStatus != 0 ? byStatus : b.createdAt.compareTo(a.createdAt);
+      });
+    final submittedClosings = c.closings
+        .where((x) => x.status == ClosingStatus.submitted || x.needsReapproval)
+        .toList();
+    final waitingLoads =
+        c.loads.where((l) => l.status == LoadStatus.pending).toList();
+    final openDeliveries = c.deliveryOrders.where((d) => d.isOpen).toList();
     final totalDebt =
         c.customers.fold(0, (s, cu) => s + cu.currentDebtPiasters);
 
@@ -51,6 +64,11 @@ class ManagerScreen extends ConsumerWidget {
                   color: AppColors.amber),
               _tile(context, Icons.receipt_outlined, 'مصاريف بانتظار مراجعة',
                   submittedExpenses.length),
+              _tile(context, Icons.fact_check_outlined, 'تقفل بانتظار مراجعة',
+                  submittedClosings.length,
+                  color: submittedClosings.isEmpty ? null : AppColors.amber),
+              _tile(context, Icons.local_shipping_outlined,
+                  'توصيلات مفتوحة', openDeliveries.length),
             ],
           ).staggerIn(0),
           const SectionHeader(title: 'إجراءات سريعة'),
@@ -96,6 +114,81 @@ class ManagerScreen extends ConsumerWidget {
                 ),
             ],
           ).staggerIn(1),
+
+          if (submittedClosings.isNotEmpty) ...[
+            const SectionHeader(title: 'تقفل بانتظار مراجعتك'),
+            for (final closing in submittedClosings) ...[
+              Card(
+                child: ListTile(
+                  leading: const Icon(Icons.fact_check_outlined,
+                      color: AppColors.amber),
+                  title: Text(
+                      '${c.memberName(closing.repId)} • ${fmtDateShort(closing.date)}'),
+                  subtitle: Text(closing.needsReapproval
+                      ? 'اتعدلت فاتورة بعد الاعتماد — محتاج إعادة اعتماد'
+                      : 'راجع الكاش والمصاريف وباقي العربية'),
+                  trailing: const Icon(Icons.chevron_left),
+                  onTap: () => Navigator.push(
+                      context,
+                      sharedAxisRoute(Scaffold(
+                        appBar: AppBar(title: const Text('إقفال اليوم')),
+                        body: ClosingPage(c: c),
+                      ))),
+                ),
+              ),
+              const SizedBox(height: 10),
+            ],
+          ],
+          if (waitingLoads.isNotEmpty) ...[
+            const SectionHeader(title: 'تحميلات لسه ما اتأكدتش'),
+            for (final load in waitingLoads) ...[
+              Card(
+                child: ListTile(
+                  leading: const Icon(Icons.add_box_outlined,
+                      color: AppColors.amber),
+                  title: Text(c.memberName(load.repId)),
+                  subtitle: Text(load.items
+                      .map((i) =>
+                          '${c.productById(i.productId)?.name ?? ''} × ${fmtQty2(i.quantity)}')
+                      .join('، ')),
+                  trailing: c.isManagerOnly
+                      ? BusyIconButton(
+                          busy: c.isBusy('load-cancel-${load.id}'),
+                          tooltip: 'إلغاء التحميل قبل تأكيد المندوب',
+                          icon: const Icon(Icons.cancel_outlined),
+                          onPressed: () async {
+                            final err = await c.cancelLoad(load);
+                            if (context.mounted) {
+                              showAppMsg(context, err ?? 'اتلغى التحميل',
+                                  error: err != null);
+                            }
+                          },
+                        )
+                      : Text(fmtTime12(load.createdAt)),
+                ),
+              ),
+              const SizedBox(height: 10),
+            ],
+          ],
+          if (openDeliveries.isNotEmpty) ...[
+            const SectionHeader(title: 'طلبات توصيل مفتوحة'),
+            for (final d in openDeliveries) ...[
+              Card(
+                child: ListTile(
+                  leading: const Icon(Icons.local_shipping_outlined,
+                      color: AppColors.amber),
+                  title: Text(d.customerName),
+                  subtitle: Text(
+                      '${c.memberName(d.repId)} • ${d.items.length} صنف • ${fmtTime12(d.createdAt)}'),
+                  trailing: Text(fmtMoney2(d.totalPiasters),
+                      style: const TextStyle(fontWeight: FontWeight.w800)),
+                  onTap: () => Navigator.push(context,
+                      sharedAxisRoute(DeliveryDetailScreen(deliveryId: d.id))),
+                ),
+              ),
+              const SizedBox(height: 10),
+            ],
+          ],
           const SectionHeader(title: 'تنبيهات النقص'),
           if (openAlerts.isEmpty)
             const EmptyView(
@@ -155,7 +248,7 @@ class ManagerScreen extends ConsumerWidget {
                 title: 'مفيش مصاريف',
                 subtitle: 'مصاريف المناديب هتظهر هنا بحالتها.')
           else
-            for (final e in c.expenses.take(10)) ...[
+            for (final e in sortedExpenses.take(20)) ...[
               Card(
                 child: ListTile(
                   leading: const Icon(Icons.receipt_outlined),

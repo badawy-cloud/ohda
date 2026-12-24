@@ -478,6 +478,7 @@ class SyncService extends ChangeNotifier {
 
   @override
   void dispose() {
+    if (_disposed) return;
     _disposed = true;
     _sub?.cancel();
     _retryTimer?.cancel();

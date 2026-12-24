@@ -19,6 +19,7 @@ import 'package:ohda/features/history/history_screen.dart';
 import 'package:ohda/features/home/app_shell.dart';
 import 'package:ohda/features/my_stock/my_stock_screen.dart';
 import 'package:ohda/features/orders/new_order_screen.dart';
+import 'package:ohda/features/orders/order_detail_screen.dart';
 import 'package:ohda/features/orders/order_summary_screen.dart';
 import 'package:ohda/models.dart';
 import 'package:ohda/screens.dart';
@@ -129,6 +130,11 @@ void main() {
     await tester.pumpWidget(wrap(rep, const CustomerFormScreen()));
     await shot('31-customer-form.png', large);
     await shot('32-customer-form-small.png', small);
+
+    await tester.pumpWidget(
+        wrap(rep, OrderDetailScreen(orderId: rep.orders.first.id)));
+    await shot('33-order-detail.png', large);
+    await shot('34-order-detail-small.png', small);
 
     await tester.pumpWidget(wrap(rep, RecordMovementPage(c: rep)));
     await shot('03-record-sale.png', large);

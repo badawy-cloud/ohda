@@ -9,6 +9,8 @@ import '../../core/constants/app_constants.dart';
 import '../../core/services/providers.dart';
 import '../../core/utils/formatters.dart';
 import '../../core/utils/responsive.dart';
+import '../../models.dart' show ClosingStatus, LoadStatus;
+import '../../screens.dart' show ClosingPage, CreateLoadPage, MorePage;
 import '../../shared_widgets/app_widgets.dart';
 import '../customers/customer_actions.dart';
 import '../customers/customer_detail_screen.dart';
@@ -19,6 +21,7 @@ import '../my_stock/my_stock_screen.dart';
 import '../orders/create_delivery_screen.dart';
 import '../orders/delivery_screen.dart';
 import '../orders/new_order_screen.dart';
+import 'manager_screen.dart';
 
 class HomeScreen extends ConsumerWidget {
   /// تنقّل بين تبويبات الهيكل: 1 عملاء، 2 عهدتي، 3 سجل
@@ -111,6 +114,7 @@ class HomeScreen extends ConsumerWidget {
                 ),
               ),
             ],
+            _AttentionChecklist(c: c, onTab: onTab),
             // طلبات التوصيل أعلى الشاشة منفصلة (تصل Realtime)
             if (deliveries.isNotEmpty) ...[
               SectionHeader(
@@ -193,7 +197,7 @@ class HomeScreen extends ConsumerWidget {
               ],
             ).staggerIn(1),
             const SectionHeader(title: 'اعملها على طول'),
-            if (c.lastCustomer != null || c.lastProduct != null) ...[
+            if (c.isRepRole && (c.lastCustomer != null || c.lastProduct != null)) ...[
               Wrap(
                 spacing: 8,
                 runSpacing: 8,
@@ -221,19 +225,22 @@ class HomeScreen extends ConsumerWidget {
               minTileWidth: 150,
               mainAxisExtent: 56,
               children: [
-                FilledButton.icon(
+                if (c.isRepRole)
+                  FilledButton.icon(
                   onPressed: route.isEmpty
                       ? () => onTab(1)
                       : () => _quickOrder(context, ref),
                   icon: const Icon(Icons.point_of_sale_outlined),
                   label: const Text('بيع'),
                 ),
-                FilledButton.tonalIcon(
+                if (c.isRepRole)
+                  FilledButton.tonalIcon(
                   onPressed: () => _quickCollect(context, ref),
                   icon: const Icon(Icons.payments_outlined),
                   label: const Text('تحصيل'),
                 ),
-                OutlinedButton.icon(
+                if (c.isRepRole)
+                  OutlinedButton.icon(
                   onPressed: () => Navigator.push(
                       context,
                       sharedAxisRoute(Scaffold(
@@ -259,6 +266,36 @@ class HomeScreen extends ConsumerWidget {
                   onPressed: () => onTab(1),
                   icon: const Icon(Icons.storefront_outlined),
                   label: const Text('العملاء'),
+                ),
+                if (c.isManagerOnly)
+                  OutlinedButton.icon(
+                    onPressed: () => Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                            builder: (_) => CreateLoadPage(c: c))),
+                    icon: const Icon(Icons.add_box_outlined),
+                    label: const Text('تحميل عربية'),
+                  ),
+                if (c.isManager)
+                  OutlinedButton.icon(
+                    onPressed: () => Navigator.push(
+                        context,
+                        sharedAxisRoute(Scaffold(
+                          appBar: AppBar(title: const Text('إدارة النشاط')),
+                          body: MorePage(c: c),
+                        ))),
+                    icon: const Icon(Icons.people_outline),
+                    label: const Text('المناديب والدعوات'),
+                  ),
+                OutlinedButton.icon(
+                  onPressed: () => Navigator.push(
+                      context,
+                      sharedAxisRoute(Scaffold(
+                        appBar: AppBar(title: const Text('إقفال اليوم')),
+                        body: ClosingPage(c: c),
+                      ))),
+                  icon: const Icon(Icons.fact_check_outlined),
+                  label: Text(c.isManager ? 'مراجعة التقفيل' : 'تقفل اليوم'),
                 ),
               ],
             ).staggerIn(2),
@@ -388,6 +425,119 @@ class HomeScreen extends ConsumerWidget {
       Navigator.push(
           context, sharedAxisRoute(NewOrderScreen(customer: picked)));
     }
+  }
+}
+
+
+class _AttentionChecklist extends StatelessWidget {
+  final AppController c;
+  final ValueChanged<int> onTab;
+  const _AttentionChecklist({required this.c, required this.onTab});
+
+  @override
+  Widget build(BuildContext context) {
+    final items = <(IconData, String, String, VoidCallback)>[];
+    void pushPage(Widget page) =>
+        Navigator.push(context, sharedAxisRoute(page));
+    if (c.sync.rejected.isNotEmpty) {
+      items.add((Icons.error_outline, '${c.sync.rejected.length} عملية مرفوضة',
+          'راجع السبب واعمل إعادة محاولة أو إخفاء بعد المراجعة',
+          () => onTab(3)));
+    }
+    if (c.isManager) {
+      final submittedClosings = c.closings
+          .where((x) => x.status == ClosingStatus.submitted || x.needsReapproval)
+          .length;
+      if (submittedClosings > 0) {
+        items.add((Icons.fact_check_outlined,
+            '$submittedClosings تقفيل بانتظار مراجعتك',
+            'اعتمد أو ارجع بملاحظة واضحة',
+            () => pushPage(Scaffold(
+                appBar: AppBar(title: const Text('إقفال اليوم')),
+                body: ClosingPage(c: c)))));
+      }
+      final submittedExpenses =
+          c.expenses.where((e) => e.status == 'submitted').length;
+      if (submittedExpenses > 0) {
+        items.add((Icons.receipt_outlined,
+            '$submittedExpenses مصروف بانتظار مراجعة',
+            'راجع الصورة والمبلغ قبل الاعتماد',
+            () => pushPage(Scaffold(
+                appBar: AppBar(title: const Text('إدارة المدير')),
+                body: const ManagerScreen()))));
+      }
+      final alerts = c.stockAlerts.where((a) => a.status == 'open').length;
+      if (alerts > 0) {
+        items.add((Icons.notification_important_outlined,
+            '$alerts تنبيه نقص مفتوح', 'شوف الصنف والمندوب واتصرف',
+            () => pushPage(Scaffold(
+                appBar: AppBar(title: const Text('إدارة المدير')),
+                body: const ManagerScreen()))));
+      }
+      final waitingLoads =
+          c.loads.where((l) => l.status == LoadStatus.pending).length;
+      if (waitingLoads > 0) {
+        items.add((Icons.add_box_outlined,
+            '$waitingLoads تحميل لسه المندوب ما أكدوش',
+            'تابع الاستلام قبل ما يبدأ بيع', () => onTab(2)));
+      }
+      if (c.products.isEmpty) {
+        items.add((Icons.inventory_2_outlined, 'لسه مفيش منتجات',
+            c.isSuperAdmin
+                ? 'ضيف أول منتج وسعره من عهدتي'
+                : 'السوبر أدمن يضيف المنتجات، وإنت تعدّل أسعارها',
+            () => onTab(2)));
+      }
+      if (c.reps.isEmpty) {
+        items.add((Icons.people_outline, 'لسه مفيش مناديب',
+            'ضيف مندوب بإيميله أو اعمل كود دعوة',
+            () => pushPage(Scaffold(
+                appBar: AppBar(title: const Text('إدارة النشاط')),
+                body: MorePage(c: c)))));
+      }
+      if (c.customers.isEmpty) {
+        items.add((Icons.storefront_outlined, 'لسه مفيش عملاء',
+            'ضيف أول عميل وآجله الافتتاحي لو عليه', () => onTab(1)));
+      }
+    } else {
+      final pendingLoads = c.pendingLoadsFor(c.me?.userId ?? '').length;
+      if (pendingLoads > 0) {
+        items.add((Icons.add_box_outlined,
+            '$pendingLoads تحميل بانتظار تأكيدك',
+            'راجع الكميات وأكّد الاستلام', () => onTab(2)));
+      }
+      final hasCustody = c.activeProducts
+          .any((p) => c.availablePieces(c.me?.userId ?? '', p.id) > 0);
+      if (pendingLoads == 0 && !hasCustody) {
+        items.add((Icons.local_shipping_outlined, 'عربيتك فاضية',
+            'استنى تحميل المدير، أو سجّل تحصيل ومصاريف وزيارات',
+            () => onTab(2)));
+      }
+      if (c.routeCustomers.isEmpty) {
+        items.add((Icons.storefront_outlined, 'لسه مفيش عملاء على خط سيرك',
+            'ضيف عميلك وآجله الافتتاحي لو عليه', () => onTab(1)));
+      }
+    }
+    if (items.isEmpty) return const SizedBox.shrink();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const SectionHeader(title: 'محتاج تعمل إيه دلوقتي؟'),
+        for (final item in items) ...[
+          Card(
+            child: ListTile(
+              leading: Icon(item.$1, color: AppColors.amber),
+              title: Text(item.$2,
+                  style: const TextStyle(fontWeight: FontWeight.w800)),
+              subtitle: Text(item.$3),
+              trailing: const Icon(Icons.chevron_left),
+              onTap: item.$4,
+            ),
+          ),
+          const SizedBox(height: 10),
+        ],
+      ],
+    );
   }
 }
 

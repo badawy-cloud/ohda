@@ -883,6 +883,7 @@ extension OhdaOps on AppController {
     String paymentType = PaymentTypes.cash,
     String? note,
   }) async {
+    if (!isRepRole && !demoMode) return 'التحصيل للمندوب المسؤول عن العميل بس';
     if (_repOpBlocked != null) return _repOpBlocked;
     if (amountPiasters <= 0) return 'اكتب مبلغ التحصيل';
     if (amountPiasters > customer.currentDebtPiasters) {
@@ -928,6 +929,7 @@ extension OhdaOps on AppController {
     required String reason,
     String? note,
   }) async {
+    if (!isRepRole && !demoMode) return 'تسجيل الزيارة للمندوب بس';
     if (_repOpBlocked != null) return _repOpBlocked;
     if (reason.trim().isEmpty) return 'اختار سبب عدم الشراء';
     final opId = SyncService.newClientOpId();
@@ -1060,6 +1062,9 @@ extension OhdaOps on AppController {
     required int paidPiasters,
     String? note,
   }) async {
+    if (!demoMode && (!isRepRole || order.repId != me?.userId)) {
+      return 'تسليم الطلب للمندوب المعيّن له بس';
+    }
     if (_repOpBlocked != null) return _repOpBlocked;
     if (order.isCancelled) {
       return 'طلب التوصيل ده اتلغى من المدير — ما يتسلّمش';
@@ -1114,6 +1119,7 @@ extension OhdaOps on AppController {
     String? note,
     Uint8List? imageBytes,
   }) async {
+    if (!isRepRole && !demoMode) return 'مصاريف العربية للمندوب بس';
     if (_repOpBlocked != null) return _repOpBlocked;
     if (amountPiasters <= 0) return 'اكتب مبلغ المصروف';
     final opId = SyncService.newClientOpId();

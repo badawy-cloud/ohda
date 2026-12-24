@@ -12,6 +12,9 @@ import '../../core/utils/responsive.dart';
 import '../../models.dart';
 import '../../screens.dart' show DailyPage;
 import '../../shared_widgets/app_widgets.dart';
+import '../customers/customer_detail_screen.dart';
+import '../orders/delivery_screen.dart';
+import '../orders/order_detail_screen.dart';
 
 class _Entry {
   final DateTime at;
@@ -19,7 +22,10 @@ class _Entry {
   final String title;
   final String subtitle;
   final bool pending;
-  const _Entry(this.at, this.icon, this.title, this.subtitle, this.pending);
+  final String kind;
+  final VoidCallback? onTap;
+  const _Entry(this.at, this.icon, this.title, this.subtitle, this.pending,
+      {this.kind = 'other', this.onTap});
 }
 
 class HistoryScreen extends ConsumerStatefulWidget {
@@ -30,6 +36,15 @@ class HistoryScreen extends ConsumerStatefulWidget {
 
 class _State extends ConsumerState<HistoryScreen> {
   DateTime day = cairoNow();
+  String query = '';
+  String filter = 'all';
+  final searchController = TextEditingController();
+
+  @override
+  void dispose() {
+    searchController.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -44,10 +59,13 @@ class _State extends ConsumerState<HistoryScreen> {
         o.createdAt,
         Icons.shopping_bag_outlined,
         'طلب — ${o.customerName} • ${fmtMoney2(o.totalPiasters)}',
-        '${o.isCancelled ? 'ملغي' : PaymentTypes.labels[o.paymentType] ?? o.paymentType} • مدفوع ${fmtMoney2(o.paidPiasters)}'
+        '${c.isManager ? '${c.memberName(o.repId)} • ' : ''}${o.isCancelled ? 'ملغي' : PaymentTypes.labels[o.paymentType] ?? o.paymentType} • مدفوع ${fmtMoney2(o.paidPiasters)}'
             '${o.oldDebtCollectedPiasters > 0 ? ' • تحصيل قديم ${fmtMoney2(o.oldDebtCollectedPiasters)}' : ''}'
             '${o.syncError != null ? '\n${o.syncError}' : ''}',
         o.pendingSync,
+        kind: 'orders',
+        onTap: () => Navigator.push(context,
+            sharedAxisRoute(OrderDetailScreen(orderId: o.id))),
       ));
     }
     for (final d in c.deliveryOrders) {
@@ -57,11 +75,15 @@ class _State extends ConsumerState<HistoryScreen> {
         at,
         Icons.local_shipping_outlined,
         '${d.isCancelled ? 'توصيل ملغي' : d.isOpen ? 'طلب توصيل' : 'توصيل اتسلّم'} — ${d.customerName} • ${fmtMoney2(d.totalPiasters)}',
-        d.conflictError ??
+        (c.isManager ? '${c.memberName(d.repId)} • ' : '') +
+            (d.conflictError ??
             (d.isOpen
                 ? 'بانتظار التسليم — لا يخصم عهدة'
-                : '${PaymentTypes.labels[d.paymentType] ?? ''} • محصّل ${fmtMoney2(d.paidPiasters)}'),
+                : '${PaymentTypes.labels[d.paymentType] ?? ''} • محصّل ${fmtMoney2(d.paidPiasters)}')),
         d.pendingSync,
+        kind: 'delivery',
+        onTap: () => Navigator.push(context,
+            sharedAxisRoute(DeliveryDetailScreen(deliveryId: d.id))),
       ));
     }
     for (final v in c.routeVisits) {
@@ -75,6 +97,9 @@ class _State extends ConsumerState<HistoryScreen> {
         '${v.outcome == 'collected' ? 'تحصيل' : 'زيارة بلا شراء'} — ${v.customerName}',
         v.reason ?? v.note ?? '',
         v.pendingSync,
+        kind: 'collect',
+        onTap: () => Navigator.push(context,
+            sharedAxisRoute(CustomerDetailScreen(customerId: v.customerId))),
       ));
     }
     for (final e in c.expenses) {
@@ -85,6 +110,7 @@ class _State extends ConsumerState<HistoryScreen> {
         'مصروف ${ExpenseCategories.labels[e.category] ?? e.category} • ${fmtMoney2(e.amountPiasters)}',
         e.note ?? '',
         e.pendingSync,
+        kind: 'expenses',
       ));
     }
     for (final inv in c.invoices) {
@@ -95,6 +121,7 @@ class _State extends ConsumerState<HistoryScreen> {
         'فاتورة — ${inv.shopName} • ${fmtMoney2(inv.totalPiasters)}',
         '${inv.status.label} • مدفوع ${fmtMoney2(inv.paidPiasters)}',
         inv.pendingSync,
+        kind: 'invoices',
       ));
     }
     for (final m in c.movements) {
@@ -105,9 +132,16 @@ class _State extends ConsumerState<HistoryScreen> {
         '${m.type.label} — ${c.productById(m.productId)?.name ?? ''} ${fmtQty2(m.quantity)}',
         m.customerName ?? m.note ?? '',
         m.pendingSync,
+        kind: 'movements',
       ));
     }
     entries.sort((a, b) => b.at.compareTo(a.at));
+    final visibleEntries = entries.where((e) {
+      if (filter != 'all' && e.kind != filter) return false;
+      if (query.trim().isEmpty) return true;
+      final q = query.trim();
+      return e.title.contains(q) || e.subtitle.contains(q);
+    }).toList();
     final isToday = sameDay(day, cairoNow());
 
     return ContentWidth(
@@ -171,6 +205,42 @@ class _State extends ConsumerState<HistoryScreen> {
               ),
             ],
           ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: searchController,
+            onChanged: (v) => setState(() => query = v),
+            decoration: InputDecoration(
+              hintText: 'دوّر في سجل اليوم بالعميل أو الصنف أو المبلغ',
+              prefixIcon: const Icon(Icons.search),
+              suffixIcon: query.isEmpty
+                  ? null
+                  : IconButton(
+                      tooltip: 'مسح البحث',
+                      onPressed: () => setState(() {
+                        query = '';
+                        searchController.clear();
+                      }),
+                      icon: const Icon(Icons.close),
+                    ),
+            ),
+          ),
+          const SizedBox(height: 10),
+          Wrap(spacing: 8, runSpacing: 8, children: [
+            for (final entry in const {
+              'all': 'الكل',
+              'orders': 'طلبات',
+              'collect': 'تحصيل وزيارات',
+              'delivery': 'توصيل',
+              'expenses': 'مصاريف',
+              'invoices': 'فواتير',
+              'movements': 'حركات',
+            }.entries)
+              ChoiceChip(
+                label: Text(entry.value),
+                selected: filter == entry.key,
+                onSelected: (_) => setState(() => filter = entry.key),
+              ),
+          ]),
           if (c.sync.rejected.isNotEmpty) ...[
             const SectionHeader(title: 'عمليات مرفوضة — محتاجة قرارك'),
             for (final op in c.sync.rejected) ...[
@@ -218,26 +288,27 @@ class _State extends ConsumerState<HistoryScreen> {
             const SizedBox(height: 10),
           ],
           const SizedBox(height: 14),
-          if (entries.isEmpty)
+          if (visibleEntries.isEmpty)
             const EmptyView(
                 icon: Icons.history_outlined,
                 title: 'مفيش حاجة في اليوم ده',
                 subtitle: 'الطلبات والمصاريف والفواتير هتظهر هنا.')
           else
-            for (var i = 0; i < entries.length; i++) ...[
+            for (var i = 0; i < visibleEntries.length; i++) ...[
               Card(
                 child: ListTile(
-                  leading: Icon(entries[i].icon,
-                      color: entries[i].pending
+                  leading: Icon(visibleEntries[i].icon,
+                      color: visibleEntries[i].pending
                           ? AppColors.amber
                           : AppColors.navy),
-                  title: Text(entries[i].title,
+                  title: Text(visibleEntries[i].title,
                       maxLines: 2, overflow: TextOverflow.ellipsis),
                   subtitle: Text(
-                      '${entries[i].subtitle}\n${fmtTime12(entries[i].at)}'),
+                      '${visibleEntries[i].subtitle}\n${fmtTime12(visibleEntries[i].at)}'),
                   isThreeLine: true,
-                  trailing: Text(entries[i].pending ? '⏳' : '✅',
+                  trailing: Text(visibleEntries[i].pending ? '⏳' : '✅',
                       style: const TextStyle(fontSize: 18)),
+                  onTap: visibleEntries[i].onTap,
                 ),
               ).staggerIn(i),
               const SizedBox(height: 10),

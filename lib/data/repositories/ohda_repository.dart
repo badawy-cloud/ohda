@@ -151,6 +151,7 @@ class OhdaRepository {
       'whatsapp': c.whatsapp,
       'address': c.address,
       'route_order': c.routeOrder,
+      'assigned_rep_id': c.assignedRepId,
       'active': c.active,
     }).eq('id', c.id);
   }

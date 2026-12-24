@@ -16,6 +16,7 @@ import '../history/ledger_screen.dart';
 import '../orders/create_delivery_screen.dart';
 import '../orders/edit_order_screen.dart';
 import '../orders/new_order_screen.dart';
+import '../orders/order_detail_screen.dart';
 import 'customer_actions.dart';
 import 'customer_form_screen.dart';
 
@@ -126,20 +127,23 @@ class CustomerDetailScreen extends ConsumerWidget {
               mainAxisExtent: 56,
               maxColumns: 2,
               children: [
-                FilledButton.icon(
+                if (c.isRepRole)
+                  FilledButton.icon(
                   onPressed: () => Navigator.push(context,
                       sharedAxisRoute(NewOrderScreen(customer: customer))),
                   icon: const Icon(Icons.shopping_bag_outlined),
                   label: const Text('بدء طلب'),
                 ),
-                OutlinedButton.icon(
+                if (c.isRepRole)
+                  OutlinedButton.icon(
                   onPressed: customer.currentDebtPiasters > 0
                       ? () => showCollectSheet(context, ref, customer)
                       : null,
                   icon: const Icon(Icons.payments_outlined),
                   label: const Text('تحصيل آجل'),
                 ),
-                OutlinedButton.icon(
+                if (c.isRepRole)
+                  OutlinedButton.icon(
                   onPressed: () => showNoPurchaseSheet(context, ref, customer),
                   icon: const Icon(Icons.event_busy_outlined),
                   label: const Text('ما اشتراش'),
@@ -193,6 +197,8 @@ class CustomerDetailScreen extends ConsumerWidget {
               for (final o in orders.take(10))
                 Card(
                   child: ListTile(
+                    onTap: () => Navigator.push(context,
+                        sharedAxisRoute(OrderDetailScreen(orderId: o.id))),
                     leading: Icon(
                         o.isCancelled
                             ? Icons.cancel_outlined

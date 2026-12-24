@@ -219,6 +219,9 @@ class AppController extends ChangeNotifier {
   /// السوبر لا يقوم بها.
   bool get isManagerOnly => isSupplier;
 
+  /// دور المندوب الفعلي في النشاط — البيع/التحصيل/التسليم له فقط.
+  bool get isRepRole => me?.role == Role.rep;
+
   /// موقوف مرفوض: عضو موقوف أو نشاط موقوف (السوبر لا يُحجب).
   bool get isSuspended =>
       !isSuperAdmin &&
@@ -354,7 +357,7 @@ class AppController extends ChangeNotifier {
   /// كاش التقفيل = المحصّل − المصاريف.
   Map<String, num> dayTotals(String repId, DateTime day) {
     var loaded = 0, sold = 0, custRet = 0, supRet = 0, damaged = 0;
-    var cash = 0, credit = 0, collected = 0;
+    var cash = 0, transfer = 0, credit = 0, collected = 0;
     for (final l in loads) {
       if (l.repId == repId &&
           l.status == LoadStatus.confirmed &&
@@ -372,6 +375,8 @@ class AppController extends ChangeNotifier {
           sold += m.quantity;
           if (m.paymentType == 'credit') {
             credit += m.totalPiastersCalc;
+          } else if (m.paymentType == 'transfer') {
+            transfer += m.totalPiastersCalc;
           } else {
             cash += m.totalPiastersCalc;
           }
@@ -383,6 +388,11 @@ class AppController extends ChangeNotifier {
           damaged += m.quantity;
         case MovementType.collection:
           collected += m.totalPiastersCalc;
+          if (m.paymentType == 'transfer') {
+            transfer += m.totalPiastersCalc;
+          } else {
+            cash += m.totalPiastersCalc;
+          }
         default:
           break;
       }
@@ -396,7 +406,11 @@ class AppController extends ChangeNotifier {
         continue;
       }
       sold += o.items.fold(0, (sum, i) => sum + i.baseQuantity);
-      cash += o.cashCollectedPiasters;
+      if ((o.paidMethod ?? 'cash') == 'transfer') {
+        transfer += o.cashCollectedPiasters;
+      } else {
+        cash += o.cashCollectedPiasters;
+      }
       credit += o.debtAddedPiasters;
       collected += o.oldDebtCollectedPiasters;
     }
@@ -406,7 +420,11 @@ class AppController extends ChangeNotifier {
           !sameDay(d.deliveredAt!, day)) {
         continue;
       }
-      cash += d.paidPiasters;
+      if ((d.paidMethod ?? 'cash') == 'transfer') {
+        transfer += d.paidPiasters;
+      } else {
+        cash += d.paidPiasters;
+      }
       credit += d.remainingPiasters;
     }
     final expensesTotal = expenses
@@ -424,6 +442,7 @@ class AppController extends ChangeNotifier {
       'damaged': damaged,
       'remaining': remaining,
       'cash_piasters': cash,
+      'transfer_piasters': transfer,
       'credit_piasters': credit,
       'collected_piasters': collected,
       'expenses_piasters': expensesTotal,
@@ -496,11 +515,17 @@ class AppController extends ChangeNotifier {
     unawaited(checkAllUpdates());
   }
 
+  bool _disposed = false;
+
   @override
   void dispose() {
+    if (_disposed) return;
+    _disposed = true;
     _authSub?.cancel();
     _reloadTimer?.cancel();
     _syncReloadTimer?.cancel();
+    _cacheSnapshotTimer?.cancel();
+    sync.dispose();
     super.dispose();
   }
 
@@ -2482,6 +2507,17 @@ class AppController extends ChangeNotifier {
     }
   }
 
+  Future<String?> expenseImageUrl(Expense expense) async {
+    if (demoMode || expense.imagePath == null) return null;
+    try {
+      return await _sb!.storage
+          .from('invoices')
+          .createSignedUrl(expense.imagePath!, 3600);
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// إرسال تقفيل اليوم (سيرفر يحسب) — يقفل يوم المندوب فورًا
   /// لحد ما المدير يرجّعه. عبر الطابور دون اتصال.
   Future<String?> submitClosing(String? note) async {
@@ -2538,6 +2574,9 @@ class AppController extends ChangeNotifier {
 
   Future<String?> reviewClosing(
       DayClosing c, bool approve, String? note) async {
+    if (!approve && (note == null || note.trim().isEmpty)) {
+      return 'اكتب سبب إرجاع التقفيل عشان المندوب يعرف يصلح إيه';
+    }
     if (demoMode) {
       closings = closings
           .map((x) => x.id == c.id

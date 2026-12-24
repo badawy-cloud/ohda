@@ -23,6 +23,7 @@ class CustomersScreen extends ConsumerStatefulWidget {
 
 class _State extends ConsumerState<CustomersScreen> {
   String query = '';
+  String filter = 'all';
   final searchController = TextEditingController();
 
   @override
@@ -35,6 +36,9 @@ class _State extends ConsumerState<CustomersScreen> {
   Widget build(BuildContext context) {
     final c = ref.watch(appControllerProvider);
     final customers = ref.watch(routeCustomersProvider).where((cu) {
+      if (filter == 'debt' && cu.currentDebtPiasters <= 0) return false;
+      if (filter == 'unvisited' && c.visitedToday(cu.id)) return false;
+      if (filter == 'visited' && !c.visitedToday(cu.id)) return false;
       if (query.isEmpty) return true;
       final q = query.trim();
       return cu.name.contains(q) ||
@@ -71,7 +75,23 @@ class _State extends ConsumerState<CustomersScreen> {
                         ),
                 ),
               ),
-              const SectionHeader(title: 'خط السير'),
+              const SizedBox(height: 12),
+              Wrap(spacing: 8, runSpacing: 8, children: [
+                for (final entry in const {
+                  'all': 'كل العملاء',
+                  'debt': 'عليهم آجل',
+                  'unvisited': 'لسه ما اتزاروش النهارده',
+                  'visited': 'اتزاروا النهارده',
+                }.entries)
+                  ChoiceChip(
+                    label: Text(entry.value),
+                    selected: filter == entry.key,
+                    onSelected: (_) => setState(() => filter = entry.key),
+                  ),
+              ]),
+              SectionHeader(
+                  title:
+                      'خط السير (${customers.length})${filter == 'debt' ? ' • آجلهم ${customers.fold(0, (sum, cu) => sum + cu.currentDebtPiasters) ~/ 100} ج' : ''}'),
               if (customers.isEmpty)
                 EmptyView(
                   icon: Icons.storefront_outlined,
@@ -194,7 +214,8 @@ class CustomerTile extends ConsumerWidget {
               Column(
                 children: [
                   CustomerContactButtons(customer: customer),
-                  FilledButton.tonalIcon(
+                  if (c.isRepRole)
+                    FilledButton.tonalIcon(
                     onPressed: () => Navigator.push(context,
                         sharedAxisRoute(NewOrderScreen(customer: customer))),
                     icon: const Icon(Icons.shopping_bag_outlined, size: 18),

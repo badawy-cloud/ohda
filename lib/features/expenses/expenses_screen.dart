@@ -105,7 +105,14 @@ class _State extends ConsumerState<ExpensesScreen> {
     final c = ref.watch(appControllerProvider);
     final mine = c.expenses
         .where((e) => c.isManager || e.repId == c.me?.userId)
-        .toList();
+        .toList()
+      ..sort((a, b) {
+        int rank(String status) => status == 'submitted' ? 0 : 1;
+        final byStatus = rank(a.status).compareTo(rank(b.status));
+        return byStatus != 0
+            ? byStatus
+            : b.createdAt.compareTo(a.createdAt);
+      });
     final todayTotal = mine
         .where((e) => sameDay(e.createdAt, DateTime.now()))
         .fold(0, (s, e) => s + e.amountPiasters);
@@ -116,6 +123,7 @@ class _State extends ConsumerState<ExpensesScreen> {
         padding: EdgeInsetsDirectional.fromSTEB(
             context.pagePadding, 12, context.pagePadding, 32),
         children: [
+          if (c.isRepRole)
           Card(
             child: Padding(
               padding: const EdgeInsets.all(16),
@@ -248,6 +256,68 @@ class _State extends ConsumerState<ExpensesScreen> {
                     '${mine[i].pendingSync ? ' • ⏳ بانتظار المزامنة' : ' • ✅'}',
                   ),
                   isThreeLine: true,
+                  trailing: Wrap(spacing: 2, children: [
+                    if (mine[i].imagePath != null || mine[i].imagePending)
+                      IconButton(
+                        tooltip: mine[i].imagePending
+                            ? 'الصورة بانتظار الرفع'
+                            : 'عرض صورة الإيصال',
+                        icon: const Icon(Icons.photo_library_outlined),
+                        onPressed: mine[i].imagePending
+                            ? null
+                            : () async {
+                                final url =
+                                    await c.expenseImageUrl(mine[i]);
+                                if (!context.mounted) return;
+                                if (url == null) {
+                                  showAppMsg(context,
+                                      'ما قدرناش نجيب صورة الإيصال',
+                                      error: true);
+                                  return;
+                                }
+                                await showDialog<void>(
+                                  context: context,
+                                  builder: (ctx) => AlertDialog(
+                                    title: const Text('صورة الإيصال'),
+                                    content: Image.network(url,
+                                        errorBuilder: (_, __, ___) =>
+                                            const Icon(
+                                                Icons.broken_image_outlined)),
+                                    actions: [
+                                      TextButton(
+                                          onPressed: () =>
+                                              Navigator.pop(ctx),
+                                          child: const Text('قفل')),
+                                    ],
+                                  ),
+                                );
+                              },
+                      ),
+                    if (c.isManagerOnly && mine[i].status == 'submitted') ...[
+                      BusyIconButton(
+                        busy: c.isBusy('expense-review-${mine[i].id}'),
+                        tooltip: 'اعتماد المصروف',
+                        icon: const Icon(Icons.check_circle_outline),
+                        onPressed: () async {
+                          final err = await c.reviewExpense(mine[i], true);
+                          if (context.mounted && err != null) {
+                            showAppMsg(context, err, error: true);
+                          }
+                        },
+                      ),
+                      BusyIconButton(
+                        busy: c.isBusy('expense-review-${mine[i].id}'),
+                        tooltip: 'رفض المصروف',
+                        icon: const Icon(Icons.cancel_outlined),
+                        onPressed: () async {
+                          final err = await c.reviewExpense(mine[i], false);
+                          if (context.mounted && err != null) {
+                            showAppMsg(context, err, error: true);
+                          }
+                        },
+                      ),
+                    ],
+                  ]),
                 ),
               ).staggerIn(i),
               const SizedBox(height: 10),

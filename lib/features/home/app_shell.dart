@@ -90,10 +90,11 @@ class _State extends ConsumerState<AppShell> {
         } else {
           setState(() => index = 0);
         }
-      case 'custody_issued':
-      case 'custody':
       case 'stock_alert':
       case 'stock':
+        setState(() => index = c.isManager ? 4 : 2);
+      case 'custody_issued':
+      case 'custody':
         setState(() => index = 2);
       case 'closing_approved':
       case 'closing_returned':

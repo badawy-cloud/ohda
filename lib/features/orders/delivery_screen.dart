@@ -133,6 +133,10 @@ class _State extends ConsumerState<DeliveryDetailScreen> {
                             style: Theme.of(context).textTheme.titleLarge),
                       ],
                     ),
+                    if (c.isManager) ...[
+                      const SizedBox(height: 8),
+                      Text('المندوب المسؤول: ${c.memberName(order.repId)}'),
+                    ],
                     if (customer != null) ...[
                       const SizedBox(height: 12),
                       Row(
@@ -147,7 +151,39 @@ class _State extends ConsumerState<DeliveryDetailScreen> {
                 ),
               ),
             ).staggerIn(0),
-            if (order.isOpen) ...[
+            if (order.isOpen && c.isManager) ...[
+              const SizedBox(height: 14),
+              BusyOutlinedButton(
+                busy: c.isBusy('delivery-cancel-${order.id}'),
+                onPressed: () async {
+                  final ok = await showDialog<bool>(
+                    context: context,
+                    builder: (ctx) => AlertDialog(
+                      title: const Text('إلغاء طلب التوصيل؟'),
+                      content: const Text(
+                          'المندوب هيشوفه ملغي ومش هيقدر يسلّمه. لو سلّمه أوفلاين قبل ما يشوف الإلغاء، التعارض هيظهر للمراجعة والفلوس مش هتضيع.'),
+                      actions: [
+                        TextButton(
+                            onPressed: () => Navigator.pop(ctx, false),
+                            child: const Text('رجوع')),
+                        FilledButton(
+                            onPressed: () => Navigator.pop(ctx, true),
+                            child: const Text('إلغاء الطلب')),
+                      ],
+                    ),
+                  );
+                  if (ok != true || !context.mounted) return;
+                  final err = await c.cancelDeliveryOrder(order);
+                  if (context.mounted) {
+                    showAppMsg(context, err ?? 'اتلغى طلب التوصيل',
+                        error: err != null);
+                  }
+                },
+                icon: const Icon(Icons.cancel_outlined),
+                label: const Text('إلغاء الطلب (مدير/سوبر)'),
+              ),
+            ],
+            if (order.isOpen && c.isRepRole && order.repId == c.me?.userId) ...[
               const SectionHeader(title: 'التحصيل عند التسليم'),
               PaymentSelector(
                 value: payment,
@@ -181,7 +217,7 @@ class _State extends ConsumerState<DeliveryDetailScreen> {
           ],
         ),
       ),
-      bottomNavigationBar: order.isOpen
+      bottomNavigationBar: order.isOpen && c.isRepRole && order.repId == c.me?.userId
           ? GlassBottomBar(
               child: Row(
                 children: [

@@ -1,0 +1,139 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:ohda/core/services/providers.dart';
+import 'package:ohda/core/theme/app_theme.dart';
+import 'package:ohda/data/local_db/app_database.dart';
+import 'package:ohda/features/customers/customers_screen.dart';
+import 'package:ohda/features/history/history_screen.dart';
+import 'package:ohda/features/home/app_shell.dart';
+import 'package:ohda/features/orders/order_detail_screen.dart';
+import 'package:ohda/models.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+Widget wrap(AppController c, {Widget home = const AppShell()}) => ProviderScope(
+      overrides: [appControllerProvider.overrideWith((ref) => c)],
+      child: MaterialApp(
+        locale: const Locale('ar'),
+        supportedLocales: const [Locale('ar')],
+        localizationsDelegates: const [
+          GlobalMaterialLocalizations.delegate,
+          GlobalWidgetsLocalizations.delegate,
+          GlobalCupertinoLocalizations.delegate,
+        ],
+        theme: AppTheme.light(),
+        home: home,
+      ),
+    );
+
+Future<void> settle(WidgetTester tester) async {
+  for (var i = 0; i < 30; i++) {
+    await tester.pump(const Duration(milliseconds: 100));
+  }
+}
+
+Future<AppController> demo(WidgetTester tester, Role? role) async {
+  tester.view.physicalSize = const Size(412, 915);
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+  SharedPreferences.setMockInitialValues({});
+  final c = AppController(database: AppDatabase.memory());
+  await tester.runAsync(() => c.enterDemoForTest(role));
+  c.loading = false;
+  return c;
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  testWidgets('manager home has attention actions, no rep-only sale buttons',
+      (tester) async {
+    final c = await demo(tester, Role.supplier);
+    await tester.pumpWidget(wrap(c));
+    await settle(tester);
+    expect(find.text('بيع'), findsNothing);
+    expect(find.text('تحصيل'), findsNothing);
+    await tester.scrollUntilVisible(find.text('تحميل عربية'), 300,
+        scrollable: find.byType(Scrollable).first);
+    expect(find.text('تحميل عربية'), findsWidgets);
+    expect(find.text('المناديب والدعوات'), findsWidgets);
+    expect(find.text('مراجعة التقفيل'), findsWidgets);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+    c.dispose();
+    await tester.pump(const Duration(seconds: 3));
+  });
+
+  testWidgets('rep home keeps direct sale collect expense actions',
+      (tester) async {
+    final c = await demo(tester, Role.rep);
+    await tester.pumpWidget(wrap(c));
+    await settle(tester);
+    await tester.scrollUntilVisible(find.text('بيع'), 300,
+        scrollable: find.byType(Scrollable).first);
+    expect(find.text('بيع'), findsWidgets);
+    expect(find.text('تحصيل'), findsWidgets);
+    expect(find.text('مصروف'), findsWidgets);
+    expect(find.text('تقفل اليوم'), findsWidgets);
+    await tester.pumpWidget(const SizedBox());
+    c.dispose();
+    await tester.pump(const Duration(seconds: 3));
+  });
+
+  testWidgets('customers debt filter and history search/filter work',
+      (tester) async {
+    final c = await demo(tester, Role.rep);
+    await tester.pumpWidget(wrap(c, home: const Scaffold(body: CustomersScreen())));
+    await settle(tester);
+    await tester.tap(find.text('عليهم آجل'));
+    await settle(tester);
+    expect(find.textContaining('خط السير ('), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    await tester.pumpWidget(wrap(c, home: const Scaffold(body: HistoryScreen())));
+    await settle(tester);
+    expect(find.text('دوّر في سجل اليوم بالعميل أو الصنف أو المبلغ'),
+        findsOneWidget);
+    await tester.tap(find.text('طلبات'));
+    await settle(tester);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('order detail shows items payment and share action',
+      (tester) async {
+    final c = await demo(tester, Role.rep);
+    expect(c.orders, isNotEmpty);
+    await tester.pumpWidget(
+        wrap(c, home: OrderDetailScreen(orderId: c.orders.first.id)));
+    await settle(tester);
+    expect(find.text('إجمالي الفاتورة'), findsOneWidget);
+    expect(find.text('نسخ / مشاركة'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  test('closing return requires a reason', () async {
+    SharedPreferences.setMockInitialValues({});
+    final c = AppController(database: AppDatabase.memory());
+    await c.enterDemoForTest(Role.supplier);
+    final closing = DayClosing(
+      id: 'closing-test',
+      repId: c.reps.first.userId,
+      date: DateTime.now(),
+      status: ClosingStatus.submitted,
+      totals: const {},
+    );
+    expect(await c.reviewClosing(closing, false, '  '),
+        contains('سبب إرجاع التقفيل'));
+  });
+
+  test('day totals separate cash and transfer', () async {
+    SharedPreferences.setMockInitialValues({});
+    final c = AppController(database: AppDatabase.memory());
+    await c.enterDemoForTest(Role.rep);
+    final totals = c.dayTotals(c.me!.userId, cairoNow());
+    expect(totals.containsKey('transfer_piasters'), isTrue);
+    expect(totals['closing_cash_piasters'],
+        (totals['cash_piasters'] ?? 0) - (totals['expenses_piasters'] ?? 0));
+  });
+}

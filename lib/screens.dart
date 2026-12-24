@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 
+import 'core/constants/app_constants.dart';
 import 'core/utils/money.dart';
 import 'models.dart';
 import 'store.dart';
@@ -1214,7 +1215,7 @@ class ClosingPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (c.isSupplier) {
+    if (c.isManager) {
       return ListView(
         padding: const EdgeInsets.all(16),
         children: [
@@ -1253,6 +1254,8 @@ class ClosingPage extends StatelessWidget {
                     bold: true),
                 _row('كاش إجمالي',
                     fmtMoney((totals['cash_piasters'] ?? 0).toInt())),
+                _row('تحويل (مش بيتخصم منه مصاريف)',
+                    fmtMoney((totals['transfer_piasters'] ?? 0).toInt())),
                 _row('مصاريف تتخصم من الكاش',
                     fmtMoney((totals['expenses_piasters'] ?? 0).toInt())),
                 _row('صافي كاش مستحق',
@@ -1261,6 +1264,27 @@ class ClosingPage extends StatelessWidget {
                 _row('آجل', fmtMoney((totals['credit_piasters'] ?? 0).toInt())),
                 _row('تحصيل',
                     fmtMoney((totals['collected_piasters'] ?? 0).toInt())),
+                if (c.sync.state.pendingCount > 0 ||
+                    c.sync.rejected.isNotEmpty) ...[
+                  const SizedBox(height: 10),
+                  Text(
+                    c.sync.rejected.isNotEmpty
+                        ? '⚠️ فيه ${c.sync.rejected.length} عملية مرفوضة — راجعها من السجل قبل التقفيل عشان الأرقام تبقى صح.'
+                        : '⚠️ فيه ${c.sync.state.pendingCount} عملية لسه ما اتزامنتش — الأرقام دي محلية، والتقفيل الرسمي هيتحسب بعد وصولها للسيرفر.',
+                    style: const TextStyle(
+                        color: AppColors.amber, fontWeight: FontWeight.w700),
+                  ),
+                ],
+                const SizedBox(height: 8),
+                const Text('باقي كل صنف في العربية:',
+                    style: TextStyle(fontWeight: FontWeight.w800)),
+                if (c.balancesFor(repId).isEmpty)
+                  const Text('العربية فاضية')
+                else
+                  for (final e in c.balancesFor(repId).entries)
+                    _row('${e.key.displayCode} • ${e.key.name}',
+                        '${fmtQty(e.value)} قطعة'),
+                const SizedBox(height: 8),
                 const Text('إرسال التقفيل يقفل يومك لحد ما المدير يرجّعه.'),
               ],
             ),
@@ -1376,6 +1400,22 @@ class ClosingTile extends StatelessWidget {
                 'كاش إجمالي ${fmtMoney(_t('gross_cash_piasters'))} • مصاريف ${fmtMoney(_t('expenses_piasters'))} • صافي كاش مستحق ${fmtMoney(_t('net_cash_due_piasters'))}'),
             Text(
                 'تحويل ${fmtMoney(_t('transfer_total_piasters'))} • آجل ${fmtMoney(_t('credit_total_piasters'))} • تحصيل ${fmtMoney(_t('collections_total_piasters'))}'),
+            Text(
+                'مبيعات كاش ${fmtMoney(_t('cash_sales_piasters'))} • مبيعات تحويل ${fmtMoney(_t('transfer_sales_piasters'))} • توصيل كاش ${fmtMoney(_t('delivery_cash_piasters'))} • توصيل تحويل ${fmtMoney(_t('delivery_transfer_piasters'))}'),
+            Text(
+                'تحصيل كاش ${fmtMoney(_t('collections_cash_piasters'))} • تحصيل تحويل ${fmtMoney(_t('collections_transfer_piasters'))} • مصاريف معتمدة ${fmtMoney(_t('expenses_approved_piasters'))} • مصاريف منتظرة ${fmtMoney(_t('expenses_submitted_piasters'))}'),
+            if (closing.totals['custody_snapshot'] is List) ...[
+              const SizedBox(height: 8),
+              const Text('باقي العربية لكل صنف:',
+                  style: TextStyle(fontWeight: FontWeight.w800)),
+              Wrap(spacing: 8, runSpacing: 8, children: [
+                for (final raw in closing.totals['custody_snapshot'] as List)
+                  if (raw is Map)
+                    Chip(
+                        label: Text(
+                            '${raw['product_name'] ?? ''}: ${fmtQty((raw['balance_pieces'] as num?) ?? 0)} قطعة')),
+              ]),
+            ],
             if (closing.note != null && closing.note!.isNotEmpty)
               Text('ملاحظة المندوب: ${closing.note}'),
             if (closing.reviewNote != null && closing.reviewNote!.isNotEmpty)
@@ -1388,6 +1428,12 @@ class ClosingTile extends StatelessWidget {
                     child: BusyFilledButton(
                       busy: c.isBusy('closing-review-${closing.id}'),
                       onPressed: () async {
+                        final ok = await confirmDialog(
+                            context,
+                            'اعتماد التقفيل؟',
+                            'صافي الكاش المستحق ${fmtMoney(_t('net_cash_due_piasters'))}، والتحويل ${fmtMoney(_t('transfer_total_piasters'))}. راجعت باقي العربية لكل صنف؟',
+                            'اعتماد');
+                        if (!ok || !context.mounted) return;
                         final err = await c.reviewClosing(closing, true, null);
                         if (context.mounted) {
                           showMsg(context, err ?? 'اعتمدت الإقفال',
@@ -1428,6 +1474,12 @@ class ClosingTile extends StatelessWidget {
                           ),
                         );
                         if (ok != true || !context.mounted) return;
+                        if (noteCtrl.text.trim().isEmpty) {
+                          showMsg(context,
+                              'اكتب سبب الإرجاع عشان المندوب يعرف يصلح إيه',
+                              error: true);
+                          return;
+                        }
                         final err = await c.reviewClosing(
                             closing, false, noteCtrl.text.trim());
                         if (context.mounted) {
@@ -1542,6 +1594,46 @@ class MorePage extends StatelessWidget {
     );
   }
 
+
+  Future<void> _addRepByEmail(BuildContext context) async {
+    final email = TextEditingController();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('إضافة مندوب بإيميله'),
+        content: TextField(
+          controller: email,
+          keyboardType: TextInputType.emailAddress,
+          autofillHints: const [AutofillHints.email],
+          decoration: const InputDecoration(
+            labelText: 'إيميل المندوب',
+            helperText:
+                'حتى لو لسه ما سجلش، هيرتبط بنشاطك أول ما يدخل بنفس الإيميل.',
+          ),
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('رجوع')),
+          FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('ضيف المندوب')),
+        ],
+      ),
+    );
+    if (ok != true || !context.mounted) return;
+    final value = email.text.trim();
+    if (!value.contains('@') || !value.contains('.')) {
+      showMsg(context, 'اكتب إيميل صحيح', error: true);
+      return;
+    }
+    final err = await c.managerAddRep(value);
+    if (context.mounted) {
+      showMsg(context, err ?? 'اتضافت دعوة المندوب — هيظهر هنا لحد ما يسجل',
+          error: err != null);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return ListView(
@@ -1568,6 +1660,22 @@ class MorePage extends StatelessWidget {
                 icon: const Icon(Icons.add),
                 label: Text(
                     c.isBusy('create-invite') ? 'جارٍ التأكيد' : 'كود جديد'),
+              ),
+            ),
+          ),
+          Card(
+            child: ListTile(
+              leading: const Icon(Icons.person_add_outlined),
+              title: const Text('ضيف مندوب بإيميله'),
+              subtitle: const Text(
+                  'حتى لو لسه ما سجلش — أو استخدم كود الدعوة لو أسهل له'),
+              trailing: BusyFilledButton(
+                busy: c.isBusyPrefix('admin-manager_add_rep-'),
+                onPressed: () => _addRepByEmail(context),
+                icon: const Icon(Icons.person_add_outlined),
+                label: Text(c.isBusyPrefix('admin-manager_add_rep-')
+                    ? 'جارٍ التأكيد'
+                    : 'بالإيميل'),
               ),
             ),
           ),
@@ -1796,7 +1904,7 @@ class _DailyPageState extends State<DailyPage> {
 
   String get _effectiveRepId {
     final c = widget.c;
-    if (!c.isSupplier) return c.me!.userId;
+    if (!c.isManager) return c.me!.userId;
     if (repId != null && c.reps.any((r) => r.userId == repId)) return repId!;
     return c.reps.isNotEmpty ? c.reps.first.userId : '';
   }
@@ -1894,7 +2002,7 @@ class _DailyPageState extends State<DailyPage> {
           ],
         ),
         const Text('حد اليوم بتوقيت القاهرة', textAlign: TextAlign.center),
-        if (c.isSupplier && c.reps.isNotEmpty) ...[
+        if (c.isManager && c.reps.isNotEmpty) ...[
           const SizedBox(height: 10),
           Wrap(
             spacing: 8,
@@ -1966,7 +2074,7 @@ class _DailyPageState extends State<DailyPage> {
               ),
             ],
           ),
-          if (!c.isSupplier && isToday && !approved) ...[
+          if (c.isRepRole && isToday && !approved) ...[
             const SizedBox(height: 10),
             BusyFilledButton(
               busy: c.isBusyPrefix('closing-submit-'),
@@ -2048,7 +2156,7 @@ class _DailyPageState extends State<DailyPage> {
                 subtitle: '')
           else
             for (final l in dayLoads)
-              LoadTile(c: c, load: l, showRep: c.isSupplier),
+              LoadTile(c: c, load: l, showRep: c.isManager),
           const SectionTitle('حركات اليوم بالترتيب'),
           if (dayMovements.isEmpty)
             const EmptyState(
