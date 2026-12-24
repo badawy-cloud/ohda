@@ -127,6 +127,45 @@ void main() {
         contains('سبب إرجاع التقفيل'));
   });
 
+  test('today summary does not double count order old-debt collection',
+      () async {
+    SharedPreferences.setMockInitialValues({});
+    final c = AppController(database: AppDatabase.memory());
+    await c.enterDemoForTest(Role.rep);
+    final before = c.todaySummary(c.me!.userId)['collected'] ?? 0;
+    c.movements = [
+      Movement(
+        id: 'order-collection',
+        repId: c.me!.userId,
+        productId: '',
+        type: MovementType.collection,
+        quantity: 0,
+        totalPiasters: 99900,
+        paymentType: 'cash',
+        orderId: 'some-order',
+        createdAt: DateTime.now(),
+      ),
+      ...c.movements,
+    ];
+    expect(c.todaySummary(c.me!.userId)['collected'], before);
+  });
+
+  test('pending independent collection counts in today and closing',
+      () async {
+    SharedPreferences.setMockInitialValues({});
+    final c = AppController(database: AppDatabase.memory());
+    await c.enterDemoForTest(Role.rep);
+    final customer = c.customers.firstWhere((x) => x.currentDebtPiasters > 0);
+    final before = c.todaySummary(c.me!.userId)['closing_cash'] ?? 0;
+    final err = await c.collectCustomerDebt(
+        customer: customer, amountPiasters: 1000);
+    expect(err, isNull);
+    expect(c.todaySummary(c.me!.userId)['closing_cash'], before + 1000);
+    expect(
+        c.dayTotals(c.me!.userId, cairoNow())['closing_cash_piasters'],
+        isNotNull);
+  });
+
   test('day totals separate cash and transfer', () async {
     SharedPreferences.setMockInitialValues({});
     final c = AppController(database: AppDatabase.memory());
@@ -156,3 +195,4 @@ void main() {
     expect(after['closing_cash'], before['closing_cash']);
   });
 }
+// journey critical fixes are covered in field_sales_test additions below

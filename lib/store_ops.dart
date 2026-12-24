@@ -562,7 +562,9 @@ extension OhdaOps on AppController {
       }
     }
     for (final m in movements) {
-      if (m.repId == repId) add(m.productId, _movementEffect(m));
+      if (m.repId == repId && !(m.note?.contains('[اترفضت:') ?? false)) {
+        add(m.productId, _movementEffect(m));
+      }
     }
     for (final o in orders) {
       if (o.repId != repId || !o.pendingSync || o.isCancelled) continue;
@@ -616,10 +618,18 @@ extension OhdaOps on AppController {
       }
       debtAdded += d.remainingPiasters;
     }
+    final reversedIds = movements
+        .where((m) => m.type == MovementType.reversal && m.reversesId != null)
+        .map((m) => m.reversesId!)
+        .toSet();
     for (final m in movements) {
       if (m.type != MovementType.collection ||
           !sameDay(m.createdAt, today) ||
-          (m.reversesId != null)) {
+          m.reversesId != null ||
+          m.orderId != null ||
+          m.deliveryOrderId != null ||
+          reversedIds.contains(m.id) ||
+          (m.note?.contains('[اترفضت:') ?? false)) {
         continue;
       }
       if (!isManager && m.repId != repId) continue;
@@ -1030,6 +1040,24 @@ extension OhdaOps on AppController {
     }
     final opId = SyncService.newClientOpId();
     _applyDebtDelta(customer.id, -amountPiasters);
+    movements = [
+      Movement(
+        id: opId,
+        repId: me!.userId,
+        productId: '',
+        type: MovementType.collection,
+        quantity: 0,
+        totalPiasters: amountPiasters,
+        paymentType: paymentType,
+        customerName: customer.name,
+        customerId: customer.id,
+        note: note,
+        clientOpId: opId,
+        createdAt: DateTime.now(),
+        pendingSync: !demoMode,
+      ),
+      ...movements,
+    ];
     routeVisits = [
       RouteVisit(
         id: 'local-visit-$opId',

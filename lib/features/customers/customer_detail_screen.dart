@@ -241,6 +241,25 @@ class CustomerDetailScreen extends ConsumerWidget {
                           tooltip: 'إلغاء الطلب (نفس اليوم قبل التقفيل)',
                           icon: const Icon(Icons.cancel_outlined),
                           onPressed: () async {
+                            final ok = await showDialog<bool>(
+                              context: context,
+                              builder: (ctx) => AlertDialog(
+                                title: const Text('إلغاء الطلب؟'),
+                                content: const Text(
+                                    'الفاتورة هتتلغي وترجع العهدة والآجل لما قبلها، وهتفضل باينة في السجل.'),
+                                actions: [
+                                  TextButton(
+                                      onPressed: () =>
+                                          Navigator.pop(ctx, false),
+                                      child: const Text('رجوع')),
+                                  FilledButton(
+                                      onPressed: () =>
+                                          Navigator.pop(ctx, true),
+                                      child: const Text('إلغاء الطلب')),
+                                ],
+                              ),
+                            );
+                            if (ok != true) return;
                             final err = await c.cancelCustomerOrder(o);
                             if (context.mounted) {
                               showAppMsg(context, err ?? 'اتلغى الطلب',

@@ -352,7 +352,7 @@ class HomeScreen extends ConsumerWidget {
 
   Future<void> _quickCollect(BuildContext context, WidgetRef ref) async {
     final c = ref.read(appControllerProvider);
-    final debtors = c.customers
+    final debtors = c.routeCustomers
         .where((cu) => cu.currentDebtPiasters > 0)
         .toList()
       ..sort((a, b) => b.currentDebtPiasters.compareTo(a.currentDebtPiasters));

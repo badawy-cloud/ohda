@@ -928,7 +928,7 @@ class _RecordMovementPageState extends State<RecordMovementPage> {
                 MovementType.customerReturn,
                 MovementType.supplierReturn,
                 MovementType.damaged,
-                MovementType.adjustment
+                if (c.isManager) MovementType.adjustment
               ])
                 ChoiceChip(
                   label: Text(t.label),

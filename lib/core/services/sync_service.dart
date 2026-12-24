@@ -100,6 +100,7 @@ class SyncService extends ChangeNotifier {
   Timer? _retryTimer;
   Timer? _backoffTimer;
   bool _flushing = false;
+  String? _inFlightOpId;
   bool _flushingImages = false;
   bool _started = false;
   bool _disposed = false;
@@ -256,6 +257,7 @@ class SyncService extends ChangeNotifier {
 
   /// حذف عملية معلّقة (إلغاء محلي قبل المزامنة) فورًا في الواجهة.
   bool removePendingNow(String clientOpId) {
+    if (_inFlightOpId == clientOpId) return false;
     final i = _queue.indexWhere((o) => o.clientOpId == clientOpId);
     if (i < 0) return false;
     _queue.removeAt(i);
@@ -317,7 +319,12 @@ class SyncService extends ChangeNotifier {
           // ما تضيّعش عملية اتبعتت ولسه ما اتحفظتش.
           await _persisting[op.clientOpId];
           if (!_queue.contains(op)) continue;
-          await _executor!(op).timeout(const Duration(seconds: 30));
+          _inFlightOpId = op.clientOpId;
+          try {
+            await _executor!(op).timeout(const Duration(seconds: 30));
+          } finally {
+            _inFlightOpId = null;
+          }
           _queue.removeWhere((o) => o.clientOpId == op.clientOpId);
           await _db.deleteSyncOp(op.clientOpId);
           _recentSynced.insert(

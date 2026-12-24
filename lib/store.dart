@@ -305,6 +305,7 @@ class AppController extends ChangeNotifier {
     }
     for (final m in movements) {
       if (m.repId != repId || m.productId != productId) continue;
+      if (m.note?.contains('[اترفضت:') ?? false) continue;
       total += _movementEffect(m);
     }
     return total;
@@ -340,9 +341,10 @@ class AppController extends ChangeNotifier {
       .any((x) => x.type == MovementType.reversal && x.reversesId == m.id);
 
   Map<Product, int> balancesFor(String repId) {
+    final available = availablePiecesMap(repId);
     final out = <Product, int>{};
     for (final p in activeProducts) {
-      final b = balance(repId, p.id);
+      final b = available[p.id] ?? 0;
       if (b != 0) out[p] = b;
     }
     return out;
@@ -368,6 +370,7 @@ class AppController extends ChangeNotifier {
     }
     for (final m in movements) {
       if (m.repId != repId || !sameDay(m.createdAt, day)) continue;
+      if (m.note?.contains('[اترفضت:') ?? false) continue;
       // حركات مولّدة من طلب/توصيل تُحسب من الطلب نفسه — لا ازدواج
       if (m.orderId != null || m.deliveryOrderId != null) continue;
       switch (m.type) {
@@ -2241,6 +2244,9 @@ class AppController extends ChangeNotifier {
     }
     if (type == MovementType.sale || type == MovementType.collection) {
       return 'البيع والتحصيل من طلب العميل عشان الدين يتسجل صح';
+    }
+    if (type == MovementType.adjustment && !isManager && !demoMode) {
+      return 'تسوية المخزون للمدير بس';
     }
     if (type != MovementType.collection && quantity <= 0) {
       return 'الكمية لازم تكون أكبر من صفر';
