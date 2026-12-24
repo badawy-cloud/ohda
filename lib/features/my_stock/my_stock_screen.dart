@@ -380,8 +380,8 @@ class _ProductUnitsCard extends ConsumerWidget {
                     }
                   },
                   icon: Icon(u.active
-                      ? Icons.pause_circle_outline
-                      : Icons.play_circle_outline),
+                      ? Icons.cancel_outlined
+                      : Icons.check_circle_outline),
                   label: Text(
                       c.isBusy('product-unit-${product.id}-${u.unitKind}')
                           ? 'جارٍ التأكيد'

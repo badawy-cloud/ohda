@@ -183,7 +183,7 @@ class _AuthScreen2State extends ConsumerState<AuthScreen2> {
                       child: BusyTextButton(
                           busy: busy,
                           onPressed: _forgot,
-                          icon: const Icon(Icons.lock_reset_outlined, size: 18),
+                          icon: const Icon(Icons.lock_outline, size: 18),
                           label:
                               Text(busy ? 'جارٍ التأكيد…' : 'نسيت الباسورد؟')),
                     ),
@@ -191,7 +191,7 @@ class _AuthScreen2State extends ConsumerState<AuthScreen2> {
                   BusyFilledButton(
                     busy: busy,
                     onPressed: _submit,
-                    icon: const Icon(Icons.login_outlined),
+                    icon: const Icon(Icons.check_circle_outline),
                     label: Text(busy
                         ? 'جارٍ التأكيد…'
                         : isSignUp

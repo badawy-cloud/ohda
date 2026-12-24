@@ -145,7 +145,7 @@ class _AuthScreenState extends State<AuthScreen> {
                   BusyFilledButton(
                     busy: busy,
                     onPressed: _submit,
-                    icon: const Icon(Icons.login_outlined),
+                    icon: const Icon(Icons.check_circle_outline),
                     label: Text(busy
                         ? 'جارٍ التأكيد…'
                         : isSignUp
