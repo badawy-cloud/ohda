@@ -37,8 +37,13 @@
 - RLS: قراءة عامة للمنشور فقط؛ كتابة للسوبر أدمن فقط؛ كل كتابة لها audit.
 - قاعدة البيانات ترفض نشر رابط من ريبو الكود الخاص.
 
-Workflow الإصدار يكتب الصف تلقائيًا بعد نشر APK العام لو الأسرار موجودة.
-لو النشر العام اليدوي حصل برا workflow، شغّل workflow
+Workflow الإصدار يكتب الصف تلقائيًا بعد نشر APK العام لو سر
+`OHDA_RELEASES_TOKEN` موجود. في v0.3.0 السر ده لسه ما كانش موجود، فالنشر العام
+اتعمل بworkflow تجهيز داخل ريبو `ohda-releases` نفسه: أجزاء APK اترفعت مؤقتًا
+تحت `incoming/parts/`، والworkflow جمّعها وتحقق من SHA-256 ونشر Release العام
+ثم شال `incoming/` من `main`. الأجزاء لسه في تاريخ Git العام لأنها نسخة APK
+العامة نفسها؛ الطريقة المفضلة بعد كده هي `OHDA_RELEASES_TOKEN` عشان ما نكررش
+التجهيز ده. لو النشر العام اليدوي حصل برا workflow، شغّل workflow
 **Publish release metadata** بنفس version/build/url/sha256/size.
 
 ## Shorebird patches

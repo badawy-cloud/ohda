@@ -78,9 +78,10 @@ flutter run \
 - تلقائيًا: كل push على `main` يشغّل GitHub Actions (analyze + test + بناء APK موقّع ورفعه كـartifact).
 - إصدار رسمي: اعمل tag مثل `v0.3.0` وادفعه. لو Shorebird مهيأ، البناء يكون
   `shorebird release android --artifact apk`؛ غير كده Flutter build موقّع بتوقيع الإنتاج.
-- الكود في ريبو خاص، وAPK العام يتنشر في `badawy-cloud/ohda-releases` لو سر
-  `OHDA_RELEASES_TOKEN` موجود. بعدها workflow يكتب بيانات الإصدار وSHA-256 في
-  Supabase `app_releases` عشان التحديث الداخلي يشتغل.
+- الكود في ريبو خاص، وAPK العام يتنشر في `badawy-cloud/ohda-releases`.
+  الطريقة التلقائية المفضلة بسر `OHDA_RELEASES_TOKEN`؛ وv0.3.0 اتنشر بworkflow
+  تجهيز داخل ريبو الإصدارات العام لحد ما السر يتوفر. بعد النشر العام، بيانات
+  الإصدار وSHA-256 بتتكتب في Supabase `app_releases` عشان التحديث الداخلي يشتغل.
 - أي push على `main` فيه تعديل Dart فقط في `lib/` يشغّل Shorebird patch تلقائيًا
   لو الإصدار الحالي موسوم وShorebird مهيأ. تغيير native/assets/dependencies
   يمنع الباتش ويحتاج إصدار كامل.
