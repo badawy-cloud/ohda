@@ -4,6 +4,7 @@
 .packages
 .pub-cache/
 build/
+dist/
 *.iml
 .idea/
 android/local.properties

@@ -27,20 +27,24 @@ flowchart TB
     end
 
     subgraph Cloudflare["Cloudflare"]
-        Worker["Worker: صفحة تحميل + /health + /api/version<br/>بلا بيانات وبلا أسرار"]
+        Worker["Worker: صفحة تحميل + /health + /api/version<br/>يقرأ app_releases المنشور فقط كبديل تحديث"]
     end
 
     subgraph GitHub["GitHub"]
         Actions["GitHub Actions<br/>analyze + test + بناء APK<br/>Release عند وسم v* + نشر الـ Worker"]
-        Releases["GitHub Releases<br/>ملف APK"]
+        Releases["GitHub Releases<br/>APK خاص + ريبو ohda-releases العام"]
+        Shorebird["Shorebird<br/>release + Dart patches"]
     end
 
     App -->|"anon key + JWT المستخدم"| Auth
     App -->|"REST: قراءات محكومة بـ RLS<br/>وكتابات حساسة عبر RPC فقط"| PG
     PG --> RT --> App
     Actions --> Releases
+    Actions -->|"Shorebird release عند tag / patch عند Dart-only push"| Shorebird
+    Shorebird -->|"باتش يشتغل بعد إعادة الفتح"| App
     Actions -->|"نشر عند تغيير cloudflare/**"| Worker
-    Worker -->|"زر التحميل"| Releases
+    Worker -->|"زر التحميل + /api/version"| Releases
+    App -->|"فحص app_releases ثم Cloudflare fallback"| PG
 ```
 
 خطوط المكوّنات:
@@ -51,11 +55,13 @@ flowchart TB
   الإرسال.
 - **مفتاح `anon` عام** ويعيش في التطبيق؛ الحماية الحقيقية هي RLS وفحوص
   الـ RPCs. مفتاح `service_role` لا يدخل التطبيق ولا الريبو أبدًا.
-- **Cloudflare Worker ليس في مسار البيانات**: صفحة تحميل ونقطتا صحة/إصدار
-  فقط، بلا أسرار وبلا وصول لقاعدة البيانات. لو وقع، التطبيق شغال.
-- **GitHub Actions** يبني ويختبر وينشر؛ أسراره (`SUPABASE_URL`،
-  `SUPABASE_ANON_KEY`، وأسرار Cloudflare الاختيارية) في إعدادات الريبو،
-  لا في الكود.
+- **Cloudflare Worker ليس في مسار بيانات التشغيل**: صفحة تحميل وصحة وإصدار
+  فقط. `/api/version` يقرأ صف `app_releases` المنشور بالمفتاح العام كبديل
+  لفحص التحديث، من غير أي سر أو وصول لبيانات النشاطات. لو وقع، التطبيق شغال
+  وفحص Supabase المباشر هو الأساس.
+- **GitHub Actions** يبني ويختبر وينشر؛ أسرار التوقيع وShorebird والنشر العام
+  في إعدادات الريبو، لا في الكود. الكود خاص، وAPK العام في
+  `badawy-cloud/ohda-releases` من غير مصدر.
 - ترتيب الـ migrations خط أحمر بترتيب أسمائها، وكلها idempotent.
   `ohda-all.sql` يجمعها بالترتيب الصحيح.
 
@@ -228,3 +234,11 @@ stateDiagram-v2
    ربطٌ لحساب موجود، لا مشاركة لكلمة سر.
 10. **RLS والـ RPCs هي الحماية، لا إخفاء الأزرار**: أي قاعدة صلاحيات
     لازم تتنفّذ في قاعدة البيانات؛ الواجهة تعرض وتخفي للتجربة فقط.
+11. **لا تثبيت تحديث من غير تحقق**: رابط APK لازم يكون HTTPS عامًا، وSHA-256
+    المنشور في `app_releases` لازم يطابق الملف قبل فتح مثبت أندرويد. رابط
+    ريبو الكود الخاص ممنوع في الإصدار المنشور.
+12. **الباتش لـDart فقط**: أي تغيير native أو assets أو dependencies أو
+    إعداد إصدار يحتاج إصدارًا كاملًا موقّعًا، ولا يُدفع كباتش Shorebird.
+13. **توقيع الإنتاج ثابت**: الإصدارات الموسومة لا تُبنى debug. فقدان مفتاح
+    الإنتاج يعني فقدان التحديث فوق النسخ المثبتة، فالنسخة الاحتياطية خارج
+    الريبو ومسؤولية حفظها صريحة.

@@ -1,0 +1,57 @@
+name: Prepare Ohda production signing
+description: Decode the production keystore from GitHub Secrets into android/key.properties
+inputs:
+  require-signing:
+    description: Fail instead of allowing a debug-signed test build
+    required: false
+    default: "false"
+  keystore-base64:
+    required: false
+    default: ""
+  store-password:
+    required: false
+    default: ""
+  key-alias:
+    required: false
+    default: ""
+  key-password:
+    required: false
+    default: ""
+outputs:
+  ready:
+    description: Whether production signing was configured
+    value: ${{ steps.prepare.outputs.ready }}
+runs:
+  using: composite
+  steps:
+    - id: prepare
+      shell: bash
+      env:
+        ANDROID_KEYSTORE_BASE64: ${{ inputs.keystore-base64 }}
+        ANDROID_KEYSTORE_PASSWORD: ${{ inputs.store-password }}
+        ANDROID_KEY_ALIAS: ${{ inputs.key-alias }}
+        ANDROID_KEY_PASSWORD: ${{ inputs.key-password }}
+        REQUIRE_SIGNING: ${{ inputs.require-signing }}
+      run: |
+        set -euo pipefail
+        if [ -n "${ANDROID_KEYSTORE_BASE64:-}" ] && [ -n "${ANDROID_KEYSTORE_PASSWORD:-}" ] && [ -n "${ANDROID_KEY_ALIAS:-}" ] && [ -n "${ANDROID_KEY_PASSWORD:-}" ]; then
+          KEYSTORE_PATH="$RUNNER_TEMP/ohda-release.jks"
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
+          chmod 600 "$KEYSTORE_PATH"
+          cat > android/key.properties <<EOF
+        storeFile=$KEYSTORE_PATH
+        storePassword=$ANDROID_KEYSTORE_PASSWORD
+        keyAlias=$ANDROID_KEY_ALIAS
+        keyPassword=$ANDROID_KEY_PASSWORD
+        EOF
+          chmod 600 android/key.properties
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+          echo "Production signing configured."
+        elif [ "$REQUIRE_SIGNING" = "true" ]; then
+          echo "::error::Production signing secrets are missing. Required names: ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD"
+          exit 1
+        else
+          echo "OHDA_ALLOW_DEBUG_SIGNING=true" >> "$GITHUB_ENV"
+          echo "ready=false" >> "$GITHUB_OUTPUT"
+          echo "::warning::Production signing secrets are missing; this non-release build will use debug signing."
+        fi

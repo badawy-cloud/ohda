@@ -7,6 +7,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ohda/models.dart';
 import 'package:ohda/screens.dart';
 import 'package:ohda/store.dart';
+import 'package:ohda/update_ui.dart';
+import 'package:ohda/updates.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 Future<void> loadFonts() async {
@@ -126,6 +128,38 @@ void main() {
     await tester.pump(const Duration(milliseconds: 600));
     await expectLater(find.byType(MaterialApp),
         matchesGoldenFile('../screenshots/09-admin.png'));
+
+    await tester.pumpWidget(wrap(UpdateSettingsPage(c: admin)));
+    await tester.pump(const Duration(milliseconds: 600));
+    await expectLater(find.byType(MaterialApp),
+        matchesGoldenFile('../screenshots/10-updates.png'));
+
+    admin.currentAppVersion = const AppVersion(0, 2, 0, build: 2);
+    admin.latestRelease = const AppReleaseInfo(
+      version: AppVersion(0, 3, 0, build: 3),
+      minSupportedVersion: AppVersion(0, 3, 0, build: 3),
+      forceUpdate: true,
+      downloadUrl:
+          'https://github.com/badawy-cloud/ohda-releases/releases/download/v0.3.0/ohda.apk',
+      sha256:
+          'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+      sizeBytes: 55443404,
+      notes: [
+        ReleaseNote(
+            ReleaseNoteCategory.addition, 'تحديثات داخلية وباتشات Shorebird'),
+        ReleaseNote(ReleaseNoteCategory.security,
+            'توقيع إنتاج ثابت وتحقق SHA-256 قبل التثبيت'),
+      ],
+    );
+    admin.updateDecision = UpdateDecision.forced;
+    admin.loading = false;
+    await tester.pumpWidget(wrap(UpdateGate(
+      c: admin,
+      child: const Scaffold(body: Center(child: Text('المحتوى'))),
+    )));
+    await tester.pump(const Duration(milliseconds: 600));
+    await expectLater(find.byType(MaterialApp),
+        matchesGoldenFile('../screenshots/11-forced-update.png'));
 
     await tester.pumpWidget(wrap(Shell(c: rep), dark: true));
     await tester.pump(const Duration(milliseconds: 600));

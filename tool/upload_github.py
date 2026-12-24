@@ -6,8 +6,8 @@ from github_api import call
 
 ROOT = os.path.expanduser("~/workspace/ohda-app")
 REPO = "/repos/badawy-cloud/ohda"
-SKIP_DIRS = {"build", ".dart_tool", ".git", "node_modules", ".wrangler", ".idea"}
-SKIP_FILES = {"local.properties", "GeneratedPluginRegistrant.java", ".flutter-plugins", ".flutter-plugins-dependencies"}
+SKIP_DIRS = {"build", "dist", ".dart_tool", ".git", "node_modules", ".wrangler", ".idea", "__pycache__"}
+SKIP_FILES = {"local.properties", "key.properties", ".env", "GeneratedPluginRegistrant.java", ".flutter-plugins", ".flutter-plugins-dependencies"}
 
 files = []
 for dirpath, dirnames, filenames in os.walk(ROOT):

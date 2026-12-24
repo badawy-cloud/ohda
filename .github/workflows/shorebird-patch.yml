@@ -1,0 +1,158 @@
+name: Shorebird Patch
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "lib/**"
+      - "android/**"
+      - "ios/**"
+      - "assets/**"
+      - "pubspec.yaml"
+      - "pubspec.lock"
+      - "shorebird.yaml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: shorebird-patch-main
+  cancel-in-progress: false
+
+env:
+  FLUTTER_VERSION: 3.38.5
+  DEFAULT_SUPABASE_URL: https://eobjjkjxxkgsjmankesz.supabase.co
+  DEFAULT_SUPABASE_ANON_KEY: sb_publishable_BUc3xjVK4Q8Qer2C0-P0kg_q9bOxhqh
+
+jobs:
+  patch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Check patchable Dart-only change
+        id: guard
+        env:
+          BEFORE_SHA: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          python3 tool/check_patchable.py \
+            --base "${BEFORE_SHA:-}" \
+            --head "$GITHUB_SHA" \
+            --github-output "$GITHUB_OUTPUT"
+
+      - name: Resolve release and Shorebird readiness
+        id: meta
+        env:
+          SECRET_SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SECRET_SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+          SHOREBIRD_TOKEN: ${{ secrets.SHOREBIRD_TOKEN }}
+          SHOREBIRD_APP_ID_VAR: ${{ vars.SHOREBIRD_APP_ID }}
+          PATCHABLE: ${{ steps.guard.outputs.patchable }}
+          GUARD_MESSAGE: ${{ steps.guard.outputs.message }}
+        run: |
+          set -euo pipefail
+          VERSION_LINE=$(grep -E '^version:' pubspec.yaml | head -1 | awk '{print $2}')
+          VERSION=${VERSION_LINE%%+*}
+          BUILD=${VERSION_LINE##*+}
+          if [ "$BUILD" = "$VERSION_LINE" ]; then BUILD=0; fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "build=$BUILD" >> "$GITHUB_OUTPUT"
+          echo "full_version=$VERSION+$BUILD" >> "$GITHUB_OUTPUT"
+          echo "SUPABASE_URL_EFFECTIVE=${SECRET_SUPABASE_URL:-$DEFAULT_SUPABASE_URL}" >> "$GITHUB_ENV"
+          echo "SUPABASE_ANON_KEY_EFFECTIVE=${SECRET_SUPABASE_ANON_KEY:-$DEFAULT_SUPABASE_ANON_KEY}" >> "$GITHUB_ENV"
+
+          LATEST_TAG=$(git tag --list 'v*' --sort=-v:refname | head -1 || true)
+          echo "latest_tag=$LATEST_TAG" >> "$GITHUB_OUTPUT"
+          if [ "$LATEST_TAG" = "v$VERSION" ]; then
+            echo "version_released=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "version_released=false" >> "$GITHUB_OUTPUT"
+          fi
+
+          APP_ID=$(grep -E '^app_id:' shorebird.yaml | head -1 | awk '{print $2}' || true)
+          if [ -n "${SHOREBIRD_APP_ID_VAR:-}" ]; then
+            APP_ID="$SHOREBIRD_APP_ID_VAR"
+            printf 'app_id: %s\nauto_update: false\n' "$APP_ID" > shorebird.yaml
+          fi
+          if [ -n "${SHOREBIRD_TOKEN:-}" ] && [ -n "${APP_ID:-}" ] && [ "$APP_ID" != "00000000-0000-0000-0000-000000000000" ]; then
+            echo "shorebird_ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "shorebird_ready=false" >> "$GITHUB_OUTPUT"
+          fi
+
+          {
+            echo "## Shorebird patch guard"
+            echo "- Patchable: $PATCHABLE"
+            echo "- Reason: $GUARD_MESSAGE"
+            echo "- Pubspec version: $VERSION+$BUILD"
+            echo "- Latest tag: ${LATEST_TAG:-none}"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Explain skipped patch
+        if: steps.guard.outputs.patchable != 'true' || steps.meta.outputs.shorebird_ready != 'true' || steps.meta.outputs.version_released != 'true'
+        run: |
+          if [ "${{ steps.guard.outputs.patchable }}" != "true" ]; then
+            echo "::warning::Patch skipped: ${{ steps.guard.outputs.message }}"
+          elif [ "${{ steps.meta.outputs.version_released }}" != "true" ]; then
+            echo "::warning::Patch skipped: pubspec version ${{ steps.meta.outputs.full_version }} does not match latest tag ${{ steps.meta.outputs.latest_tag }}. Create a full Shorebird release first."
+          else
+            echo "::warning::Patch skipped: Shorebird app_id/token are not configured yet. Required: real app_id in shorebird.yaml or SHOREBIRD_APP_ID variable, plus SHOREBIRD_TOKEN secret."
+          fi
+
+      - uses: actions/setup-java@v4
+        if: steps.guard.outputs.patchable == 'true' && steps.meta.outputs.shorebird_ready == 'true' && steps.meta.outputs.version_released == 'true'
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: subosito/flutter-action@v2
+        if: steps.guard.outputs.patchable == 'true' && steps.meta.outputs.shorebird_ready == 'true' && steps.meta.outputs.version_released == 'true'
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+
+      - name: Install dependencies
+        if: steps.guard.outputs.patchable == 'true' && steps.meta.outputs.shorebird_ready == 'true' && steps.meta.outputs.version_released == 'true'
+        run: flutter pub get
+
+      - name: Analyze
+        if: steps.guard.outputs.patchable == 'true' && steps.meta.outputs.shorebird_ready == 'true' && steps.meta.outputs.version_released == 'true'
+        run: flutter analyze --no-fatal-infos
+
+      - name: Test
+        if: steps.guard.outputs.patchable == 'true' && steps.meta.outputs.shorebird_ready == 'true' && steps.meta.outputs.version_released == 'true'
+        run: flutter test
+
+      - name: Prepare production signing
+        if: steps.guard.outputs.patchable == 'true' && steps.meta.outputs.shorebird_ready == 'true' && steps.meta.outputs.version_released == 'true'
+        uses: ./.github/actions/prepare-signing
+        with:
+          require-signing: "true"
+          keystore-base64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          store-password: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          key-alias: ${{ secrets.ANDROID_KEY_ALIAS }}
+          key-password: ${{ secrets.ANDROID_KEY_PASSWORD }}
+
+      - name: Setup Shorebird
+        if: steps.guard.outputs.patchable == 'true' && steps.meta.outputs.shorebird_ready == 'true' && steps.meta.outputs.version_released == 'true'
+        uses: shorebirdtech/setup-shorebird@v1
+        with:
+          cache: true
+
+      - name: Publish Shorebird patch
+        if: steps.guard.outputs.patchable == 'true' && steps.meta.outputs.shorebird_ready == 'true' && steps.meta.outputs.version_released == 'true'
+        env:
+          SHOREBIRD_TOKEN: ${{ secrets.SHOREBIRD_TOKEN }}
+          RELEASE_VERSION: ${{ steps.meta.outputs.full_version }}
+        run: |
+          set -euo pipefail
+          shorebird patch android \
+            --release-version="$RELEASE_VERSION" \
+            --track=stable \
+            --dart-define=SUPABASE_URL="$SUPABASE_URL_EFFECTIVE" \
+            --dart-define=SUPABASE_ANON_KEY="$SUPABASE_ANON_KEY_EFFECTIVE"

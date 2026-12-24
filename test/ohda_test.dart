@@ -96,13 +96,20 @@ void main() {
     final today = DateTime.now();
     expect(c.invoicesForDay('demo-rep', today).length, 2);
     final err = await c.submitInvoice(
-      repId: 'demo-rep', date: today, shopName: 'محل جديد',
-      totalAmount: 100, paidAmount: 150,
+      repId: 'demo-rep',
+      date: today,
+      shopName: 'محل جديد',
+      totalAmount: 100,
+      paidAmount: 150,
     );
     expect(err, isNotNull);
     await c.submitInvoice(
-      repId: 'demo-rep', date: today, shopName: 'محل جديد',
-      invoiceNumber: '55', totalAmount: 300, paidAmount: 100,
+      repId: 'demo-rep',
+      date: today,
+      shopName: 'محل جديد',
+      invoiceNumber: '55',
+      totalAmount: 300,
+      paidAmount: 100,
     );
     final list = c.invoicesForDay('demo-rep', today);
     expect(list.length, 3);

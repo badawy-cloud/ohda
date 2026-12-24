@@ -3,6 +3,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 
 import 'screens.dart';
 import 'store.dart';
+import 'update_ui.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -76,13 +77,17 @@ class _OhdaAppState extends State<OhdaApp> {
           theme: _theme(Brightness.light),
           darkTheme: _theme(Brightness.dark),
           themeMode: controller.themeMode,
-          home: controller.loading
-              ? const Scaffold(body: Center(child: CircularProgressIndicator()))
-              : !controller.signedIn
-                  ? AuthScreen(c: controller)
-                  : controller.business == null
-                      ? OnboardingScreen(c: controller)
-                      : Shell(c: controller),
+          home: UpdateGate(
+            c: controller,
+            child: controller.loading
+                ? const Scaffold(
+                    body: Center(child: CircularProgressIndicator()))
+                : !controller.signedIn
+                    ? AuthScreen(c: controller)
+                    : controller.business == null
+                        ? OnboardingScreen(c: controller)
+                        : Shell(c: controller),
+          ),
         );
       },
     );

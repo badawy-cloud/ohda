@@ -4,10 +4,13 @@ import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'models.dart';
+import 'update_installer.dart';
+import 'updates.dart';
 
 // مفاتيح عامة للعميل (publishable) — آمنة مع RLS، وليست أسرارًا.
 // يمكن تجاوزها عند البناء بـ --dart-define.
@@ -57,6 +60,36 @@ class AppController extends ChangeNotifier {
   StreamSubscription<AuthState>? _authSub;
   Map<String, dynamic>? adminOverview;
   List<Map<String, dynamic>> auditEntries = [];
+
+  // ---------- التحديثات والباتشات ----------
+  AppVersion currentAppVersion = const AppVersion(0, 3, 0, build: 3);
+  AppReleaseInfo? latestRelease;
+  UpdateDecision updateDecision = UpdateDecision.none;
+  bool updateChecking = false;
+  String? updateError;
+  String? updateWarning;
+  String updateSource = 'none';
+  DateTime? lastUpdateCheck;
+  bool updateDownloading = false;
+  double? updateDownloadProgress;
+  int updateDownloadedBytes = 0;
+  int? updateDownloadTotalBytes;
+  String? downloadedUpdatePath;
+  String? updateInstallError;
+  int dismissedUpdateBuild = 0;
+  PatchSnapshot patchSnapshot = const PatchSnapshot();
+  bool patchChecking = false;
+  String? patchError;
+  List<AppReleaseInfo> appReleases = [];
+  final UpdateInstaller _updateInstaller = UpdateInstaller();
+  final PatchUpdater _patchUpdater = ShorebirdPatchUpdater();
+  DownloadCancellation? _downloadCancellation;
+
+  bool get hasOptionalUpdate =>
+      updateDecision == UpdateDecision.optional &&
+      latestRelease != null &&
+      latestRelease!.version.build != dismissedUpdateBuild;
+  bool get hasForcedUpdate => updateDecision == UpdateDecision.forced;
   List<Member> get reps => members.where((m) => m.role == Role.rep).toList();
   List<Product> get activeProducts => products.where((p) => p.active).toList();
 
@@ -189,6 +222,16 @@ class AppController extends ChangeNotifier {
         : t == 'light'
             ? ThemeMode.light
             : ThemeMode.system;
+    dismissedUpdateBuild = prefs.getInt('ohda_dismissed_update_build') ?? 0;
+    try {
+      final info = await PackageInfo.fromPlatform();
+      currentAppVersion = AppVersion.parse(
+        info.version,
+        buildOverride: int.tryParse(info.buildNumber) ?? 0,
+      );
+    } catch (_) {
+      // نسخة pubspec الافتراضية أعلاه تفضل موجودة لو قراءة الحزمة فشلت.
+    }
     if (supabaseConfigured) {
       await Supabase.initialize(
           url: supabaseUrl, publishableKey: supabaseAnonKey);
@@ -212,6 +255,9 @@ class AppController extends ChangeNotifier {
     }
     loading = false;
     notifyListeners();
+    // فحص التحديث الكامل والباتش عند فتح التطبيق، من غير ما نعطّل الدخول.
+    unawaited(checkForUpdates());
+    unawaited(checkPatch(autoDownload: true));
   }
 
   @override
@@ -227,6 +273,268 @@ class AppController extends ChangeNotifier {
     await prefs.setString(
         'ohda_theme', themeMode == ThemeMode.dark ? 'dark' : 'light');
     notifyListeners();
+  }
+
+  // ---------- التحديثات الداخلية ----------
+  Future<void> checkForUpdates({bool manual = false}) async {
+    if (updateChecking) return;
+    if (demoMode) {
+      _seedDemoUpdateState();
+      notifyListeners();
+      return;
+    }
+    updateChecking = true;
+    if (manual) {
+      updateError = null;
+      updateWarning = null;
+    }
+    notifyListeners();
+    try {
+      final client = ReleaseMetadataClient(
+        supabaseUrl: supabaseUrl,
+        supabaseAnonKey: supabaseAnonKey,
+      );
+      final result = await client.fetchLatest();
+      latestRelease = result.release;
+      updateSource = result.source;
+      updateWarning = result.warning;
+      updateError = null;
+      updateDecision =
+          latestRelease?.decisionFor(currentAppVersion) ?? UpdateDecision.none;
+      lastUpdateCheck = DateTime.now();
+    } catch (e) {
+      updateError = e is AppUpdateException ? e.message : e.toString();
+      lastUpdateCheck = DateTime.now();
+      // فشل الفحص لا يقفل التطبيق ولا يخفي تحديثًا إجباريًا معروفًا من قبل.
+      if (latestRelease == null) updateDecision = UpdateDecision.none;
+    } finally {
+      updateChecking = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> dismissOptionalUpdate() async {
+    final build = latestRelease?.version.build;
+    if (build == null) return;
+    dismissedUpdateBuild = build;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setInt('ohda_dismissed_update_build', build);
+    notifyListeners();
+  }
+
+  Future<String?> downloadUpdate() async {
+    final release = latestRelease;
+    if (release == null) return 'مفيش إصدار أحدث منشور للتحميل';
+    if (release.version <= currentAppVersion) {
+      return 'الإصدار المنشور مش أحدث من اللي شغال عندك، فمش هنعمل downgrade';
+    }
+    if (updateDownloading) return null;
+    updateDownloading = true;
+    updateDownloadProgress = 0;
+    updateDownloadedBytes = 0;
+    updateDownloadTotalBytes = release.sizeBytes;
+    downloadedUpdatePath = null;
+    updateInstallError = null;
+    _downloadCancellation = DownloadCancellation();
+    notifyListeners();
+    try {
+      final downloaded = await _updateInstaller.download(
+        release,
+        cancellation: _downloadCancellation!,
+        onProgress: (received, total) {
+          updateDownloadedBytes = received;
+          updateDownloadTotalBytes = total;
+          updateDownloadProgress =
+              total == null || total <= 0 ? null : received / total;
+          notifyListeners();
+        },
+      );
+      downloadedUpdatePath = downloaded.path;
+      updateDownloadProgress = 1;
+      return null;
+    } catch (e) {
+      final message = e is AppUpdateException ? e.message : e.toString();
+      updateInstallError = message;
+      return message;
+    } finally {
+      updateDownloading = false;
+      _downloadCancellation = null;
+      notifyListeners();
+    }
+  }
+
+  void cancelUpdateDownload() {
+    _downloadCancellation?.cancel();
+  }
+
+  Future<String?> installDownloadedUpdate() async {
+    final path = downloadedUpdatePath;
+    if (path == null) return 'نزّل التحديث الأول وبعدين اضغط تثبيت';
+    try {
+      final allowed = await _updateInstaller.canRequestPackageInstalls();
+      if (!allowed) {
+        updateInstallError =
+            'أندرويد محتاج إذن لعهدة عشان تطلب تثبيت التحديث. هنفتح الإعدادات، فعّل السماح وبعدين ارجع اضغط تثبيت.';
+        notifyListeners();
+        await _updateInstaller.openInstallPermissionSettings();
+        return updateInstallError;
+      }
+      await _updateInstaller.installApk(path);
+      updateInstallError = null;
+      notifyListeners();
+      return null;
+    } catch (e) {
+      final message = e is AppUpdateException ? e.message : e.toString();
+      updateInstallError = message;
+      notifyListeners();
+      return message;
+    }
+  }
+
+  Future<String?> downloadAndInstallUpdate() async {
+    final downloadError = await downloadUpdate();
+    if (downloadError != null) return downloadError;
+    return installDownloadedUpdate();
+  }
+
+  Future<String?> openInstallPermissionSettings() async {
+    try {
+      await _updateInstaller.openInstallPermissionSettings();
+      return null;
+    } catch (e) {
+      final message = e is AppUpdateException ? e.message : e.toString();
+      updateInstallError = message;
+      notifyListeners();
+      return message;
+    }
+  }
+
+  // ---------- باتشات Shorebird ----------
+  Future<void> checkPatch({bool autoDownload = false}) async {
+    if (patchChecking || patchSnapshot.status == PatchStatus.downloading) {
+      return;
+    }
+    if (demoMode) {
+      _seedDemoUpdateState();
+      notifyListeners();
+      return;
+    }
+    patchChecking = true;
+    patchError = null;
+    notifyListeners();
+    try {
+      if (!_patchUpdater.isAvailable) {
+        patchSnapshot = const PatchSnapshot(
+          status: PatchStatus.unavailable,
+          message:
+              'النسخة دي مش مبنية بـShorebird release، فالباتشات هتشتغل من أول نسخة Shorebird رسمية.',
+        );
+        return;
+      }
+      final current = await _patchUpdater.readCurrentPatch();
+      var next = await _patchUpdater.readNextPatch();
+      var status = await _patchUpdater.check();
+      patchSnapshot = PatchSnapshot(
+        status: status,
+        currentPatch: current,
+        nextPatch: next,
+      );
+      notifyListeners();
+
+      if (autoDownload && status == PatchStatus.outdated) {
+        await downloadPatch();
+      }
+    } catch (e) {
+      patchError = patchErrorMessage(e);
+      patchSnapshot = PatchSnapshot(
+        status: PatchStatus.failed,
+        currentPatch: patchSnapshot.currentPatch,
+        nextPatch: patchSnapshot.nextPatch,
+        message: patchError,
+      );
+    } finally {
+      patchChecking = false;
+      notifyListeners();
+    }
+  }
+
+  Future<String?> downloadPatch() async {
+    if (demoMode) return 'الباتشات مش بتشتغل في الوضع التجريبي';
+    if (!_patchUpdater.isAvailable) {
+      return 'النسخة دي مش مبنية بـShorebird release، فمفيش باتش يتحمّل عليها';
+    }
+    final current = patchSnapshot.currentPatch;
+    patchSnapshot = PatchSnapshot(
+      status: PatchStatus.downloading,
+      currentPatch: current,
+      nextPatch: patchSnapshot.nextPatch,
+    );
+    patchError = null;
+    notifyListeners();
+    try {
+      await _patchUpdater.download();
+      final next = await _patchUpdater.readNextPatch();
+      final status = await _patchUpdater.check();
+      patchSnapshot = PatchSnapshot(
+        status: status == PatchStatus.upToDate && next != current
+            ? PatchStatus.restartRequired
+            : status,
+        currentPatch: current,
+        nextPatch: next,
+        message: 'الباتش جاهز وهيشتغل بعد إعادة فتح التطبيق.',
+      );
+      notifyListeners();
+      return null;
+    } catch (e) {
+      final message = patchErrorMessage(e);
+      patchError = message;
+      patchSnapshot = PatchSnapshot(
+        status: PatchStatus.failed,
+        currentPatch: current,
+        nextPatch: patchSnapshot.nextPatch,
+        message: message,
+      );
+      notifyListeners();
+      return message;
+    }
+  }
+
+  Future<String?> restartForPatch() async {
+    try {
+      await _updateInstaller.restartApp();
+      return null;
+    } catch (e) {
+      return e is AppUpdateException ? e.message : e.toString();
+    }
+  }
+
+  void _seedDemoUpdateState() {
+    currentAppVersion = const AppVersion(0, 3, 0, build: 3);
+    latestRelease = const AppReleaseInfo(
+      id: 'demo-release',
+      version: AppVersion(0, 3, 0, build: 3),
+      minSupportedVersion: AppVersion(0, 2, 0, build: 2),
+      downloadUrl:
+          'https://github.com/badawy-cloud/ohda-releases/releases/download/v0.3.0/ohda.apk',
+      sha256:
+          '0000000000000000000000000000000000000000000000000000000000000000',
+      notes: [
+        ReleaseNote(
+            ReleaseNoteCategory.addition, 'تحديثات داخلية وباتشات Shorebird'),
+        ReleaseNote(ReleaseNoteCategory.security,
+            'توقيع إنتاج ثابت وتحقق SHA-256 قبل التثبيت'),
+      ],
+      source: 'demo',
+    );
+    updateDecision = UpdateDecision.none;
+    updateSource = 'demo';
+    patchSnapshot = const PatchSnapshot(
+      status: PatchStatus.upToDate,
+      currentPatch: 1,
+      nextPatch: 1,
+      message: 'باتش تجريبي للعرض في الاختبارات بس.',
+    );
+    appReleases = [latestRelease!];
   }
 
   // ---------- الوضع التجريبي ----------
@@ -263,6 +571,7 @@ class AppController extends ChangeNotifier {
       isSuperAdmin = false;
       me = members.firstWhere((m) => m.role == role);
     }
+    _seedDemoUpdateState();
     await _saveDemo();
     notifyListeners();
   }
@@ -484,7 +793,8 @@ class AppController extends ChangeNotifier {
       if (m.contains('password') && m.contains('least')) {
         return 'الباسورد قصير، خليه 6 حروف أو أكتر';
       }
-      if (m.contains('provider') && (m.contains('not enabled') || m.contains('unsupported'))) {
+      if (m.contains('provider') &&
+          (m.contains('not enabled') || m.contains('unsupported'))) {
         return 'دخول Google لسه مش مفعّل في Supabase';
       }
       if (m.contains('rate limit') || m.contains('too many')) {
@@ -566,6 +876,7 @@ class AppController extends ChangeNotifier {
     pendingRepInvites = [];
     adminOverview = null;
     auditEntries = [];
+    appReleases = [];
     business = null;
     me = null;
     members = [];
@@ -639,8 +950,8 @@ class AppController extends ChangeNotifier {
           Business.fromJson(Map<String, dynamic>.from(results[0] as Map));
       if (isSupplierPending(results[1] as List, uid)) {
         try {
-          final pending = await sb.rpc('manager_pending_reps',
-              params: {'p_business_id': bizId});
+          final pending = await sb
+              .rpc('manager_pending_reps', params: {'p_business_id': bizId});
           if (pending is List) {
             pendingRepInvites = pending
                 .map((e) => Map<String, dynamic>.from(e as Map))
@@ -683,8 +994,8 @@ class AppController extends ChangeNotifier {
     notifyListeners();
   }
 
-  bool isSupplierPending(List rows, String uid) => rows.any((e) =>
-      e is Map && e['user_id'] == uid && e['role'] == 'supplier');
+  bool isSupplierPending(List rows, String uid) => rows
+      .any((e) => e is Map && e['user_id'] == uid && e['role'] == 'supplier');
 
   Future<void> _checkSuperAdmin() async {
     try {
@@ -698,6 +1009,7 @@ class AppController extends ChangeNotifier {
           auditEntries =
               audit.map((e) => Map<String, dynamic>.from(e as Map)).toList();
         }
+        await _loadAdminAppReleases();
       }
     } catch (_) {
       adminOverview = null;
@@ -794,6 +1106,105 @@ class AppController extends ChangeNotifier {
       {'p_business_id': business?.id, 'p_email': email.trim()});
   Future<String?> managerCancelRepInvite(String id) =>
       _adminRpc('manager_cancel_rep_invite', {'p_invite_id': id});
+
+  Future<void> _loadAdminAppReleases() async {
+    if (!isSuperAdmin || _sb == null) return;
+    try {
+      final rows = await _sb!
+          .from('app_releases')
+          .select()
+          .order('build_number', ascending: false)
+          .limit(30);
+      appReleases = (rows as List)
+          .map((e) => AppReleaseInfo.fromJson(
+                Map<String, dynamic>.from(e as Map),
+                source: 'supabase',
+              ))
+          .toList();
+    } catch (_) {
+      // قبل تطبيق migration التحديثات، لوحة السوبر أدمن تفضل شغالة
+      // وقسم الإصدارات هيظهر فاضي بدل ما يكسر اللوحة كلها.
+      appReleases = [];
+    }
+  }
+
+  Future<String?> adminSaveAppRelease(AppReleaseInfo release) async {
+    if (!release.hasValidDownloadUrl) {
+      return 'رابط التحميل لازم يكون HTTPS صحيح';
+    }
+    if (!release.hasValidSha256) {
+      return 'SHA-256 لازم يكون 64 حرف hex صحيح';
+    }
+    if (release.version.build <= 0) {
+      return 'رقم البناء لازم يكون أكبر من صفر';
+    }
+    if (release.published &&
+        release.downloadUrl
+            .contains('github.com/badawy-cloud/ohda/releases/')) {
+      return 'الرابط ده من ريبو عهدة الخاص والمستخدم العادي مش هيقدر ينزله. استخدم ريبو ohda-releases العام أو رابط Cloudflare عام.';
+    }
+    if (demoMode) {
+      final existing = appReleases.indexWhere((r) =>
+          r.id == release.id ||
+          (r.version.version == release.version.version &&
+              r.version.build == release.version.build));
+      if (existing >= 0) {
+        appReleases[existing] = release;
+      } else {
+        appReleases = [release, ...appReleases];
+      }
+      auditEntries = [
+        {
+          'action': 'app_release_saved_demo',
+          'created_at': DateTime.now().toIso8601String(),
+          'details': release.version.full,
+        },
+        ...auditEntries,
+      ];
+      notifyListeners();
+      return null;
+    }
+    if (!isSuperAdmin || _sb == null) {
+      return 'إدارة إصدارات التطبيق للسوبر أدمن بس';
+    }
+    try {
+      final payload = release.toSupabaseJson();
+      if (release.id != null && release.id!.isNotEmpty) {
+        await _sb!.from('app_releases').update(payload).eq('id', release.id!);
+      } else {
+        await _sb!.from('app_releases').upsert(
+              payload,
+              onConflict: 'version,build_number',
+            );
+      }
+      await _loadAdminAppReleases();
+      await checkForUpdates(manual: true);
+      notifyListeners();
+      return null;
+    } catch (e) {
+      return 'حفظ الإصدار اترفض: $e';
+    }
+  }
+
+  Future<String?> adminDeleteAppRelease(AppReleaseInfo release) async {
+    if (demoMode) {
+      appReleases = appReleases.where((r) => r.id != release.id).toList();
+      notifyListeners();
+      return null;
+    }
+    if (!isSuperAdmin || _sb == null || release.id == null) {
+      return 'حذف إصدار التطبيق للسوبر أدمن بس';
+    }
+    try {
+      await _sb!.from('app_releases').delete().eq('id', release.id!);
+      await _loadAdminAppReleases();
+      await checkForUpdates(manual: true);
+      notifyListeners();
+      return null;
+    } catch (e) {
+      return 'حذف الإصدار اترفض: $e';
+    }
+  }
 
   void _subscribeRealtime(String bizId) {
     if (_channel != null) return;

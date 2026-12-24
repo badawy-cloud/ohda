@@ -1,22 +1,97 @@
 // عهدة — Cloudflare Worker
 // Landing page (Arabic, RTL) + /health + /api/version.
-// No external dependencies, no secrets.
-// Optional var: DOWNLOAD_URL — link to the app download
-// (e.g. the GitHub Releases page). Set it in wrangler.toml [vars]
-// or in the Cloudflare dashboard; leave empty to hide the button.
+// /api/version is the in-app update fallback: it first reads the latest
+// PUBLISHED row from Supabase app_releases using the public anon key
+// (RLS allows published rows only), then falls back to wrangler vars.
+// No service-role key or other secret lives here.
 
 const APP_NAME = "عهدة";
-const VERSION = "1.0.0";
+const FALLBACK_VERSION = "0.3.0";
+const FALLBACK_BUILD = 3;
 
-function safeDownloadUrl(env) {
-  const raw = (env && typeof env.DOWNLOAD_URL === "string" ? env.DOWNLOAD_URL : "").trim();
-  if (!raw) return null;
+function safeHttpsUrl(raw) {
+  const value = typeof raw === "string" ? raw.trim() : "";
+  if (!value) return null;
   try {
-    const url = new URL(raw);
-    if (url.protocol !== "https:" && url.protocol !== "http:") return null;
+    const url = new URL(value);
+    if (url.protocol !== "https:") return null;
+    if (url.hostname === "github.com" && url.pathname.startsWith("/badawy-cloud/ohda/releases/")) {
+      return null;
+    }
     return url.toString();
   } catch {
     return null;
+  }
+}
+
+function safeDownloadUrl(env) {
+  return safeHttpsUrl(env && env.DOWNLOAD_URL);
+}
+
+function asInt(value, fallback = 0) {
+  const parsed = Number.parseInt(String(value ?? ""), 10);
+  return Number.isFinite(parsed) ? parsed : fallback;
+}
+
+function fallbackRelease(env) {
+  return {
+    app: APP_NAME,
+    version: (env && env.APP_VERSION) || FALLBACK_VERSION,
+    build_number: asInt(env && env.BUILD_NUMBER, FALLBACK_BUILD),
+    min_version: (env && env.MIN_VERSION) || "0.2.0",
+    min_build_number: asInt(env && env.MIN_BUILD_NUMBER, 2),
+    force_update: String((env && env.FORCE_UPDATE) || "false").toLowerCase() === "true",
+    download_url: safeDownloadUrl(env),
+    sha256: String((env && env.SHA256) || "").trim().toLowerCase(),
+    size_bytes: asInt(env && env.SIZE_BYTES, 0) || null,
+    release_notes: [],
+    published: true,
+    source: "cloudflare-fallback",
+  };
+}
+
+async function latestRelease(env) {
+  const fallback = fallbackRelease(env);
+  const supabaseUrl = String((env && env.SUPABASE_URL) || "").replace(/\/$/, "");
+  const anonKey = String((env && env.SUPABASE_ANON_KEY) || "");
+  if (!supabaseUrl || !anonKey) return fallback;
+  try {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 5000);
+    const response = await fetch(
+      `${supabaseUrl}/rest/v1/app_releases?select=*&published=eq.true&order=build_number.desc,published_at.desc&limit=1`,
+      {
+        headers: {
+          apikey: anonKey,
+          Authorization: `Bearer ${anonKey}`,
+          Accept: "application/json",
+        },
+        signal: controller.signal,
+      },
+    );
+    clearTimeout(timeout);
+    if (!response.ok) return fallback;
+    const rows = await response.json();
+    const row = Array.isArray(rows) ? rows[0] : rows;
+    if (!row || !row.version) return fallback;
+    return {
+      app: APP_NAME,
+      id: row.id || null,
+      version: row.version,
+      build_number: asInt(row.build_number, 0),
+      min_version: row.min_version || fallback.min_version,
+      min_build_number: asInt(row.min_build_number, fallback.min_build_number),
+      force_update: row.force_update === true,
+      download_url: safeHttpsUrl(row.download_url) || fallback.download_url,
+      sha256: String(row.sha256 || "").trim().toLowerCase(),
+      size_bytes: row.size_bytes || null,
+      release_notes: Array.isArray(row.release_notes) ? row.release_notes : [],
+      published: true,
+      published_at: row.published_at || null,
+      source: "supabase-via-cloudflare",
+    };
+  } catch {
+    return fallback;
   }
 }
 
@@ -40,7 +115,7 @@ function json(body, status = 200) {
   });
 }
 
-function landingPage(downloadUrl) {
+function landingPage(downloadUrl, version = FALLBACK_VERSION) {
   const downloadBlock = downloadUrl
     ? `<a class="download" href="${escapeHtml(downloadUrl)}" rel="noopener">تحميل التطبيق</a>`
     : `<p class="soon">رابط التحميل هيتضاف قريبًا إن شاء الله.</p>`;
@@ -134,7 +209,7 @@ function landingPage(downloadUrl) {
     <li>رصيد العربية وإقفال اليوم واضحين للطرفين</li>
   </ul>
   ${downloadBlock}
-  <footer>الإصدار ${VERSION}</footer>
+  <footer>الإصدار ${escapeHtml(version)}</footer>
 </main>
 </body>
 </html>`;
@@ -143,7 +218,6 @@ function landingPage(downloadUrl) {
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
-    const downloadUrl = safeDownloadUrl(env);
 
     if (request.method !== "GET" && request.method !== "HEAD") {
       return json({ error: "method_not_allowed" }, 405);
@@ -153,21 +227,19 @@ export default {
       return json({
         status: "ok",
         service: "ohda",
-        version: VERSION,
+        version: (env && env.APP_VERSION) || FALLBACK_VERSION,
+        build_number: asInt(env && env.BUILD_NUMBER, FALLBACK_BUILD),
         time: new Date().toISOString(),
       });
     }
 
     if (url.pathname === "/api/version") {
-      return json({
-        app: APP_NAME,
-        version: VERSION,
-        download_url: downloadUrl,
-      });
+      return json(await latestRelease(env));
     }
 
     if (url.pathname === "/" || url.pathname === "/index.html") {
-      return new Response(landingPage(downloadUrl), {
+      const release = await latestRelease(env);
+      return new Response(landingPage(release.download_url, release.version), {
         headers: {
           "content-type": "text/html; charset=utf-8",
           "cache-control": "public, max-age=300",

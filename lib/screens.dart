@@ -4,6 +4,7 @@ import 'package:image_picker/image_picker.dart';
 
 import 'models.dart';
 import 'store.dart';
+import 'update_ui.dart';
 import 'widgets.dart';
 
 // ================= الدخول =================
@@ -149,6 +150,17 @@ class _AuthScreenState extends State<AuthScreen> {
                         ? 'عندي حساب، سجّل دخول'
                         : 'لسه جديد؟ اعمل حساب'),
                   ),
+                  TextButton.icon(
+                    onPressed: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => UpdateSettingsPage(c: widget.c),
+                      ),
+                    ),
+                    icon: const Icon(Icons.system_update_outlined),
+                    label: Text(
+                        'التحديثات والباتشات • ${widget.c.currentAppVersion.full}'),
+                  ),
                 ],
               ),
             ),
@@ -205,33 +217,33 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
               ),
             ),
           if (widget.c.canCreateBusiness)
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Text('أنا المدير / المورد',
-                      style: Theme.of(context).textTheme.titleLarge),
-                  const Text(
-                      'اعمل نشاطك، ضيف منتجاتك، وادعُ المندوبين بكود دعوة.'),
-                  const SizedBox(height: 12),
-                  TextField(
-                      controller: bizName,
-                      decoration: const InputDecoration(
-                          labelText: 'اسم النشاط / المخزن')),
-                  const SizedBox(height: 12),
-                  FilledButton(
-                    onPressed: busy
-                        ? null
-                        : () => _run(() => widget.c.createBusiness(
-                            bizName.text.trim(), name.text.trim())),
-                    child: const Text('اعمل النشاط'),
-                  ),
-                ],
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text('أنا المدير / المورد',
+                        style: Theme.of(context).textTheme.titleLarge),
+                    const Text(
+                        'اعمل نشاطك، ضيف منتجاتك، وادعُ المندوبين بكود دعوة.'),
+                    const SizedBox(height: 12),
+                    TextField(
+                        controller: bizName,
+                        decoration: const InputDecoration(
+                            labelText: 'اسم النشاط / المخزن')),
+                    const SizedBox(height: 12),
+                    FilledButton(
+                      onPressed: busy
+                          ? null
+                          : () => _run(() => widget.c.createBusiness(
+                              bizName.text.trim(), name.text.trim())),
+                      child: const Text('اعمل النشاط'),
+                    ),
+                  ],
+                ),
               ),
             ),
-          ),
           const SizedBox(height: 16),
           Card(
             child: Padding(
@@ -306,8 +318,7 @@ class _ShellState extends State<Shell> {
           children: [
             Text(c.business?.name ?? 'عهدة',
                 style: const TextStyle(fontWeight: FontWeight.bold)),
-            Text(
-                '${c.me?.displayName ?? ''} • ${c.me?.role.label ?? ''}',
+            Text('${c.me?.displayName ?? ''} • ${c.me?.role.label ?? ''}',
                 style: Theme.of(context).textTheme.bodySmall),
           ],
         ),
@@ -1402,7 +1413,8 @@ class MorePage extends StatelessWidget {
           keyboardType: TextInputType.emailAddress,
           decoration: const InputDecoration(
               labelText: 'إيميل الموزع',
-              helperText: 'حتى لو لسه ما عملش حساب، هيتفعّل أول ما يسجل بنفس الإيميل'),
+              helperText:
+                  'حتى لو لسه ما عملش حساب، هيتفعّل أول ما يسجل بنفس الإيميل'),
         ),
         actions: [
           TextButton(
@@ -1499,8 +1511,8 @@ class MorePage extends StatelessWidget {
                       ? IconButton(
                           icon: const Icon(Icons.close),
                           onPressed: () async {
-                            final err = await c.managerCancelRepInvite(
-                                inv['id'].toString());
+                            final err = await c
+                                .managerCancelRepInvite(inv['id'].toString());
                             if (context.mounted) {
                               showMsg(context, err ?? 'اتلغت الدعوة',
                                   error: err != null);
@@ -1562,6 +1574,20 @@ class MorePage extends StatelessWidget {
             ),
           ),
         ],
+        const SectionTitle('الإعدادات'),
+        Card(
+          child: ListTile(
+            leading: const Icon(Icons.system_update_outlined),
+            title: const Text('التحديثات والباتشات'),
+            subtitle: Text(
+                'النسخة ${c.currentAppVersion.full} • ${c.patchSnapshot.statusLabel}'),
+            trailing: const Icon(Icons.chevron_left),
+            onTap: () => Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => UpdateSettingsPage(c: c)),
+            ),
+          ),
+        ),
         const SectionTitle('الحساب'),
         Card(
           child: ListTile(
@@ -1575,7 +1601,8 @@ class MorePage extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 12),
-        Text('عهدة ٠٫٢ — الكميات هي الأساس، والفلوس اختيارية لو السعر مش مدخل.',
+        Text(
+            'عهدة ${c.currentAppVersion.full} — الكميات هي الأساس، والفلوس اختيارية لو السعر مش مدخل.',
             textAlign: TextAlign.center,
             style: TextStyle(
                 color: Theme.of(context).colorScheme.onSurfaceVariant)),
@@ -1967,8 +1994,7 @@ class AdminPage extends StatelessWidget {
     if (ok != true || !context.mounted) return;
     final err = await c.adminAddSuperAdminEmail(email.text);
     if (context.mounted) {
-      showMsg(context, err ?? 'اتضافت صلاحية السوبر أدمن',
-          error: err != null);
+      showMsg(context, err ?? 'اتضافت صلاحية السوبر أدمن', error: err != null);
     }
   }
 
@@ -2017,8 +2043,8 @@ class AdminPage extends StatelessWidget {
             child: ListTile(
               leading: Icon(Icons.warehouse_outlined),
               title: Text('ضيف مدير بإيميله'),
-              subtitle:
-                  Text('يقدر ينشئ نشاطه أو يرتبط بنشاط موجود، حتى قبل ما يسجل.'),
+              subtitle: Text(
+                  'يقدر ينشئ نشاطه أو يرتبط بنشاط موجود، حتى قبل ما يسجل.'),
             ),
           )
         else
@@ -2085,6 +2111,7 @@ class AdminPage extends StatelessWidget {
               icon: Icons.people_outline, title: 'مفيش مستخدمين', subtitle: '')
         else
           for (final u in users) _userTile(context, u),
+        AdminReleasesSection(c: c),
         const SectionTitle('سجل التدخلات الإدارية'),
         if (c.auditEntries.isEmpty)
           const EmptyState(

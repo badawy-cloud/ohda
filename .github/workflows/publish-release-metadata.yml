@@ -1,0 +1,61 @@
+name: Publish release metadata
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: App version, for example 0.3.0
+        required: true
+      build_number:
+        description: Build number, for example 3
+        required: true
+      download_url:
+        description: Public HTTPS APK URL
+        required: true
+      sha256:
+        description: SHA-256 of the APK
+        required: true
+      size_bytes:
+        description: APK size in bytes
+        required: false
+        default: "0"
+      min_version:
+        description: Minimum supported version
+        required: false
+        default: "0.2.0"
+      min_build_number:
+        description: Minimum supported build
+        required: false
+        default: "2"
+      force_update:
+        description: Force users below the minimum/latest to update
+        required: false
+        type: boolean
+        default: false
+      published:
+        description: Publish immediately to users
+        required: false
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Upsert Supabase app_releases row
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          RELEASE_VERSION: ${{ inputs.version }}
+          BUILD_NUMBER: ${{ inputs.build_number }}
+          DOWNLOAD_URL: ${{ inputs.download_url }}
+          SHA256: ${{ inputs.sha256 }}
+          SIZE_BYTES: ${{ inputs.size_bytes }}
+          MIN_VERSION: ${{ inputs.min_version }}
+          MIN_BUILD_NUMBER: ${{ inputs.min_build_number }}
+          FORCE_UPDATE: ${{ inputs.force_update }}
+          PUBLISHED: ${{ inputs.published }}
+        run: python3 tool/publish_release_metadata.py

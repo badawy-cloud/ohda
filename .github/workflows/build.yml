@@ -10,43 +10,199 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: build-ohda-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  FLUTTER_VERSION: 3.38.5
+  DEFAULT_SUPABASE_URL: https://eobjjkjxxkgsjmankesz.supabase.co
+  DEFAULT_SUPABASE_ANON_KEY: sb_publishable_BUc3xjVK4Q8Qer2C0-P0kg_q9bOxhqh
+
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Resolve app version and build config
+        id: meta
+        env:
+          SECRET_SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SECRET_SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+          SHOREBIRD_TOKEN: ${{ secrets.SHOREBIRD_TOKEN }}
+          SHOREBIRD_APP_ID_VAR: ${{ vars.SHOREBIRD_APP_ID }}
+        run: |
+          set -euo pipefail
+          VERSION_LINE=$(grep -E '^version:' pubspec.yaml | head -1 | awk '{print $2}')
+          VERSION=${VERSION_LINE%%+*}
+          BUILD=${VERSION_LINE##*+}
+          if [ "$BUILD" = "$VERSION_LINE" ]; then BUILD=0; fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "build=$BUILD" >> "$GITHUB_OUTPUT"
+          echo "full_version=$VERSION+$BUILD" >> "$GITHUB_OUTPUT"
+          echo "SUPABASE_URL_EFFECTIVE=${SECRET_SUPABASE_URL:-$DEFAULT_SUPABASE_URL}" >> "$GITHUB_ENV"
+          echo "SUPABASE_ANON_KEY_EFFECTIVE=${SECRET_SUPABASE_ANON_KEY:-$DEFAULT_SUPABASE_ANON_KEY}" >> "$GITHUB_ENV"
+          APP_ID=$(grep -E '^app_id:' shorebird.yaml | head -1 | awk '{print $2}' || true)
+          if [ -n "${SHOREBIRD_APP_ID_VAR:-}" ]; then
+            APP_ID="$SHOREBIRD_APP_ID_VAR"
+            printf 'app_id: %s\nauto_update: false\n' "$APP_ID" > shorebird.yaml
+          fi
+          if [ -n "${SHOREBIRD_TOKEN:-}" ] && [ -n "${APP_ID:-}" ] && [ "$APP_ID" != "00000000-0000-0000-0000-000000000000" ]; then
+            echo "shorebird_ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "shorebird_ready=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::Shorebird is not configured yet. Required: real app_id in shorebird.yaml or SHOREBIRD_APP_ID variable, plus SHOREBIRD_TOKEN secret."
+          fi
+
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "17"
+
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
-          flutter-version: 3.38.5
+          flutter-version: ${{ env.FLUTTER_VERSION }}
           cache: true
+
       - name: Install dependencies
         run: flutter pub get
+
       - name: Analyze
         run: flutter analyze --no-fatal-infos
+
       - name: Test
         run: flutter test
-      - name: Build APK (release)
+
+      - name: Prepare production signing
+        uses: ./.github/actions/prepare-signing
+        with:
+          require-signing: ${{ startsWith(github.ref, 'refs/tags/v') }}
+          keystore-base64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          store-password: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          key-alias: ${{ secrets.ANDROID_KEY_ALIAS }}
+          key-password: ${{ secrets.ANDROID_KEY_PASSWORD }}
+
+      - name: Setup Shorebird
+        if: startsWith(github.ref, 'refs/tags/v') && steps.meta.outputs.shorebird_ready == 'true'
+        uses: shorebirdtech/setup-shorebird@v1
+        with:
+          cache: true
+
+      - name: Build Shorebird release APK
+        if: startsWith(github.ref, 'refs/tags/v') && steps.meta.outputs.shorebird_ready == 'true'
         env:
-          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+          SHOREBIRD_TOKEN: ${{ secrets.SHOREBIRD_TOKEN }}
         run: |
+          set -euo pipefail
+          shorebird release android \
+            --artifact apk \
+            --flutter-version="$FLUTTER_VERSION" \
+            --dart-define=SUPABASE_URL="$SUPABASE_URL_EFFECTIVE" \
+            --dart-define=SUPABASE_ANON_KEY="$SUPABASE_ANON_KEY_EFFECTIVE"
+
+      - name: Build APK (Flutter)
+        if: ${{ !(startsWith(github.ref, 'refs/tags/v') && steps.meta.outputs.shorebird_ready == 'true') }}
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            echo "::warning::Tag build is signed but not a Shorebird release because Shorebird app_id/token are not configured yet. Patches will start with the first Shorebird release."
+          fi
           flutter build apk --release \
-            --dart-define=SUPABASE_URL="$SUPABASE_URL" \
-            --dart-define=SUPABASE_ANON_KEY="$SUPABASE_ANON_KEY"
+            --dart-define=SUPABASE_URL="$SUPABASE_URL_EFFECTIVE" \
+            --dart-define=SUPABASE_ANON_KEY="$SUPABASE_ANON_KEY_EFFECTIVE"
+
+      - name: Package APK and metadata
+        id: package
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+          BUILD: ${{ steps.meta.outputs.build }}
+          SHOREBIRD_RELEASE: ${{ startsWith(github.ref, 'refs/tags/v') && steps.meta.outputs.shorebird_ready == 'true' }}
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          cp build/app/outputs/flutter-apk/app-release.apk dist/ohda.apk
+          cp dist/ohda.apk "dist/ohda-v${VERSION}.apk"
+          SHA256=$(sha256sum dist/ohda.apk | awk '{print $1}')
+          SIZE_BYTES=$(stat -c%s dist/ohda.apk)
+          printf '%s  %s\n' "$SHA256" "ohda-v${VERSION}.apk" > dist/SHA256SUMS.txt
+          echo "sha256=$SHA256" >> "$GITHUB_OUTPUT"
+          echo "size_bytes=$SIZE_BYTES" >> "$GITHUB_OUTPUT"
+          SHA256="$SHA256" SIZE_BYTES="$SIZE_BYTES" python3 tool/release_notes_markdown.py > dist/release-notes.md
+          cat > dist/release-metadata.json <<EOF
+          {
+            "version": "$VERSION",
+            "build_number": $BUILD,
+            "sha256": "$SHA256",
+            "size_bytes": $SIZE_BYTES,
+            "shorebird_release": $SHOREBIRD_RELEASE
+          }
+          EOF
+
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: ohda-apk
-          path: build/app/outputs/flutter-apk/app-release.apk
-      - name: Publish release on tag
+          name: ohda-apk-${{ steps.meta.outputs.full_version }}
+          path: dist/
+
+      - name: Publish private source-repo release on tag
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
           name: عهدة ${{ github.ref_name }}
-          files: build/app/outputs/flutter-apk/app-release.apk
-          generate_release_notes: true
+          body_path: dist/release-notes.md
+          files: |
+            dist/ohda.apk
+            dist/ohda-v${{ steps.meta.outputs.version }}.apk
+            dist/SHA256SUMS.txt
+            dist/release-metadata.json
+
+      - name: Publish public APK release
+        id: public_release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ secrets.OHDA_RELEASES_TOKEN }}
+          VERSION: ${{ steps.meta.outputs.version }}
+          SHA256: ${{ steps.package.outputs.sha256 }}
+          SIZE_BYTES: ${{ steps.package.outputs.size_bytes }}
+        run: |
+          set -euo pipefail
+          if [ -z "${GH_TOKEN:-}" ]; then
+            echo "public_url=" >> "$GITHUB_OUTPUT"
+            echo "::warning::OHDA_RELEASES_TOKEN secret is missing, so the public ohda-releases repo was not updated automatically."
+            {
+              echo "## Public APK release pending"
+              echo "Add OHDA_RELEASES_TOKEN with contents:write on badawy-cloud/ohda-releases, or upload dist/ohda.apk manually and run Publish release metadata."
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          PUBLIC_URL="https://github.com/badawy-cloud/ohda-releases/releases/download/v${VERSION}/ohda.apk"
+          SHA256="$SHA256" SIZE_BYTES="$SIZE_BYTES" PUBLIC_DOWNLOAD_URL="$PUBLIC_URL" python3 tool/release_notes_markdown.py > dist/public-release-notes.md
+          if gh release view "v${VERSION}" --repo badawy-cloud/ohda-releases >/dev/null 2>&1; then
+            gh release upload "v${VERSION}" dist/ohda.apk "dist/ohda-v${VERSION}.apk" dist/SHA256SUMS.txt --repo badawy-cloud/ohda-releases --clobber
+            gh release edit "v${VERSION}" --repo badawy-cloud/ohda-releases --title "عهدة v${VERSION}" --notes-file dist/public-release-notes.md
+          else
+            gh release create "v${VERSION}" dist/ohda.apk "dist/ohda-v${VERSION}.apk" dist/SHA256SUMS.txt --repo badawy-cloud/ohda-releases --title "عهدة v${VERSION}" --notes-file dist/public-release-notes.md
+          fi
+          echo "public_url=$PUBLIC_URL" >> "$GITHUB_OUTPUT"
+
+      - name: Publish Supabase app_releases metadata
+        if: startsWith(github.ref, 'refs/tags/v') && steps.public_release.outputs.public_url != ''
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          RELEASE_VERSION: ${{ steps.meta.outputs.version }}
+          BUILD_NUMBER: ${{ steps.meta.outputs.build }}
+          DOWNLOAD_URL: ${{ steps.public_release.outputs.public_url }}
+          SHA256: ${{ steps.package.outputs.sha256 }}
+          SIZE_BYTES: ${{ steps.package.outputs.size_bytes }}
+          PUBLISHED: "true"
+        run: |
+          set -euo pipefail
+          if [ -z "${SUPABASE_ACCESS_TOKEN:-}" ]; then
+            echo "::warning::SUPABASE_ACCESS_TOKEN is missing; app_releases metadata was not published."
+            exit 0
+          fi
+          python3 tool/publish_release_metadata.py
