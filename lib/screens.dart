@@ -19,6 +19,7 @@ class _AuthScreenState extends State<AuthScreen> {
   final password = TextEditingController();
   bool busy = false;
   bool isSignUp = false;
+  bool showPassword = false;
 
   Future<void> _submit() async {
     if (email.text.trim().isEmpty || password.text.isEmpty) {
@@ -34,9 +35,23 @@ class _AuthScreenState extends State<AuthScreen> {
     if (err != null) showMsg(context, err, error: true);
   }
 
+  Future<void> _google() async {
+    setState(() => busy = true);
+    final err = await widget.c.signInWithGoogle();
+    if (!mounted) return;
+    setState(() => busy = false);
+    if (err != null) showMsg(context, err, error: true);
+  }
+
+  Future<void> _forgot() async {
+    final err = await widget.c.resetPassword(email.text);
+    if (!mounted) return;
+    showMsg(context, err ?? 'بعتنا رابط تغيير الباسورد على إيميلك',
+        error: err != null);
+  }
+
   @override
   Widget build(BuildContext context) {
-    final configured = supabaseConfigured;
     return Scaffold(
       body: SafeArea(
         child: Center(
@@ -61,74 +76,78 @@ class _AuthScreenState extends State<AuthScreen> {
                       'عربية المندوب وحساب المورد في مكان واحد، من غير كراسة سجلات',
                       textAlign: TextAlign.center),
                   const SizedBox(height: 28),
-                  if (configured) ...[
-                    TextField(
-                      controller: email,
-                      keyboardType: TextInputType.emailAddress,
-                      decoration: const InputDecoration(
-                          labelText: 'الإيميل',
-                          prefixIcon: Icon(Icons.mail_outline)),
+                  OutlinedButton.icon(
+                    onPressed: busy ? null : _google,
+                    icon: const CircleAvatar(
+                      radius: 13,
+                      backgroundColor: Colors.white,
+                      child: Text('G',
+                          style: TextStyle(
+                              color: Color(0xFF4285F4),
+                              fontWeight: FontWeight.bold)),
                     ),
-                    const SizedBox(height: 12),
-                    TextField(
-                      controller: password,
-                      obscureText: true,
-                      decoration: const InputDecoration(
-                          labelText: 'الباسورد',
-                          prefixIcon: Icon(Icons.lock_outline)),
-                    ),
-                    const SizedBox(height: 16),
-                    FilledButton(
-                      onPressed: busy ? null : _submit,
-                      child: Text(busy
-                          ? 'لحظة…'
-                          : isSignUp
-                              ? 'اعمل حساب'
-                              : 'سجّل دخول'),
-                    ),
-                    TextButton(
-                      onPressed: () => setState(() => isSignUp = !isSignUp),
-                      child: Text(isSignUp
-                          ? 'عندي حساب، سجّل دخول'
-                          : 'لسه جديد؟ اعمل حساب'),
-                    ),
-                    const Divider(height: 32),
-                  ] else
-                    const Card(
-                      child: Padding(
-                        padding: EdgeInsets.all(14),
-                        child: Text(
-                            'النسخة دي لسه مش مربوطة بـSupabase، فجرّب الوضع التجريبي دلوقتي.'),
+                    label: const Text('متابعة بحساب جوجل'),
+                    style: OutlinedButton.styleFrom(
+                        minimumSize: const Size(0, 54)),
+                  ),
+                  const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 18),
+                    child: Row(children: [
+                      Expanded(child: Divider()),
+                      Padding(
+                        padding: EdgeInsets.symmetric(horizontal: 12),
+                        child: Text('أو بالإيميل'),
                       ),
+                      Expanded(child: Divider()),
+                    ]),
+                  ),
+                  TextField(
+                    controller: email,
+                    keyboardType: TextInputType.emailAddress,
+                    autofillHints: const [AutofillHints.email],
+                    decoration: const InputDecoration(
+                        labelText: 'الإيميل',
+                        prefixIcon: Icon(Icons.mail_outline)),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: password,
+                    obscureText: !showPassword,
+                    autofillHints: const [AutofillHints.password],
+                    onSubmitted: (_) => _submit(),
+                    decoration: InputDecoration(
+                      labelText: 'الباسورد',
+                      prefixIcon: const Icon(Icons.lock_outline),
+                      suffixIcon: IconButton(
+                        icon: Icon(showPassword
+                            ? Icons.visibility_off_outlined
+                            : Icons.visibility_outlined),
+                        onPressed: () =>
+                            setState(() => showPassword = !showPassword),
+                      ),
+                    ),
+                  ),
+                  if (!isSignUp)
+                    Align(
+                      alignment: AlignmentDirectional.centerEnd,
+                      child: TextButton(
+                          onPressed: busy ? null : _forgot,
+                          child: const Text('نسيت الباسورد؟')),
                     ),
                   const SizedBox(height: 8),
-                  Text('جرّب فورًا ببيانات تجريبية:',
-                      style: Theme.of(context).textTheme.titleMedium),
-                  const SizedBox(height: 10),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: FilledButton.tonalIcon(
-                          onPressed: () => widget.c.enterDemo(Role.supplier),
-                          icon: const Icon(Icons.warehouse_outlined),
-                          label: const Text('أنا المورد'),
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: FilledButton.tonalIcon(
-                          onPressed: () => widget.c.enterDemo(Role.rep),
-                          icon: const Icon(Icons.local_shipping_outlined),
-                          label: const Text('أنا المندوب'),
-                        ),
-                      ),
-                    ],
+                  FilledButton(
+                    onPressed: busy ? null : _submit,
+                    child: Text(busy
+                        ? 'لحظة…'
+                        : isSignUp
+                            ? 'اعمل حساب'
+                            : 'سجّل دخول'),
                   ),
-                  const SizedBox(height: 10),
-                  OutlinedButton.icon(
-                    onPressed: () => widget.c.enterDemo(null),
-                    icon: const Icon(Icons.admin_panel_settings_outlined),
-                    label: const Text('أنا السوبر أدمن (تجريبي)'),
+                  TextButton(
+                    onPressed: () => setState(() => isSignUp = !isSignUp),
+                    child: Text(isSignUp
+                        ? 'عندي حساب، سجّل دخول'
+                        : 'لسه جديد؟ اعمل حساب'),
                   ),
                 ],
               ),
@@ -177,13 +196,22 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
               controller: name,
               decoration: const InputDecoration(labelText: 'اسمك')),
           const SizedBox(height: 24),
+          if (!widget.c.canCreateBusiness)
+            const Card(
+              child: Padding(
+                padding: EdgeInsets.all(16),
+                child: Text(
+                    'حسابك لسه مش مربوط بنشاط. لو المدير ضاف إيميلك كموزع، اقفل التطبيق وافتحه وهتلاقي نشاطك. أو اكتب كود الدعوة تحت.'),
+              ),
+            ),
+          if (widget.c.canCreateBusiness)
           Card(
             child: Padding(
               padding: const EdgeInsets.all(16),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Text('أنا المورد',
+                  Text('أنا المدير / المورد',
                       style: Theme.of(context).textTheme.titleLarge),
                   const Text(
                       'اعمل نشاطك، ضيف منتجاتك، وادعُ المندوبين بكود دعوة.'),
@@ -279,7 +307,7 @@ class _ShellState extends State<Shell> {
             Text(c.business?.name ?? 'عهدة',
                 style: const TextStyle(fontWeight: FontWeight.bold)),
             Text(
-                '${c.me?.displayName ?? ''} • ${c.me?.role.label ?? ''}${c.demoMode ? ' • تجريبي' : ''}',
+                '${c.me?.displayName ?? ''} • ${c.me?.role.label ?? ''}',
                 style: Theme.of(context).textTheme.bodySmall),
           ],
         ),
@@ -1363,6 +1391,36 @@ class MorePage extends StatelessWidget {
     }
   }
 
+  Future<void> _addRep(BuildContext context) async {
+    final email = TextEditingController();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('إضافة موزع / مندوب'),
+        content: TextField(
+          controller: email,
+          keyboardType: TextInputType.emailAddress,
+          decoration: const InputDecoration(
+              labelText: 'إيميل الموزع',
+              helperText: 'حتى لو لسه ما عملش حساب، هيتفعّل أول ما يسجل بنفس الإيميل'),
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('رجوع')),
+          FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('ضيف الموزع')),
+        ],
+      ),
+    );
+    if (ok != true || !context.mounted) return;
+    final err = await c.managerAddRep(email.text);
+    if (context.mounted) {
+      showMsg(context, err ?? 'اتضافت دعوة الموزع', error: err != null);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return ListView(
@@ -1396,6 +1454,63 @@ class MorePage extends StatelessWidget {
               ),
             ),
           ),
+          SectionTitle('الموزعون / المناديب',
+              action: FilledButton.tonalIcon(
+                onPressed: () => _addRep(context),
+                icon: const Icon(Icons.person_add_outlined),
+                label: const Text('موزع'),
+              )),
+          if (c.reps.isEmpty && c.pendingRepInvites.isEmpty)
+            const EmptyState(
+                icon: Icons.local_shipping_outlined,
+                title: 'مفيش موزعين لسه',
+                subtitle: 'ضيف موزع بإيميله أو ابعتله كود الدعوة.')
+          else ...[
+            for (final r in c.reps)
+              Card(
+                child: ListTile(
+                  leading:
+                      const CircleAvatar(child: Icon(Icons.person_outline)),
+                  title: Text(r.displayName,
+                      style: const TextStyle(fontWeight: FontWeight.bold)),
+                  subtitle: Text(r.active ? 'نشط' : 'موقوف'),
+                  trailing: Switch(
+                    value: r.active,
+                    onChanged: (v) async {
+                      final err = await c.managerSetRepActive(r.userId, v);
+                      if (context.mounted) {
+                        showMsg(context,
+                            err ?? (v ? 'اتفعّل الموزع' : 'اتوقف الموزع'),
+                            error: err != null);
+                      }
+                    },
+                  ),
+                ),
+              ),
+            for (final inv in c.pendingRepInvites)
+              Card(
+                child: ListTile(
+                  leading: const Icon(Icons.mark_email_unread_outlined),
+                  title: Text(inv['email']?.toString() ?? ''),
+                  subtitle: Text(inv['pending'] == true
+                      ? 'دعوة معلقة — لسه ما سجلش'
+                      : 'اتفعّلت الدعوة'),
+                  trailing: inv['pending'] == true
+                      ? IconButton(
+                          icon: const Icon(Icons.close),
+                          onPressed: () async {
+                            final err = await c.managerCancelRepInvite(
+                                inv['id'].toString());
+                            if (context.mounted) {
+                              showMsg(context, err ?? 'اتلغت الدعوة',
+                                  error: err != null);
+                            }
+                          },
+                        )
+                      : null,
+                ),
+              ),
+          ],
           SectionTitle('المنتجات',
               action: FilledButton.tonalIcon(
                 onPressed: () => _addProduct(context),
@@ -1447,41 +1562,7 @@ class MorePage extends StatelessWidget {
             ),
           ),
         ],
-        if (c.isSupplier && c.reps.isNotEmpty) ...[
-          const SectionTitle('إدارة المناديب'),
-          for (final r in c.reps)
-            Card(
-              child: ListTile(
-                leading: const CircleAvatar(child: Icon(Icons.person_outline)),
-                title: Text(r.displayName,
-                    style: const TextStyle(fontWeight: FontWeight.bold)),
-                subtitle: Text(r.active ? 'نشط' : 'موقوف'),
-                trailing: Switch(
-                  value: r.active,
-                  onChanged: (v) async {
-                    final err = await c.managerSetRepActive(r.userId, v);
-                    if (context.mounted) {
-                      showMsg(context,
-                          err ?? (v ? 'اتفعّل المندوب' : 'اتوقف المندوب'),
-                          error: err != null);
-                    }
-                  },
-                ),
-              ),
-            ),
-        ],
         const SectionTitle('الحساب'),
-        if (c.demoMode)
-          Card(
-            child: ListTile(
-              leading: const Icon(Icons.swap_horiz),
-              title: Text(c.isSupplier
-                  ? 'شوف التطبيق بعين المندوب'
-                  : 'شوف التطبيق بعين المورد'),
-              subtitle: const Text('في الوضع التجريبي بس، عشان تجرب الطرفين'),
-              onTap: c.switchDemoRole,
-            ),
-          ),
         Card(
           child: ListTile(
             leading: const Icon(Icons.logout),
@@ -1494,7 +1575,7 @@ class MorePage extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 12),
-        Text('عهدة ٠٫١ — الكميات هي الأساس، والفلوس اختيارية لو السعر مش مدخل.',
+        Text('عهدة ٠٫٢ — الكميات هي الأساس، والفلوس اختيارية لو السعر مش مدخل.',
             textAlign: TextAlign.center,
             style: TextStyle(
                 color: Theme.of(context).colorScheme.onSurfaceVariant)),
@@ -1811,10 +1892,91 @@ class AdminPage extends StatelessWidget {
           .map((e) => Map<String, dynamic>.from(e as Map))
           .toList();
 
+  Future<void> _addManager(BuildContext context) async {
+    final email = TextEditingController();
+    String? businessId;
+    final businesses = _list('businesses');
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setLocal) => AlertDialog(
+          title: const Text('إضافة مدير'),
+          content: Column(mainAxisSize: MainAxisSize.min, children: [
+            TextField(
+              controller: email,
+              keyboardType: TextInputType.emailAddress,
+              decoration: const InputDecoration(
+                  labelText: 'إيميل المدير',
+                  helperText:
+                      'حتى لو لسه ما سجلش، صلاحيته هتتفعّل أول ما يدخل بنفس الإيميل'),
+            ),
+            const SizedBox(height: 12),
+            DropdownButtonFormField<String?>(
+              initialValue: businessId,
+              decoration: const InputDecoration(labelText: 'النشاط'),
+              items: [
+                const DropdownMenuItem<String?>(
+                    value: null, child: Text('ينشئ نشاطه بنفسه')),
+                for (final b in businesses)
+                  DropdownMenuItem<String?>(
+                      value: b['id'].toString(),
+                      child: Text(b['name']?.toString() ?? '')),
+              ],
+              onChanged: (v) => setLocal(() => businessId = v),
+            ),
+          ]),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: const Text('رجوع')),
+            FilledButton(
+                onPressed: () => Navigator.pop(ctx, true),
+                child: const Text('ضيف المدير')),
+          ],
+        ),
+      ),
+    );
+    if (ok != true || !context.mounted) return;
+    final err = await c.adminAddManager(email.text, businessId);
+    if (context.mounted) {
+      showMsg(context, err ?? 'اتضافت صلاحية المدير', error: err != null);
+    }
+  }
+
+  Future<void> _addSuperAdmin(BuildContext context) async {
+    final email = TextEditingController();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('إضافة سوبر أدمن'),
+        content: TextField(
+          controller: email,
+          keyboardType: TextInputType.emailAddress,
+          decoration: const InputDecoration(labelText: 'الإيميل'),
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('رجوع')),
+          FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('ضيف')),
+        ],
+      ),
+    );
+    if (ok != true || !context.mounted) return;
+    final err = await c.adminAddSuperAdminEmail(email.text);
+    if (context.mounted) {
+      showMsg(context, err ?? 'اتضافت صلاحية السوبر أدمن',
+          error: err != null);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final businesses = _list('businesses');
     final users = _list('users');
+    final pendingManagers = _list('pending_managers');
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
@@ -1844,6 +2006,50 @@ class AdminPage extends StatelessWidget {
                 icon: Icons.local_shipping_outlined),
           ],
         ),
+        SectionTitle('المديرون',
+            action: FilledButton.tonalIcon(
+              onPressed: () => _addManager(context),
+              icon: const Icon(Icons.person_add_outlined),
+              label: const Text('مدير'),
+            )),
+        if (pendingManagers.isEmpty)
+          const Card(
+            child: ListTile(
+              leading: Icon(Icons.warehouse_outlined),
+              title: Text('ضيف مدير بإيميله'),
+              subtitle:
+                  Text('يقدر ينشئ نشاطه أو يرتبط بنشاط موجود، حتى قبل ما يسجل.'),
+            ),
+          )
+        else
+          for (final g in pendingManagers)
+            Card(
+              child: ListTile(
+                leading: const Icon(Icons.mark_email_unread_outlined),
+                title: Text(g['email']?.toString() ?? ''),
+                subtitle: Text(
+                    '${g['business_name'] ?? 'ينشئ نشاطه بنفسه'} • ${g['pending'] == true ? 'لسه ما سجلش' : 'مفعّل'}'),
+                trailing: g['pending'] == true
+                    ? IconButton(
+                        icon: const Icon(Icons.close),
+                        onPressed: () async {
+                          final err = await c
+                              .adminCancelManagerGrant(g['id'].toString());
+                          if (context.mounted) {
+                            showMsg(context, err ?? 'اتلغت الدعوة',
+                                error: err != null);
+                          }
+                        },
+                      )
+                    : null,
+              ),
+            ),
+        SectionTitle('السوبر أدمن',
+            action: OutlinedButton.icon(
+              onPressed: () => _addSuperAdmin(context),
+              icon: const Icon(Icons.admin_panel_settings_outlined),
+              label: const Text('سوبر أدمن'),
+            )),
         const SectionTitle('النشاطات'),
         if (businesses.isEmpty)
           const EmptyState(

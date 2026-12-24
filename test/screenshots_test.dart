@@ -80,7 +80,7 @@ void main() {
 
     SharedPreferences.setMockInitialValues({});
     final rep = AppController();
-    await tester.runAsync(() => rep.enterDemo(Role.rep));
+    await tester.runAsync(() => rep.enterDemoForTest(Role.rep));
     await tester.pumpWidget(wrap(AuthScreen(c: rep)));
     await tester.pump(const Duration(milliseconds: 600));
     await expectLater(find.byType(MaterialApp),
@@ -103,7 +103,7 @@ void main() {
 
     SharedPreferences.setMockInitialValues({});
     final supplier = AppController();
-    await tester.runAsync(() => supplier.enterDemo(Role.supplier));
+    await tester.runAsync(() => supplier.enterDemoForTest(Role.supplier));
     await tester.pumpWidget(wrap(Shell(c: supplier)));
     await tester.pump(const Duration(milliseconds: 600));
     await expectLater(find.byType(MaterialApp),
@@ -121,7 +121,7 @@ void main() {
 
     SharedPreferences.setMockInitialValues({});
     final admin = AppController();
-    await tester.runAsync(() => admin.enterDemo(null));
+    await tester.runAsync(() => admin.enterDemoForTest(null));
     await tester.pumpWidget(wrap(Scaffold(body: AdminPage(c: admin))));
     await tester.pump(const Duration(milliseconds: 600));
     await expectLater(find.byType(MaterialApp),

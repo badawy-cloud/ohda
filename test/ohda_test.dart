@@ -15,7 +15,7 @@ void main() {
   test('الوضع التجريبي: الرصيد والبيع ومنع البيع فوق المتاح', () async {
     SharedPreferences.setMockInitialValues({});
     final c = AppController();
-    await c.enterDemo(Role.rep);
+    await c.enterDemoForTest(Role.rep);
     // مياه: تحميل مؤكد 40 - بيع 12 = 28 (التحميل المعلّق 10 لا يُحسب)
     expect(c.balance('demo-rep', 'p1'), 28);
     // عصير: 25 - 8 = 17
@@ -45,7 +45,7 @@ void main() {
   test('تأكيد التحميل المعلّق يضيفه للعهدة', () async {
     SharedPreferences.setMockInitialValues({});
     final c = AppController();
-    await c.enterDemo(Role.rep);
+    await c.enterDemoForTest(Role.rep);
     final pending = c.pendingLoadsFor('demo-rep');
     expect(pending.length, 1);
     expect(c.balance('demo-rep', 'p5'), 0);
@@ -57,7 +57,7 @@ void main() {
   test('إلغاء حركة بحركة عكسية يرجّع الرصيد', () async {
     SharedPreferences.setMockInitialValues({});
     final c = AppController();
-    await c.enterDemo(Role.rep);
+    await c.enterDemoForTest(Role.rep);
     final sale = c.movements.firstWhere((m) => m.id == 'm1');
     await c.reverseMovement(sale, null);
     expect(c.balance('demo-rep', 'p1'), 40);
@@ -67,7 +67,7 @@ void main() {
   test('السوبر أدمن التجريبي يرقّي وينزّل ويوقف', () async {
     SharedPreferences.setMockInitialValues({});
     final c = AppController();
-    await c.enterDemo(null);
+    await c.enterDemoForTest(null);
     expect(c.isSuperAdmin, isTrue);
     await c.adminPromote('demo-rep', 'demo-biz');
     expect(c.members.firstWhere((m) => m.userId == 'demo-rep').role,
@@ -82,7 +82,7 @@ void main() {
   test('رصيد نهاية اليوم للسجل اليومي', () async {
     SharedPreferences.setMockInitialValues({});
     final c = AppController();
-    await c.enterDemo(Role.rep);
+    await c.enterDemoForTest(Role.rep);
     final endToday = DateTime.now().add(const Duration(hours: 1));
     expect(c.balanceAt('demo-rep', 'p1', endToday), 28);
     final yesterday = DateTime.now().subtract(const Duration(days: 1));
@@ -92,7 +92,7 @@ void main() {
   test('فواتير اليوم: إضافة واعتماد ورفض وإلغاء', () async {
     SharedPreferences.setMockInitialValues({});
     final c = AppController();
-    await c.enterDemo(Role.rep);
+    await c.enterDemoForTest(Role.rep);
     final today = DateTime.now();
     expect(c.invoicesForDay('demo-rep', today).length, 2);
     final err = await c.submitInvoice(
@@ -118,7 +118,7 @@ void main() {
   test('إقفال اليومية يجمع أرقام النهارده', () async {
     SharedPreferences.setMockInitialValues({});
     final c = AppController();
-    await c.enterDemo(Role.rep);
+    await c.enterDemoForTest(Role.rep);
     final totals = c.dayTotals('demo-rep', DateTime.now());
     expect(totals['sold'], 30); // 12 + 8 + 10
     expect(totals['cash'], 12 * 95 + 10 * 180);

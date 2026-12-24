@@ -1,8 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
-import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -17,6 +17,8 @@ const supabaseAnonKey = String.fromEnvironment('SUPABASE_ANON_KEY',
     defaultValue: 'sb_publishable_BUc3xjVK4Q8Qer2C0-P0kg_q9bOxhqh');
 bool get supabaseConfigured =>
     supabaseUrl.isNotEmpty && supabaseAnonKey.isNotEmpty;
+const oauthRedirect = 'ohda://login-callback';
+const demoEnabled = bool.fromEnvironment('OHDA_DEMO');
 
 String newId() {
   final r = Random.secure();
@@ -49,6 +51,10 @@ class AppController extends ChangeNotifier {
 
   bool get isSupplier => me?.role == Role.supplier;
   bool isSuperAdmin = false;
+  bool canCreateBusiness = false;
+  String? currentEmail;
+  List<Map<String, dynamic>> pendingRepInvites = [];
+  StreamSubscription<AuthState>? _authSub;
   Map<String, dynamic>? adminOverview;
   List<Map<String, dynamic>> auditEntries = [];
   List<Member> get reps => members.where((m) => m.role == Role.rep).toList();
@@ -188,10 +194,31 @@ class AppController extends ChangeNotifier {
           url: supabaseUrl, publishableKey: supabaseAnonKey);
       _sb = Supabase.instance.client;
       signedIn = _sb!.auth.currentSession != null;
+      currentEmail = _sb!.auth.currentUser?.email;
+      _authSub = _sb!.auth.onAuthStateChange.listen((state) async {
+        signedIn = state.session != null;
+        currentEmail = state.session?.user.email;
+        if (signedIn) {
+          await _loadFromSupabase();
+        } else {
+          isSuperAdmin = false;
+          canCreateBusiness = false;
+          business = null;
+          me = null;
+        }
+        notifyListeners();
+      });
       if (signedIn) await _loadFromSupabase();
     }
     loading = false;
     notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _authSub?.cancel();
+    _reloadTimer?.cancel();
+    super.dispose();
   }
 
   Future<void> toggleTheme() async {
@@ -204,6 +231,14 @@ class AppController extends ChangeNotifier {
 
   // ---------- الوضع التجريبي ----------
   Future<void> enterDemo(Role? role) async {
+    if (!demoEnabled) return;
+    await _enterDemo(role);
+  }
+
+  @visibleForTesting
+  Future<void> enterDemoForTest(Role? role) => _enterDemo(role);
+
+  Future<void> _enterDemo(Role? role) async {
     demoMode = true;
     signedIn = true;
     final prefs = await SharedPreferences.getInstance();
@@ -434,36 +469,89 @@ class AppController extends ChangeNotifier {
   }
 
   // ---------- Supabase ----------
+  String _authError(Object e) {
+    if (e is AuthException) {
+      final m = e.message.toLowerCase();
+      if (m.contains('invalid login credentials')) {
+        return 'الإيميل أو الباسورد غلط';
+      }
+      if (m.contains('email not confirmed')) {
+        return 'أكّد إيميلك من الرسالة اللي وصلتك الأول';
+      }
+      if (m.contains('already registered') || m.contains('already exists')) {
+        return 'الإيميل ده عنده حساب أصلًا، سجّل دخول';
+      }
+      if (m.contains('password') && m.contains('least')) {
+        return 'الباسورد قصير، خليه 6 حروف أو أكتر';
+      }
+      if (m.contains('provider') && (m.contains('not enabled') || m.contains('unsupported'))) {
+        return 'دخول Google لسه مش مفعّل في Supabase';
+      }
+      if (m.contains('rate limit') || m.contains('too many')) {
+        return 'محاولات كتير، استنى شوية وجرّب تاني';
+      }
+      return e.message;
+    }
+    return 'حصلت مشكلة في الاتصال، جرّب تاني';
+  }
+
+  Future<String?> signInWithGoogle() async {
+    try {
+      await _sb!.auth.signInWithOAuth(
+        OAuthProvider.google,
+        redirectTo: kIsWeb ? null : oauthRedirect,
+        authScreenLaunchMode: LaunchMode.externalApplication,
+      );
+      return null;
+    } catch (e) {
+      return _authError(e);
+    }
+  }
+
   Future<String?> signIn(String email, String password) async {
     try {
       await _sb!.auth
           .signInWithPassword(email: email.trim(), password: password);
       signedIn = true;
+      currentEmail = _sb!.auth.currentUser?.email;
       await _loadFromSupabase();
       notifyListeners();
       return null;
-    } on AuthException catch (e) {
-      return e.message;
-    } catch (_) {
-      return 'حصلت مشكلة في الاتصال، جرّب تاني';
+    } catch (e) {
+      return _authError(e);
     }
   }
 
   Future<String?> signUp(String email, String password) async {
     try {
-      final res =
-          await _sb!.auth.signUp(email: email.trim(), password: password);
+      final res = await _sb!.auth.signUp(
+        email: email.trim(),
+        password: password,
+        emailRedirectTo: kIsWeb ? null : oauthRedirect,
+      );
       if (res.session == null) {
         return 'اتعمل الحساب، أكّد إيميلك من الرسالة اللي وصلتك وبعدين سجّل دخول';
       }
       signedIn = true;
+      currentEmail = _sb!.auth.currentUser?.email;
       await _loadFromSupabase();
       notifyListeners();
       return null;
-    } on AuthException catch (e) {
-      return e.message;
-    } catch (_) {
-      return 'حصلت مشكلة في الاتصال، جرّب تاني';
+    } catch (e) {
+      return _authError(e);
+    }
+  }
+
+  Future<String?> resetPassword(String email) async {
+    if (email.trim().isEmpty) return 'اكتب الإيميل الأول';
+    try {
+      await _sb!.auth.resetPasswordForEmail(
+        email.trim(),
+        redirectTo: kIsWeb ? null : oauthRedirect,
+      );
+      return null;
+    } catch (e) {
+      return _authError(e);
     }
   }
 
@@ -473,6 +561,9 @@ class AppController extends ChangeNotifier {
     demoMode = false;
     signedIn = false;
     isSuperAdmin = false;
+    canCreateBusiness = false;
+    currentEmail = null;
+    pendingRepInvites = [];
     adminOverview = null;
     auditEntries = [];
     business = null;
@@ -491,6 +582,15 @@ class AppController extends ChangeNotifier {
     final uid = sb.auth.currentUser?.id;
     if (uid == null) return;
     try {
+      try {
+        final access = await sb.rpc('sync_my_access');
+        if (access is Map) {
+          isSuperAdmin = access['is_super_admin'] == true;
+          canCreateBusiness = access['can_create_business'] == true;
+        }
+      } catch (_) {
+        // Older DB before auth-roles migration: overview check below decides.
+      }
       await _checkSuperAdmin();
       final mine = await sb
           .from('business_members')
@@ -537,6 +637,21 @@ class AppController extends ChangeNotifier {
       ]);
       business =
           Business.fromJson(Map<String, dynamic>.from(results[0] as Map));
+      if (isSupplierPending(results[1] as List, uid)) {
+        try {
+          final pending = await sb.rpc('manager_pending_reps',
+              params: {'p_business_id': bizId});
+          if (pending is List) {
+            pendingRepInvites = pending
+                .map((e) => Map<String, dynamic>.from(e as Map))
+                .toList();
+          }
+        } catch (_) {
+          pendingRepInvites = [];
+        }
+      } else {
+        pendingRepInvites = [];
+      }
       members = (results[1] as List)
           .map((e) => Member.fromJson(Map<String, dynamic>.from(e as Map)))
           .toList();
@@ -568,6 +683,9 @@ class AppController extends ChangeNotifier {
     notifyListeners();
   }
 
+  bool isSupplierPending(List rows, String uid) => rows.any((e) =>
+      e is Map && e['user_id'] == uid && e['role'] == 'supplier');
+
   Future<void> _checkSuperAdmin() async {
     try {
       final res = await _sb!.rpc('admin_overview');
@@ -582,22 +700,7 @@ class AppController extends ChangeNotifier {
         }
       }
     } catch (_) {
-      isSuperAdmin = false;
       adminOverview = null;
-    }
-  }
-
-  Future<String?> bootstrapSuperAdmin() async {
-    final email = _sb?.auth.currentUser?.email;
-    if (email == null) return 'سجّل دخول الأول';
-    try {
-      await _sb!.rpc('bootstrap_super_admin', params: {'p_email': email});
-      await _loadFromSupabase();
-      return isSuperAdmin
-          ? null
-          : 'ما اتفعّلش السوبر أدمن، يمكن فيه واحد موجود أصلًا';
-    } catch (e) {
-      return 'ما قدرناش نفعّل السوبر أدمن: $e';
     }
   }
 
@@ -640,6 +743,13 @@ class AppController extends ChangeNotifier {
             .toList();
       case 'admin_set_business_active':
         business = business?.copyWith(active: p['p_active'] as bool);
+      case 'admin_add_manager':
+      case 'admin_cancel_manager_grant':
+      case 'admin_add_super_admin_email':
+      case 'admin_remove_super_admin_email':
+      case 'manager_add_rep':
+      case 'manager_cancel_rep_invite':
+        break;
       default:
         break;
     }
@@ -673,6 +783,17 @@ class AppController extends ChangeNotifier {
       'admin_set_super_admin', {'p_user_id': userId, 'p_grant': grant});
   Future<String?> managerSetRepActive(String userId, bool active) => _adminRpc(
       'manager_set_rep_active', {'p_user_id': userId, 'p_active': active});
+  Future<String?> adminAddManager(String email, String? businessId) =>
+      _adminRpc('admin_add_manager',
+          {'p_email': email.trim(), 'p_business_id': businessId});
+  Future<String?> adminCancelManagerGrant(String id) =>
+      _adminRpc('admin_cancel_manager_grant', {'p_grant_id': id});
+  Future<String?> adminAddSuperAdminEmail(String email) =>
+      _adminRpc('admin_add_super_admin_email', {'p_email': email.trim()});
+  Future<String?> managerAddRep(String email) => _adminRpc('manager_add_rep',
+      {'p_business_id': business?.id, 'p_email': email.trim()});
+  Future<String?> managerCancelRepInvite(String id) =>
+      _adminRpc('manager_cancel_rep_invite', {'p_invite_id': id});
 
   void _subscribeRealtime(String bizId) {
     if (_channel != null) return;
