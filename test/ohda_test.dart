@@ -70,7 +70,8 @@ void main() {
     await c.enterDemo(null);
     expect(c.isSuperAdmin, isTrue);
     await c.adminPromote('demo-rep', 'demo-biz');
-    expect(c.members.firstWhere((m) => m.userId == 'demo-rep').role, Role.supplier);
+    expect(c.members.firstWhere((m) => m.userId == 'demo-rep').role,
+        Role.supplier);
     await c.adminDemote('demo-rep', 'demo-biz');
     expect(c.members.firstWhere((m) => m.userId == 'demo-rep').role, Role.rep);
     await c.adminSetMemberActive('demo-rep', 'demo-biz', false);
@@ -86,6 +87,32 @@ void main() {
     expect(c.balanceAt('demo-rep', 'p1', endToday), 28);
     final yesterday = DateTime.now().subtract(const Duration(days: 1));
     expect(c.balanceAt('demo-rep', 'p1', yesterday), 0);
+  });
+
+  test('فواتير اليوم: إضافة واعتماد ورفض وإلغاء', () async {
+    SharedPreferences.setMockInitialValues({});
+    final c = AppController();
+    await c.enterDemo(Role.rep);
+    final today = DateTime.now();
+    expect(c.invoicesForDay('demo-rep', today).length, 2);
+    final err = await c.submitInvoice(
+      repId: 'demo-rep', date: today, shopName: 'محل جديد',
+      totalAmount: 100, paidAmount: 150,
+    );
+    expect(err, isNotNull);
+    await c.submitInvoice(
+      repId: 'demo-rep', date: today, shopName: 'محل جديد',
+      invoiceNumber: '55', totalAmount: 300, paidAmount: 100,
+    );
+    final list = c.invoicesForDay('demo-rep', today);
+    expect(list.length, 3);
+    expect(list.first.remaining, 200);
+    await c.reviewInvoice(list.first, true, null);
+    expect(c.invoices.first.status, InvoiceStatus.approved);
+    final rejectErr = await c.reviewInvoice(list.first, false, null);
+    expect(rejectErr, isNotNull);
+    await c.cancelInvoice(list.first, 'غلط في الإدخال');
+    expect(c.invoicesForDay('demo-rep', today).length, 2);
   });
 
   test('إقفال اليومية يجمع أرقام النهارده', () async {

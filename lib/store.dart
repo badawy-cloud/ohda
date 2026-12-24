@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -40,6 +41,7 @@ class AppController extends ChangeNotifier {
   List<LoadOrder> loads = [];
   List<Movement> movements = [];
   List<DayClosing> closings = [];
+  List<Invoice> invoices = [];
 
   SupabaseClient? _sb;
   RealtimeChannel? _channel;
@@ -367,6 +369,29 @@ class AppController extends ChangeNotifier {
           createdAt: now.subtract(const Duration(hours: 2))),
     ];
     closings = [];
+    invoices = [
+      Invoice(
+        id: 'inv1',
+        repId: 'demo-rep',
+        shopName: 'سوبر ماركت السلام',
+        date: now,
+        invoiceNumber: '1042',
+        totalAmount: 1140,
+        paidAmount: 1140,
+        status: InvoiceStatus.approved,
+        note: 'فاتورة بيع نقدي',
+      ),
+      Invoice(
+        id: 'inv2',
+        repId: 'demo-rep',
+        shopName: 'كشك الحاج علي',
+        date: now,
+        invoiceNumber: '1043',
+        totalAmount: 1920,
+        paidAmount: 500,
+        note: 'باقي آجل على المحل',
+      ),
+    ];
   }
 
   void _restoreDemo(Map<String, dynamic> j) {
@@ -387,6 +412,9 @@ class AppController extends ChangeNotifier {
     closings = (j['closings'] as List)
         .map((e) => DayClosing.fromJson(Map<String, dynamic>.from(e as Map)))
         .toList();
+    invoices = ((j['invoices'] as List?) ?? const [])
+        .map((e) => Invoice.fromJson(Map<String, dynamic>.from(e as Map)))
+        .toList();
   }
 
   Future<void> _saveDemo() async {
@@ -401,6 +429,7 @@ class AppController extends ChangeNotifier {
           'loads': loads.map((l) => l.toJson()).toList(),
           'movements': movements.map((m) => m.toJson()).toList(),
           'closings': closings.map((c) => c.toJson()).toList(),
+          'invoices': invoices.map((i) => i.toJson()).toList(),
         }));
   }
 
@@ -453,6 +482,7 @@ class AppController extends ChangeNotifier {
     loads = [];
     movements = [];
     closings = [];
+    invoices = [];
     notifyListeners();
   }
 
@@ -498,6 +528,12 @@ class AppController extends ChangeNotifier {
             .eq('business_id', bizId)
             .order('closing_date', ascending: false)
             .limit(60),
+        sb
+            .from('invoices')
+            .select()
+            .eq('business_id', bizId)
+            .order('invoice_date', ascending: false)
+            .limit(300),
       ]);
       business =
           Business.fromJson(Map<String, dynamic>.from(results[0] as Map));
@@ -517,10 +553,14 @@ class AppController extends ChangeNotifier {
       closings = (results[5] as List)
           .map((e) => DayClosing.fromJson(Map<String, dynamic>.from(e as Map)))
           .toList();
+      invoices = (results[6] as List)
+          .map((e) => Invoice.fromJson(Map<String, dynamic>.from(e as Map)))
+          .toList();
       online = true;
       error = null;
       _subscribeRealtime(bizId);
       await _flushQueue();
+      await _flushInvoiceQueue();
     } catch (e) {
       online = false;
       error = 'مش قادر أوصل للبيانات دلوقتي';
@@ -642,7 +682,8 @@ class AppController extends ChangeNotifier {
       'movements',
       'products',
       'day_closings',
-      'business_members'
+      'business_members',
+      'invoices'
     ]) {
       _channel!.onPostgresChanges(
         event: PostgresChangeEvent.all,
@@ -991,6 +1032,202 @@ class AppController extends ChangeNotifier {
       return null;
     } catch (_) {
       return 'ما قدرناش نلغي الحركة';
+    }
+  }
+
+  List<Invoice> invoicesForDay(String repId, DateTime day) => invoices
+      .where((i) =>
+          i.repId == repId &&
+          sameDay(i.date, day) &&
+          i.status != InvoiceStatus.cancelled)
+      .toList();
+
+  Future<String?> submitInvoice({
+    required String repId,
+    required DateTime date,
+    required String shopName,
+    String? invoiceNumber,
+    required double totalAmount,
+    required double paidAmount,
+    String? note,
+    Uint8List? imageBytes,
+  }) async {
+    if (shopName.trim().isEmpty) return 'اكتب اسم المحل';
+    if (totalAmount < 0 || paidAmount < 0) return 'المبالغ ما ينفعش تكون سالبة';
+    if (paidAmount > totalAmount) return 'المدفوع أكبر من إجمالي الفاتورة';
+    final inv = Invoice(
+      id: newId(),
+      repId: repId,
+      shopName: shopName.trim(),
+      date: date,
+      invoiceNumber: invoiceNumber,
+      note: note,
+      clientOpId: newId(),
+      totalAmount: totalAmount,
+      paidAmount: paidAmount,
+      imageBytes: imageBytes,
+    );
+    if (demoMode) {
+      invoices = [inv, ...invoices];
+      await _saveDemo();
+      notifyListeners();
+      return null;
+    }
+    try {
+      String? imagePath;
+      if (imageBytes != null) {
+        imagePath = '${business!.id}/$repId/${inv.id}.jpg';
+        await _sb!.storage.from('invoices').uploadBinary(
+              imagePath,
+              imageBytes,
+              fileOptions:
+                  const FileOptions(contentType: 'image/jpeg', upsert: false),
+            );
+      }
+      await _sb!.rpc('submit_invoice', params: {
+        'p_business_id': business!.id,
+        'p_invoice_date': date.toIso8601String().substring(0, 10),
+        'p_shop_name': inv.shopName,
+        'p_invoice_number': invoiceNumber,
+        'p_total_amount': totalAmount,
+        'p_paid_amount': paidAmount,
+        'p_note': note,
+        'p_image_path': imagePath,
+        'p_client_op_id': inv.clientOpId,
+        'p_rep_id': repId,
+      });
+      online = true;
+      await _loadFromSupabase();
+      return null;
+    } on PostgrestException catch (e) {
+      return e.message;
+    } catch (_) {
+      // دون اتصال: حفظ محلي مع الصورة ومزامنة لاحقة
+      online = false;
+      invoices = [inv.copyWith(pendingSync: true), ...invoices];
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString('ohda_invoice_queue_v1');
+      final q = raw == null
+          ? <Map<String, dynamic>>[]
+          : (jsonDecode(raw) as List)
+              .map((e) => Map<String, dynamic>.from(e as Map))
+              .toList();
+      q.add({
+        ...inv.toJson(),
+        'image_base64': imageBytes == null ? null : base64Encode(imageBytes)
+      });
+      await prefs.setString('ohda_invoice_queue_v1', jsonEncode(q));
+      pendingOps += 1;
+      notifyListeners();
+      return null;
+    }
+  }
+
+  Future<void> _flushInvoiceQueue() async {
+    if (demoMode || _sb == null || business == null) return;
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString('ohda_invoice_queue_v1');
+    if (raw == null) return;
+    final q = (jsonDecode(raw) as List)
+        .map((e) => Map<String, dynamic>.from(e as Map))
+        .toList();
+    if (q.isEmpty) return;
+    final remaining = <Map<String, dynamic>>[];
+    for (final item in q) {
+      try {
+        final inv = Invoice.fromJson(item);
+        String? imagePath;
+        final b64 = item['image_base64'] as String?;
+        if (b64 != null) {
+          imagePath = '${business!.id}/${inv.repId}/${inv.id}.jpg';
+          await _sb!.storage.from('invoices').uploadBinary(
+                imagePath,
+                base64Decode(b64),
+                fileOptions:
+                    const FileOptions(contentType: 'image/jpeg', upsert: false),
+              );
+        }
+        await _sb!.rpc('submit_invoice', params: {
+          'p_business_id': business!.id,
+          'p_invoice_date': inv.date.toIso8601String().substring(0, 10),
+          'p_shop_name': inv.shopName,
+          'p_invoice_number': inv.invoiceNumber,
+          'p_total_amount': inv.totalAmount,
+          'p_paid_amount': inv.paidAmount,
+          'p_note': inv.note,
+          'p_image_path': imagePath,
+          'p_client_op_id': inv.clientOpId,
+          'p_rep_id': inv.repId,
+        });
+      } catch (_) {
+        remaining.add(item);
+      }
+    }
+    await prefs.setString('ohda_invoice_queue_v1', jsonEncode(remaining));
+    if (remaining.length < q.length) {
+      await _loadFromSupabase();
+    }
+  }
+
+  Future<String?> reviewInvoice(Invoice inv, bool approve, String? note) async {
+    if (!approve && (note == null || note.trim().isEmpty)) {
+      return 'اكتب سبب الرفض';
+    }
+    if (demoMode) {
+      invoices = invoices
+          .map((i) => i.id == inv.id
+              ? i.copyWith(
+                  status:
+                      approve ? InvoiceStatus.approved : InvoiceStatus.rejected,
+                  reviewNote: note)
+              : i)
+          .toList();
+      await _saveDemo();
+      notifyListeners();
+      return null;
+    }
+    try {
+      await _sb!.rpc('review_invoice', params: {
+        'p_invoice_id': inv.id,
+        'p_approve': approve,
+        'p_note': note
+      });
+      await _loadFromSupabase();
+      return null;
+    } catch (e) {
+      return 'ما قدرناش نراجع الفاتورة: $e';
+    }
+  }
+
+  Future<String?> cancelInvoice(Invoice inv, String? reason) async {
+    if (demoMode) {
+      invoices = invoices
+          .map((i) => i.id == inv.id
+              ? i.copyWith(status: InvoiceStatus.cancelled, reviewNote: reason)
+              : i)
+          .toList();
+      await _saveDemo();
+      notifyListeners();
+      return null;
+    }
+    try {
+      await _sb!.rpc('cancel_invoice',
+          params: {'p_invoice_id': inv.id, 'p_reason': reason});
+      await _loadFromSupabase();
+      return null;
+    } catch (e) {
+      return 'ما قدرناش نلغي الفاتورة: $e';
+    }
+  }
+
+  Future<String?> invoiceImageUrl(Invoice inv) async {
+    if (demoMode || inv.imagePath == null) return null;
+    try {
+      return await _sb!.storage
+          .from('invoices')
+          .createSignedUrl(inv.imagePath!, 3600);
+    } catch (_) {
+      return null;
     }
   }
 

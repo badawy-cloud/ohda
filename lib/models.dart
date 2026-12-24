@@ -1,6 +1,8 @@
 /// نماذج بيانات «عهدة».
 library;
 
+import 'dart:typed_data';
+
 enum Role { supplier, rep }
 
 extension RoleX on Role {
@@ -358,4 +360,100 @@ DateTime cairoNow() {
       (utc.month == 4 && utc.day >= 24) ||
       (utc.month == 10 && utc.day <= 29);
   return utc.add(Duration(hours: dst ? 3 : 2));
+}
+
+enum InvoiceStatus { pending, approved, rejected, cancelled }
+
+extension InvoiceStatusX on InvoiceStatus {
+  String get label => switch (this) {
+        InvoiceStatus.pending => 'بانتظار مراجعة المدير',
+        InvoiceStatus.approved => 'معتمدة',
+        InvoiceStatus.rejected => 'مرفوضة',
+        InvoiceStatus.cancelled => 'ملغاة',
+      };
+  static InvoiceStatus fromDb(String? v) => switch (v) {
+        'approved' => InvoiceStatus.approved,
+        'rejected' => InvoiceStatus.rejected,
+        'cancelled' => InvoiceStatus.cancelled,
+        _ => InvoiceStatus.pending,
+      };
+}
+
+class Invoice {
+  final String id, repId, shopName;
+  final DateTime date;
+  final String? invoiceNumber, note, imagePath, reviewNote, clientOpId;
+  final double totalAmount, paidAmount;
+  final InvoiceStatus status;
+  final bool pendingSync;
+  final Uint8List? imageBytes;
+  const Invoice({
+    required this.id,
+    required this.repId,
+    required this.shopName,
+    required this.date,
+    this.invoiceNumber,
+    this.note,
+    this.imagePath,
+    this.reviewNote,
+    this.clientOpId,
+    required this.totalAmount,
+    required this.paidAmount,
+    this.status = InvoiceStatus.pending,
+    this.pendingSync = false,
+    this.imageBytes,
+  });
+  double get remaining => totalAmount - paidAmount;
+  factory Invoice.fromJson(Map<String, dynamic> j) => Invoice(
+        id: j['id'] as String,
+        repId: j['rep_id'] as String,
+        shopName: j['shop_name'] as String? ?? '',
+        date: DateTime.tryParse(j['invoice_date'] as String? ?? '') ??
+            DateTime.now(),
+        invoiceNumber: j['invoice_number'] as String?,
+        note: j['note'] as String?,
+        imagePath: j['image_path'] as String?,
+        reviewNote: j['review_note'] as String?,
+        clientOpId: j['client_op_id'] as String?,
+        totalAmount: (j['total_amount'] as num?)?.toDouble() ?? 0,
+        paidAmount: (j['paid_amount'] as num?)?.toDouble() ?? 0,
+        status: InvoiceStatusX.fromDb(j['status'] as String?),
+        pendingSync: j['pending_sync'] as bool? ?? false,
+      );
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'rep_id': repId,
+        'shop_name': shopName,
+        'invoice_date': date.toIso8601String(),
+        'invoice_number': invoiceNumber,
+        'note': note,
+        'image_path': imagePath,
+        'review_note': reviewNote,
+        'client_op_id': clientOpId,
+        'total_amount': totalAmount,
+        'paid_amount': paidAmount,
+        'status': status.name,
+        'pending_sync': pendingSync,
+      };
+  Invoice copyWith(
+          {InvoiceStatus? status,
+          String? reviewNote,
+          bool? pendingSync,
+          String? imagePath}) =>
+      Invoice(
+        id: id,
+        repId: repId,
+        shopName: shopName,
+        date: date,
+        invoiceNumber: invoiceNumber,
+        note: note,
+        imagePath: imagePath ?? this.imagePath,
+        reviewNote: reviewNote ?? this.reviewNote,
+        clientOpId: clientOpId,
+        totalAmount: totalAmount,
+        paidAmount: paidAmount,
+        status: status ?? this.status,
+        pendingSync: pendingSync ?? this.pendingSync,
+        imageBytes: imageBytes,
+      );
 }

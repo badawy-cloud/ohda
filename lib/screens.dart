@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:image_picker/image_picker.dart';
 
 import 'models.dart';
 import 'store.dart';
@@ -1543,6 +1544,7 @@ class _DailyPageState extends State<DailyPage> {
       'مرتجع عملاء: ${fmtQty(t['customer_return']!)} • مرتجع للمورد: ${fmtQty(t['supplier_return']!)} • تالف: ${fmtQty(t['damaged']!)}',
       'باقي في العربية آخر اليوم: ${fmtQty(_remainingAtDayEnd(rid))} وحدة',
       'نقدي: ${fmtMoney(t['cash']!)} • آجل: ${fmtMoney(t['credit']!)} • تحصيل: ${fmtMoney(t['collected']!)}',
+      'فواتير المحلات: ${c.invoicesForDay(rid, day).length} فاتورة، إجمالي ${fmtMoney(c.invoicesForDay(rid, day).fold(0.0, (s, i) => s + i.totalAmount))}، مدفوع ${fmtMoney(c.invoicesForDay(rid, day).fold(0.0, (s, i) => s + i.paidAmount))}، باقي ${fmtMoney(c.invoicesForDay(rid, day).fold(0.0, (s, i) => s + i.remaining))}',
       'الإقفال: ${closing?.status.label ?? 'لسه ما اتقفلش'}',
     ].join('\n');
   }
@@ -1729,6 +1731,36 @@ class _DailyPageState extends State<DailyPage> {
           if (closing != null) ...[
             const SectionTitle('إقفال اليوم ده'),
             ClosingTile(c: c, closing: closing),
+          ],
+          SectionTitle('فواتير محلات اليوم',
+              action: FilledButton.tonalIcon(
+                onPressed: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                        builder: (_) =>
+                            AddInvoicePage(c: c, repId: rid, date: day))),
+                icon: const Icon(Icons.receipt_outlined),
+                label: const Text('فاتورة'),
+              )),
+          if (c.invoicesForDay(rid, day).isEmpty)
+            const EmptyState(
+                icon: Icons.receipt_outlined,
+                title: 'مفيش فواتير في اليوم ده',
+                subtitle: 'لو خدت فاتورة من محل، ضيفها بصورتها هنا.')
+          else ...[
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(14),
+                child: Text(
+                  'إجمالي الفواتير ${fmtMoney(c.invoicesForDay(rid, day).fold(0.0, (s, i) => s + i.totalAmount))} • '
+                  'مدفوع ${fmtMoney(c.invoicesForDay(rid, day).fold(0.0, (s, i) => s + i.paidAmount))} • '
+                  'باقي على المحلات ${fmtMoney(c.invoicesForDay(rid, day).fold(0.0, (s, i) => s + i.remaining))}',
+                  style: const TextStyle(fontWeight: FontWeight.bold),
+                ),
+              ),
+            ),
+            for (final inv in c.invoicesForDay(rid, day))
+              InvoiceTile(c: c, inv: inv),
           ],
           const SectionTitle('تحميلات اليوم'),
           if (dayLoads.isEmpty)
@@ -1970,6 +2002,371 @@ class AdminPage extends StatelessWidget {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+// ================= فواتير المحلات =================
+class InvoiceTile extends StatelessWidget {
+  final AppController c;
+  final Invoice inv;
+  const InvoiceTile({super.key, required this.c, required this.inv});
+
+  Future<void> _openImage(BuildContext context) async {
+    Widget content;
+    if (inv.imageBytes != null) {
+      content = Image.memory(inv.imageBytes!, fit: BoxFit.contain);
+    } else {
+      final url = await c.invoiceImageUrl(inv);
+      if (!context.mounted) return;
+      content = url == null
+          ? const EmptyState(
+              icon: Icons.image_not_supported_outlined,
+              title: 'مفيش صورة',
+              subtitle: 'الفاتورة دي من غير صورة مرفقة.')
+          : Image.network(url,
+              fit: BoxFit.contain,
+              loadingBuilder: (_, child, p) => p == null
+                  ? child
+                  : const Center(child: CircularProgressIndicator()));
+    }
+    if (!context.mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => Dialog.fullscreen(
+        child: Scaffold(
+          appBar: AppBar(title: Text('فاتورة ${inv.shopName}')),
+          body: Center(child: InteractiveViewer(child: content)),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final canReview = c.isSupplier && inv.status == InvoiceStatus.pending;
+    final canCancel = inv.status == InvoiceStatus.pending ||
+        inv.status == InvoiceStatus.rejected ||
+        (c.isSupplier && inv.status == InvoiceStatus.approved);
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                InkWell(
+                  onTap: () => _openImage(context),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(12),
+                    child: SizedBox(
+                      width: 64,
+                      height: 64,
+                      child: inv.imageBytes != null
+                          ? Image.memory(inv.imageBytes!, fit: BoxFit.cover)
+                          : Container(
+                              color: Theme.of(context)
+                                  .colorScheme
+                                  .surfaceContainerHighest,
+                              child:
+                                  const Icon(Icons.receipt_outlined, size: 30),
+                            ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(inv.shopName,
+                          style: const TextStyle(
+                              fontWeight: FontWeight.bold, fontSize: 16)),
+                      Text([
+                        if (inv.invoiceNumber != null &&
+                            inv.invoiceNumber!.isNotEmpty)
+                          'رقم ${inv.invoiceNumber}',
+                        'إجمالي ${fmtMoney(inv.totalAmount)}',
+                        'مدفوع ${fmtMoney(inv.paidAmount)}',
+                        'باقي ${fmtMoney(inv.remaining)}',
+                        if (inv.pendingSync) 'مستنية مزامنة',
+                      ].join(' • ')),
+                      if (inv.note != null && inv.note!.isNotEmpty)
+                        Text(inv.note!),
+                      if (inv.reviewNote != null && inv.reviewNote!.isNotEmpty)
+                        Text('ملاحظة المدير: ${inv.reviewNote}'),
+                    ],
+                  ),
+                ),
+                Chip(
+                    label: Text(inv.status.label),
+                    visualDensity: VisualDensity.compact),
+              ],
+            ),
+            if (canReview) ...[
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Expanded(
+                    child: FilledButton.icon(
+                      icon: const Icon(Icons.check),
+                      label: const Text('اعتماد الفاتورة'),
+                      onPressed: () async {
+                        final err = await c.reviewInvoice(inv, true, null);
+                        if (context.mounted) {
+                          showMsg(context, err ?? 'اعتمدت الفاتورة',
+                              error: err != null);
+                        }
+                      },
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      icon: const Icon(Icons.close),
+                      label: const Text('رفض بسبب'),
+                      onPressed: () async {
+                        final noteCtrl = TextEditingController();
+                        final ok = await showDialog<bool>(
+                          context: context,
+                          builder: (ctx) => AlertDialog(
+                            title: const Text('رفض الفاتورة'),
+                            content: TextField(
+                              controller: noteCtrl,
+                              decoration:
+                                  const InputDecoration(labelText: 'سبب الرفض'),
+                              maxLines: 2,
+                            ),
+                            actions: [
+                              TextButton(
+                                  onPressed: () => Navigator.pop(ctx, false),
+                                  child: const Text('رجوع')),
+                              FilledButton(
+                                  onPressed: () => Navigator.pop(ctx, true),
+                                  child: const Text('رفض')),
+                            ],
+                          ),
+                        );
+                        if (ok != true || !context.mounted) return;
+                        final err = await c.reviewInvoice(
+                            inv, false, noteCtrl.text.trim());
+                        if (context.mounted) {
+                          showMsg(context, err ?? 'اترفضت الفاتورة',
+                              error: err != null);
+                        }
+                      },
+                    ),
+                  ),
+                ],
+              ),
+            ],
+            if (canCancel)
+              Align(
+                alignment: AlignmentDirectional.centerEnd,
+                child: TextButton(
+                  onPressed: () async {
+                    final reasonCtrl = TextEditingController();
+                    final ok = await showDialog<bool>(
+                      context: context,
+                      builder: (ctx) => AlertDialog(
+                        title: const Text('إلغاء الفاتورة'),
+                        content: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Text(
+                                'الفاتورة مش هتتمسح، هتتلغي وتفضل باينة في السجل.'),
+                            const SizedBox(height: 10),
+                            TextField(
+                              controller: reasonCtrl,
+                              decoration: const InputDecoration(
+                                  labelText: 'سبب الإلغاء'),
+                            ),
+                          ],
+                        ),
+                        actions: [
+                          TextButton(
+                              onPressed: () => Navigator.pop(ctx, false),
+                              child: const Text('رجوع')),
+                          FilledButton(
+                              onPressed: () => Navigator.pop(ctx, true),
+                              child: const Text('إلغاء الفاتورة')),
+                        ],
+                      ),
+                    );
+                    if (ok != true || !context.mounted) return;
+                    final err =
+                        await c.cancelInvoice(inv, reasonCtrl.text.trim());
+                    if (context.mounted) {
+                      showMsg(context, err ?? 'اتلغت الفاتورة',
+                          error: err != null);
+                    }
+                  },
+                  child: const Text('إلغاء الفاتورة'),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class AddInvoicePage extends StatefulWidget {
+  final AppController c;
+  final String repId;
+  final DateTime date;
+  const AddInvoicePage(
+      {super.key, required this.c, required this.repId, required this.date});
+  @override
+  State<AddInvoicePage> createState() => _AddInvoicePageState();
+}
+
+class _AddInvoicePageState extends State<AddInvoicePage> {
+  final shop = TextEditingController();
+  final number = TextEditingController();
+  final total = TextEditingController();
+  final paid = TextEditingController();
+  final note = TextEditingController();
+  Uint8List? imageBytes;
+  bool busy = false;
+
+  Future<void> _pick(ImageSource source) async {
+    final picker = ImagePicker();
+    final file = await picker.pickImage(
+      source: source,
+      maxWidth: 1600,
+      maxHeight: 1600,
+      imageQuality: 72, // ضغط قبل الرفع
+    );
+    if (file == null) return;
+    final bytes = await file.readAsBytes();
+    setState(() => imageBytes = bytes);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final totalV = double.tryParse(total.text.trim()) ?? 0;
+    final paidV = double.tryParse(paid.text.trim()) ?? 0;
+    return Scaffold(
+      appBar: AppBar(title: Text('فاتورة محل — ${fmtDate(widget.date)}')),
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          if (imageBytes != null)
+            ClipRRect(
+              borderRadius: BorderRadius.circular(16),
+              child: Image.memory(imageBytes!, height: 260, fit: BoxFit.cover),
+            )
+          else
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(20),
+                child: Column(
+                  children: [
+                    const Icon(Icons.receipt_outlined, size: 48),
+                    const SizedBox(height: 8),
+                    const Text('صوّر الفاتورة أو اختارها من المعرض'),
+                  ],
+                ),
+              ),
+            ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                child: FilledButton.tonalIcon(
+                  onPressed: () => _pick(ImageSource.camera),
+                  icon: const Icon(Icons.photo_camera_outlined),
+                  label: const Text('كاميرا'),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: FilledButton.tonalIcon(
+                  onPressed: () => _pick(ImageSource.gallery),
+                  icon: const Icon(Icons.photo_library_outlined),
+                  label: const Text('المعرض'),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          TextField(
+              controller: shop,
+              decoration: const InputDecoration(labelText: 'اسم المحل')),
+          const SizedBox(height: 12),
+          TextField(
+              controller: number,
+              decoration:
+                  const InputDecoration(labelText: 'رقم الفاتورة (لو موجود)')),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: total,
+                  keyboardType: TextInputType.number,
+                  onChanged: (_) => setState(() {}),
+                  decoration:
+                      const InputDecoration(labelText: 'الإجمالي (جنيه)'),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: TextField(
+                  controller: paid,
+                  keyboardType: TextInputType.number,
+                  onChanged: (_) => setState(() {}),
+                  decoration:
+                      const InputDecoration(labelText: 'المدفوع (جنيه)'),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Text(
+              'الباقي على المحل: ${fmtMoney((totalV - paidV).clamp(0, double.infinity))}',
+              style:
+                  const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+          const SizedBox(height: 12),
+          TextField(
+              controller: note,
+              decoration: const InputDecoration(labelText: 'ملاحظة (اختياري)'),
+              maxLines: 2),
+          const SizedBox(height: 20),
+          FilledButton.icon(
+            onPressed: busy
+                ? null
+                : () async {
+                    setState(() => busy = true);
+                    final err = await widget.c.submitInvoice(
+                      repId: widget.repId,
+                      date: widget.date,
+                      shopName: shop.text,
+                      invoiceNumber: number.text.trim().isEmpty
+                          ? null
+                          : number.text.trim(),
+                      totalAmount: totalV,
+                      paidAmount: paidV,
+                      note: note.text.trim().isEmpty ? null : note.text.trim(),
+                      imageBytes: imageBytes,
+                    );
+                    if (!context.mounted) return;
+                    setState(() => busy = false);
+                    if (err != null) {
+                      showMsg(context, err, error: true);
+                    } else {
+                      showMsg(context,
+                          'اتضافت الفاتورة ليوم ${fmtDate(widget.date)}');
+                      Navigator.pop(context);
+                    }
+                  },
+            icon: const Icon(Icons.check),
+            label: const Text('ضيف الفاتورة لليوم ده'),
+          ),
+        ],
       ),
     );
   }

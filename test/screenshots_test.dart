@@ -53,7 +53,7 @@ Widget wrap(Widget child, {bool dark = false}) {
       ),
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
-          minimumSize: const Size.fromHeight(54),
+          minimumSize: const Size(0, 54),
           textStyle: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
           shape:
               RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
@@ -68,7 +68,8 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   testWidgets('screenshots', (tester) async {
-    if (!File('/usr/share/fonts/truetype/noto/NotoKufiArabic-Regular.ttf').existsSync()) {
+    if (!File('/usr/share/fonts/truetype/noto/NotoKufiArabic-Regular.ttf')
+        .existsSync()) {
       markTestSkipped('خط عربي محلي غير متاح — سكرين شوتس محلية فقط');
       return;
     }
@@ -115,14 +116,16 @@ void main() {
 
     await tester.pumpWidget(wrap(Scaffold(body: DailyPage(c: rep))));
     await tester.pump(const Duration(milliseconds: 600));
-    await expectLater(find.byType(MaterialApp), matchesGoldenFile('../screenshots/08-daily.png'));
+    await expectLater(find.byType(MaterialApp),
+        matchesGoldenFile('../screenshots/08-daily.png'));
 
     SharedPreferences.setMockInitialValues({});
     final admin = AppController();
     await tester.runAsync(() => admin.enterDemo(null));
     await tester.pumpWidget(wrap(Scaffold(body: AdminPage(c: admin))));
     await tester.pump(const Duration(milliseconds: 600));
-    await expectLater(find.byType(MaterialApp), matchesGoldenFile('../screenshots/09-admin.png'));
+    await expectLater(find.byType(MaterialApp),
+        matchesGoldenFile('../screenshots/09-admin.png'));
 
     await tester.pumpWidget(wrap(Shell(c: rep), dark: true));
     await tester.pump(const Duration(milliseconds: 600));
