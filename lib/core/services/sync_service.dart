@@ -103,6 +103,9 @@ class SyncService extends ChangeNotifier {
   bool _flushingImages = false;
   bool _started = false;
   bool _disposed = false;
+  int _nextSeq = 1;
+  final Map<String, Future<void>> _persisting = {};
+  final Map<String, Future<void>> _persistingImages = {};
 
   SyncState get state => _state;
   List<SyncOp> get pending => List.unmodifiable(_queue);
@@ -167,6 +170,9 @@ class SyncService extends ChangeNotifier {
           ..addAll(synced.map(
               (e) => SyncOp.fromJson(Map<String, dynamic>.from(e as Map))));
       }
+      final maxSeq = [..._queue, ..._rejected]
+          .fold(0, (m, o) => o.seq > m ? o.seq : m);
+      if (maxSeq >= _nextSeq) _nextSeq = maxSeq + 1;
     } catch (e, st) {
       await Crash.recordError(e, st, reason: 'sync_load_persisted');
     }
@@ -192,12 +198,14 @@ class SyncService extends ChangeNotifier {
     if (!_disposed) notifyListeners();
   }
 
-  /// إضافة عملية للطابور — نفس clientOpId لا يتكرر أبدًا.
-  Future<SyncOp> enqueue({
+  /// إضافة عملية للطابور فورًا في الذاكرة — الواجهة لا تنتظر drift
+  /// ولا السيرفر. الحفظ المحلي ثم الإرسال يكمّلان في الخلفية بالترتيب،
+  /// ونفس clientOpId لا يتكرر أبدًا.
+  SyncOp enqueueNow({
     required String type,
     required Map<String, dynamic> payload,
     String? clientOpId,
-  }) async {
+  }) {
     final id = clientOpId ?? newClientOpId();
     final existing = _queue.where((o) => o.clientOpId == id);
     if (existing.isNotEmpty) return existing.first;
@@ -206,26 +214,61 @@ class SyncService extends ChangeNotifier {
       type: type,
       payload: payload,
       createdAt: DateTime.now(),
-      seq: await _db.nextSeq(),
+      seq: _nextSeq++,
     );
     _queue.add(op);
     _queue.sort((a, b) => a.seq.compareTo(b.seq));
-    await _db.upsertSyncOp(op);
     Crash.breadcrumb('sync_enqueue', data: {'type': type});
     _publish();
-    unawaited(flush());
+    final persisted = _db.upsertSyncOp(op);
+    _persisting[id] = persisted;
+    unawaited(persisted.then((_) {
+      _persisting.remove(id);
+      return flush();
+    }, onError: (Object e, StackTrace st) {
+      _persisting.remove(id);
+      // العملية تفضل في الطابور المحلي وتتحاول تاني؛ لا تضيع بصمت.
+      unawaited(Crash.recordError(e, st, reason: 'sync_persist:$type'));
+      _backoffTimer?.cancel();
+      _backoffTimer = Timer(const Duration(seconds: 5), () {
+        final retry = _db.upsertSyncOp(op);
+        _persisting[id] = retry;
+        unawaited(retry.then((_) {
+          _persisting.remove(id);
+          return flush();
+        }, onError: (_) => _persisting.remove(id)));
+      });
+    }));
     return op;
   }
 
-  /// حذف عملية معلّقة (إلغاء محلي قبل المزامنة).
-  Future<bool> removePending(String clientOpId) async {
+  /// نسخة تنتظر الحفظ المحلي فقط (للترحيل والاختبارات)، لا السيرفر.
+  Future<SyncOp> enqueue({
+    required String type,
+    required Map<String, dynamic> payload,
+    String? clientOpId,
+  }) async {
+    final op =
+        enqueueNow(type: type, payload: payload, clientOpId: clientOpId);
+    await _persisting[op.clientOpId];
+    return op;
+  }
+
+  /// حذف عملية معلّقة (إلغاء محلي قبل المزامنة) فورًا في الواجهة.
+  bool removePendingNow(String clientOpId) {
     final i = _queue.indexWhere((o) => o.clientOpId == clientOpId);
     if (i < 0) return false;
     _queue.removeAt(i);
-    await _db.deleteSyncOp(clientOpId);
     _publish();
+    unawaited(() async {
+      await _persisting[clientOpId];
+      await _db.deleteSyncOp(clientOpId);
+    }());
     return true;
   }
+
+  Future<bool> removePending(String clientOpId) async =>
+      removePendingNow(clientOpId);
 
   bool isPending(String clientOpId) =>
       _queue.any((o) => o.clientOpId == clientOpId);
@@ -239,16 +282,20 @@ class SyncService extends ChangeNotifier {
         .copyWith(status: SyncStatus.pending, attempts: 0, lastError: null);
     _queue.add(op);
     _queue.sort((a, b) => a.seq.compareTo(b.seq));
-    await _db.upsertSyncOp(op);
     _publish();
-    unawaited(flush());
+    final persisted = _db.upsertSyncOp(op);
+    _persisting[clientOpId] = persisted;
+    unawaited(persisted.then((_) {
+      _persisting.remove(clientOpId);
+      return flush();
+    }, onError: (_) => _persisting.remove(clientOpId)));
   }
 
   /// تجاهل عملية مرفوضة نهائيًا (قرار واعٍ من المستخدم/المدير).
   Future<void> dismissRejected(String clientOpId) async {
     _rejected.removeWhere((o) => o.clientOpId == clientOpId);
-    await _db.deleteSyncOp(clientOpId);
     _publish();
+    unawaited(_db.deleteSyncOp(clientOpId));
   }
 
   static Duration backoffFor(int attempts) {
@@ -266,7 +313,11 @@ class SyncService extends ChangeNotifier {
       while (_queue.isNotEmpty) {
         final op = _queue.first;
         try {
-          await _executor!(op);
+          // لا نرسل قبل ما العملية تتسجل محليًا، عشان إعادة الفتح
+          // ما تضيّعش عملية اتبعتت ولسه ما اتحفظتش.
+          await _persisting[op.clientOpId];
+          if (!_queue.contains(op)) continue;
+          await _executor!(op).timeout(const Duration(seconds: 30));
           _queue.removeAt(0);
           await _db.deleteSyncOp(op.clientOpId);
           _recentSynced.insert(
@@ -317,32 +368,68 @@ class SyncService extends ChangeNotifier {
   }
 
   // ---------- طابور الصور المنفصل ----------
-  /// حفظ الصورة ملفًا محليًا + إضافتها لطابور الصور.
+  /// إضافة الصورة للطابور فورًا؛ كتابة الملف والحفظ في drift والرفع
+  /// يكمّلوا في الخلفية، فزر الحفظ ما يستناش القرص ولا الشبكة.
+  ImageOp enqueueImageNow({
+    required String kind,
+    required String storagePath,
+    required Uint8List bytes,
+    String? linkedOpId,
+  }) {
+    final id = newClientOpId();
+    // مسار مؤقت معروف فورًا، ويتحدث للمسار الحقيقي قبل الرفع.
+    final op = ImageOp(
+      id: id,
+      kind: kind,
+      storagePath: storagePath,
+      localPath: '',
+      linkedOpId: linkedOpId,
+      createdAt: DateTime.now(),
+    );
+    _images.add(op);
+    _publish();
+    final persisted = () async {
+      final dir = await getApplicationDocumentsDirectory();
+      final folder = Directory(p.join(dir.path, 'ohda_images'));
+      await folder.create(recursive: true);
+      final localPath = p.join(folder.path, '$id.jpg');
+      await File(localPath).writeAsBytes(bytes, flush: true);
+      final saved = ImageOp(
+        id: id,
+        kind: kind,
+        storagePath: storagePath,
+        localPath: localPath,
+        linkedOpId: linkedOpId,
+        createdAt: op.createdAt,
+      );
+      final i = _images.indexWhere((e) => e.id == id);
+      if (i >= 0) _images[i] = saved;
+      await _db.upsertImageOp(saved);
+    }();
+    _persistingImages[id] = persisted;
+    unawaited(persisted.then((_) {
+      _persistingImages.remove(id);
+      return flushImages();
+    }, onError: (Object e, StackTrace st) {
+      _persistingImages.remove(id);
+      unawaited(Crash.recordError(e, st, reason: 'image_persist:$kind'));
+    }));
+    return op;
+  }
+
   Future<ImageOp> enqueueImage({
     required String kind,
     required String storagePath,
     required Uint8List bytes,
     String? linkedOpId,
   }) async {
-    final id = newClientOpId();
-    final dir = await getApplicationDocumentsDirectory();
-    final folder = Directory(p.join(dir.path, 'ohda_images'));
-    await folder.create(recursive: true);
-    final localPath = p.join(folder.path, '$id.jpg');
-    await File(localPath).writeAsBytes(bytes, flush: true);
-    final op = ImageOp(
-      id: id,
-      kind: kind,
-      storagePath: storagePath,
-      localPath: localPath,
-      linkedOpId: linkedOpId,
-      createdAt: DateTime.now(),
-    );
-    _images.add(op);
-    await _db.upsertImageOp(op);
-    _publish();
-    unawaited(flushImages());
-    return op;
+    final op = enqueueImageNow(
+        kind: kind,
+        storagePath: storagePath,
+        bytes: bytes,
+        linkedOpId: linkedOpId);
+    await _persistingImages[op.id];
+    return _images.firstWhere((e) => e.id == op.id, orElse: () => op);
   }
 
   Future<void> flushImages() async {
@@ -350,8 +437,11 @@ class SyncService extends ChangeNotifier {
     _flushingImages = true;
     try {
       while (_images.isNotEmpty) {
-        final op = _images.first;
+        var op = _images.first;
         try {
+          await _persistingImages[op.id];
+          op = _images.firstWhere((e) => e.id == op.id, orElse: () => op);
+          if (op.localPath.isEmpty) break;
           await _imageExecutor!(op);
           _images.removeAt(0);
           await _db.deleteImageOp(op.id);

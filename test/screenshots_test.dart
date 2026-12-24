@@ -12,11 +12,14 @@ import 'package:ohda/core/services/providers.dart';
 import 'package:ohda/core/theme/app_theme.dart';
 import 'package:ohda/data/local_db/app_database.dart';
 import 'package:ohda/features/auth/auth_screen.dart';
+import 'package:ohda/features/customers/customer_form_screen.dart';
 import 'package:ohda/features/customers/customers_screen.dart';
 import 'package:ohda/features/help/usage_guide_screen.dart';
 import 'package:ohda/features/history/history_screen.dart';
 import 'package:ohda/features/home/app_shell.dart';
 import 'package:ohda/features/my_stock/my_stock_screen.dart';
+import 'package:ohda/features/orders/new_order_screen.dart';
+import 'package:ohda/features/orders/order_summary_screen.dart';
 import 'package:ohda/models.dart';
 import 'package:ohda/screens.dart';
 import 'package:ohda/update_ui.dart';
@@ -108,6 +111,24 @@ void main() {
     await tester.pumpWidget(wrap(rep, const Scaffold(body: HistoryScreen())));
     await shot('17-history.png', large);
     await shot('18-history-tablet.png', tablet);
+
+    await tester.pumpWidget(
+        wrap(rep, NewOrderScreen(customer: rep.customers.first)));
+    await shot('27-new-order.png', large);
+    await shot('28-new-order-small.png', small);
+
+    await tester.pumpWidget(wrap(
+        rep,
+        OrderSummaryScreen(
+          customer: rep.customers.first,
+          items: rep.orders.first.items,
+        )));
+    await shot('29-order-summary.png', large);
+    await shot('30-order-summary-small.png', small);
+
+    await tester.pumpWidget(wrap(rep, const CustomerFormScreen()));
+    await shot('31-customer-form.png', large);
+    await shot('32-customer-form-small.png', small);
 
     await tester.pumpWidget(wrap(rep, RecordMovementPage(c: rep)));
     await shot('03-record-sale.png', large);

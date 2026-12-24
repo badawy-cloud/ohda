@@ -63,6 +63,7 @@ Future<void> showCollectSheet(
                   showAppMsg(ctx, 'اكتب مبلغ صحيح', error: true);
                   return;
                 }
+                if (busy) return;
                 setState(() => busy = true);
                 final err = await ref
                     .read(appControllerProvider)
@@ -129,6 +130,7 @@ Future<void> showNoPurchaseSheet(
             BusyFilledButton(
               busy: busy,
               onPressed: () async {
+                if (busy) return;
                 setState(() => busy = true);
                 final err = await ref
                     .read(appControllerProvider)

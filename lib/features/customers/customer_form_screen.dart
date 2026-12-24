@@ -49,11 +49,26 @@ class _State extends ConsumerState<CustomerFormScreen> {
   }
 
   Future<void> _save() async {
+    if (busy) return;
     final c = ref.read(appControllerProvider);
     if (name.text.trim().isEmpty) {
       showAppMsg(context, 'اكتب اسم العميل', error: true);
       return;
     }
+    if (c.business == null) {
+      showAppMsg(context, 'لسه مش مربوط بنشاط — ارجع وحاول تاني', error: true);
+      return;
+    }
+    final openingValue = widget.customer == null
+        ? (openingDebt.text.trim().isEmpty
+            ? 0
+            : parsePiasters(openingDebt.text))
+        : 0;
+    if (openingValue == null) {
+      showAppMsg(context, 'اكتب رصيد افتتاحي صحيح', error: true);
+      return;
+    }
+    if (busy) return;
     setState(() => busy = true);
     final existing = widget.customer;
     final customer = Customer(
@@ -71,17 +86,8 @@ class _State extends ConsumerState<CustomerFormScreen> {
       latitude: existing?.latitude,
       longitude: existing?.longitude,
     );
-    final opening = existing == null
-        ? (openingDebt.text.trim().isEmpty
-            ? 0
-            : parsePiasters(openingDebt.text))
-        : 0;
-    if (opening == null) {
-      setState(() => busy = false);
-      showAppMsg(context, 'اكتب رصيد افتتاحي صحيح', error: true);
-      return;
-    }
-    final err = await c.saveCustomer(customer, openingDebtPiasters: opening);
+    final err =
+        await c.saveCustomer(customer, openingDebtPiasters: openingValue);
     if (!mounted) return;
     setState(() => busy = false);
     if (err != null) {
@@ -135,7 +141,8 @@ class _State extends ConsumerState<CustomerFormScreen> {
                         const InputDecoration(labelText: 'ترتيب خط السير')),
                 if (c.isManager)
                   DropdownButtonFormField<String?>(
-                    initialValue: repId,
+                    key: ValueKey(repId),
+                    initialValue: c.reps.any((r) => r.userId == repId) ? repId : null,
                     isExpanded: true,
                     decoration:
                         const InputDecoration(labelText: 'المندوب المسؤول'),

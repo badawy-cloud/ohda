@@ -211,6 +211,7 @@ class _State extends ConsumerState<DeliveryDetailScreen> {
                             error: true);
                         return;
                       }
+                      if (busy) return;
                       setState(() => busy = true);
                       final err = await c.deliverDeliveryOrder(
                         order: order,

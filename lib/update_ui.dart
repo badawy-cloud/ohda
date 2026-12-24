@@ -432,7 +432,7 @@ class _UpdateGateState extends State<UpdateGate> {
                       children: [
                         Center(
                           child: Image.asset('assets/logo.png',
-                              width: 96, height: 96),
+                              width: 96, height: 96, errorBuilder: (_, __, ___) => const Icon(Icons.broken_image_outlined)),
                         ),
                         const SizedBox(height: 12),
                         UpdatePanel(c: widget.c, forced: true),

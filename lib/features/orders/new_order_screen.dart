@@ -6,6 +6,7 @@ library;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/constants/app_constants.dart';
 import '../../core/services/providers.dart';
 import '../../core/utils/formatters.dart';
 import '../../core/utils/responsive.dart';
@@ -29,10 +30,26 @@ class _State extends ConsumerState<NewOrderScreen> {
   final Map<String, String> selectedUnit = {}; // productId -> unitId
 
   @override
+  void dispose() {
+    searchController.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final c = ref.watch(appControllerProvider);
     final cart = ref.watch(cartProvider(widget.customer.id));
-    final repId = c.me!.userId;
+    final repId = c.me?.userId;
+    if (repId == null) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('طلب جديد')),
+        body: const EmptyView(
+          icon: Icons.person_off_outlined,
+          title: 'الحساب لسه بيتحمّل',
+          subtitle: 'ارجع وافتح الطلب تاني بعد ما بياناتك تظهر.',
+        ),
+      );
+    }
 
     final products = c.activeProducts.where((p) => p.matches(query)).toList()
       ..sort((a, b) {
@@ -65,6 +82,10 @@ class _State extends ConsumerState<NewOrderScreen> {
       pieces += line.quantity;
     }
 
+    final availableByProduct = c.availablePiecesMap(repId);
+    final hasCustody =
+        products.any((p) => (availableByProduct[p.id] ?? 0) > 0);
+
     return Scaffold(
       appBar: AppBar(
         title: Column(
@@ -78,50 +99,85 @@ class _State extends ConsumerState<NewOrderScreen> {
         ),
       ),
       body: ContentWidth(
-        child: ListView(
-          padding: EdgeInsetsDirectional.fromSTEB(
-              context.pagePadding, 12, context.pagePadding, 24),
-          children: [
-            if (ref.watch(appControllerProvider).fetching) ...[
-              const FetchingSkeleton(label: 'بنجيب الكتالوج والأسعار…'),
-              const SizedBox(height: 12),
-            ],
-            TextField(
-              controller: searchController,
-              onChanged: (v) => setState(() => query = v),
-              decoration: InputDecoration(
-                hintText: 'دوّر بالاسم أو الكود، مثال P-001',
-                prefixIcon: Icon(Icons.search),
-                suffixIcon: query.isEmpty
-                    ? null
-                    : IconButton(
-                        tooltip: 'مسح البحث',
-                        onPressed: () => setState(() {
-                          query = '';
-                          searchController.clear();
-                        }),
-                        icon: const Icon(Icons.close),
+        child: CustomScrollView(
+          slivers: [
+            SliverPadding(
+              padding: EdgeInsetsDirectional.fromSTEB(
+                  context.pagePadding, 12, context.pagePadding, 0),
+              sliver: SliverToBoxAdapter(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (c.fetching) ...[
+                      const FetchingSkeleton(label: 'بنجيب الكتالوج والأسعار…'),
+                      const SizedBox(height: 12),
+                    ],
+                    TextField(
+                      controller: searchController,
+                      onChanged: (v) => setState(() => query = v),
+                      decoration: InputDecoration(
+                        hintText: 'دوّر بالاسم أو الكود، مثال P-001',
+                        prefixIcon: const Icon(Icons.search),
+                        suffixIcon: query.isEmpty
+                            ? null
+                            : IconButton(
+                                tooltip: 'مسح البحث',
+                                onPressed: () => setState(() {
+                                  query = '';
+                                  searchController.clear();
+                                }),
+                                icon: const Icon(Icons.close),
+                              ),
                       ),
+                    ),
+                    const SizedBox(height: 14),
+                    if (products.isNotEmpty && !hasCustody) ...[
+                      Card(
+                        child: Padding(
+                          padding: const EdgeInsets.all(14),
+                          child: Row(children: [
+                            const Icon(Icons.local_shipping_outlined,
+                                color: AppColors.amber),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Text(c.isManager
+                                  ? 'مفيش عهدة على حسابك إنت، فمش هتقدر تبيع من هنا. البيع بيخصم من عهدة المندوب بعد ما تحمّله ويأكد الاستلام، أو اعمل طلب توصيل من المحل.'
+                                  : 'عربيتك فاضية دلوقتي. لما المدير يحمّلك وتأكد الاستلام هتقدر تبيع من هنا.'),
+                            ),
+                          ]),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                    ],
+                    if (products.isEmpty)
+                      const EmptyView(
+                          icon: Icons.inventory_2_outlined,
+                          title: 'مفيش أصناف',
+                          subtitle: 'المدير يضيف الأصناف ووحداتها من «عهدتي».'),
+                  ],
+                ),
               ),
             ),
-            const SizedBox(height: 14),
-            if (products.isEmpty)
-              const EmptyView(
-                  icon: Icons.inventory_2_outlined,
-                  title: 'مفيش أصناف',
-                  subtitle: 'المدير يضيف الأصناف ووحداتها من «عهدتي».')
-            else
-              for (var i = 0; i < products.length; i++) ...[
-                _ProductOrderTile(
-                  product: products[i],
-                  customerId: widget.customer.id,
-                  repId: repId,
-                  selectedUnitId: selectedUnit[products[i].id],
-                  onUnitChanged: (unitId) =>
-                      setState(() => selectedUnit[products[i].id] = unitId),
-                ).staggerIn(i),
-                const SizedBox(height: 10),
-              ],
+            SliverPadding(
+              padding: EdgeInsetsDirectional.fromSTEB(
+                  context.pagePadding, 0, context.pagePadding, 24),
+              sliver: SliverList.builder(
+                itemCount: products.length,
+                itemBuilder: (context, i) => Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: _ProductOrderTile(
+                    key: ValueKey(products[i].id),
+                    product: products[i],
+                    customerId: widget.customer.id,
+                    repId: repId,
+                    available: availableByProduct[products[i].id] ?? 0,
+                    selectedUnitId: selectedUnit[products[i].id],
+                    onUnitChanged: (unitId) =>
+                        setState(() => selectedUnit[products[i].id] = unitId),
+                  ),
+                ),
+              ),
+            ),
           ],
         ),
       ),
@@ -195,12 +251,15 @@ class _ProductOrderTile extends ConsumerWidget {
   final Product product;
   final String customerId;
   final String repId;
+  final int available;
   final String? selectedUnitId;
   final ValueChanged<String> onUnitChanged;
   const _ProductOrderTile({
     required this.product,
     required this.customerId,
+    super.key,
     required this.repId,
+    required this.available,
     required this.selectedUnitId,
     required this.onUnitChanged,
   });
@@ -213,7 +272,6 @@ class _ProductOrderTile extends ConsumerWidget {
     final unit =
         units.where((u) => u.id == selectedUnitId).firstOrNull ?? units.first;
     final qty = cart['${product.id}|${unit.id}']?.quantity ?? 0;
-    final available = c.availablePieces(repId, product.id);
     // محجوز في السلة بوحدات تانية لنفس الصنف
     var otherBase = 0;
     for (final line in cart.values) {

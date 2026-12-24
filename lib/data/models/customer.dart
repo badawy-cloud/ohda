@@ -24,6 +24,7 @@ class Customer {
   final double? latitude;
   final double? longitude;
   final bool pendingSync;
+  final String? syncError;
 
   const Customer({
     required this.id,
@@ -40,6 +41,7 @@ class Customer {
     this.latitude,
     this.longitude,
     this.pendingSync = false,
+    this.syncError,
   });
 
   /// صاحب العميل من المناديب (للتصفية في الواجهة؛ RLS هي الحارس الحقيقي).
@@ -61,6 +63,7 @@ class Customer {
         latitude: (j['latitude'] as num?)?.toDouble(),
         longitude: (j['longitude'] as num?)?.toDouble(),
         pendingSync: j['pending_sync'] as bool? ?? false,
+        syncError: _sn(j['sync_error']),
       );
 
   Map<String, dynamic> toJson() => {
@@ -78,6 +81,7 @@ class Customer {
         'latitude': latitude,
         'longitude': longitude,
         'pending_sync': pendingSync,
+        'sync_error': syncError,
       };
 
   Customer copyWith({
@@ -91,6 +95,8 @@ class Customer {
     String? createdBy,
     bool? active,
     bool? pendingSync,
+    String? syncError,
+    bool clearSyncError = false,
   }) =>
       Customer(
         id: id,
@@ -107,5 +113,6 @@ class Customer {
         latitude: latitude,
         longitude: longitude,
         pendingSync: pendingSync ?? this.pendingSync,
+        syncError: clearSyncError ? null : syncError ?? this.syncError,
       );
 }

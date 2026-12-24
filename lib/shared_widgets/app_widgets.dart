@@ -502,17 +502,41 @@ void showAppMsg(BuildContext context, String msg, {bool error = false}) {
 }
 
 /// Bottom sheet متجاوب: عرض أقصى على التابلت، يراعي الكيبورد وsafe area.
+/// المحتوى الطويل يتمرّر بدل ما يخرج برّه الشاشة ويبان أبيض/فاضي.
 Future<T?> showAppSheet<T>(BuildContext context, Widget child) {
   return showModalBottomSheet<T>(
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
     constraints: const BoxConstraints(maxWidth: AppSpacing.maxFormWidth),
-    builder: (ctx) => Padding(
-      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom),
-      child: child,
-    ),
+    builder: (ctx) {
+      final media = MediaQuery.of(ctx);
+      return ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: media.size.height * 0.92),
+        child: Padding(
+          padding: EdgeInsets.only(bottom: media.viewInsets.bottom),
+          child: SingleChildScrollView(child: child),
+        ),
+      );
+    },
   );
+}
+
+/// قائمة اختيار داخل sheet بارتفاع محدود وتمرّر داخليًا.
+/// لا تستخدم Flexible + ListView(shrinkWrap) هنا: ارتفاع الـsheet غير
+/// محدود قبل القياس، فكانت العناصر تقع تحت الشاشة وتبان الشاشة بيضاء.
+class SheetPickerList extends StatelessWidget {
+  final List<Widget> children;
+  const SheetPickerList({super.key, required this.children});
+
+  @override
+  Widget build(BuildContext context) {
+    final maxHeight = MediaQuery.sizeOf(context).height * 0.55;
+    return ConstrainedBox(
+      constraints: BoxConstraints(maxHeight: maxHeight),
+      child: ListView(shrinkWrap: true, children: children),
+    );
+  }
 }
 
 /// انتقال SharedAxis أفقي (animations package) بين الشاشات.

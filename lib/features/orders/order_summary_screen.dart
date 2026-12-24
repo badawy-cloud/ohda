@@ -79,6 +79,7 @@ class _State extends ConsumerState<OrderSummaryScreen> {
           error: true);
       return;
     }
+    if (busy) return;
     setState(() => busy = true);
     final err = await ref.read(appControllerProvider).submitCustomerOrder(
           customer: widget.customer,

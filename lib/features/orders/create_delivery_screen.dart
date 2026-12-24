@@ -76,7 +76,8 @@ class _State extends ConsumerState<CreateDeliveryScreen> {
               context.pagePadding, 12, context.pagePadding, 24),
           children: [
             DropdownButtonFormField<String>(
-              initialValue: customerId,
+              key: ValueKey('customer-$customerId'),
+              initialValue: c.routeCustomers.any((cu) => cu.id == customerId) ? customerId : null,
               isExpanded: true,
               decoration: const InputDecoration(
                   labelText: 'العميل',
@@ -93,7 +94,8 @@ class _State extends ConsumerState<CreateDeliveryScreen> {
             ),
             const SizedBox(height: 12),
             DropdownButtonFormField<String>(
-              initialValue: repId,
+              key: ValueKey('rep-$repId'),
+              initialValue: c.reps.any((r) => r.userId == repId) ? repId : null,
               isExpanded: true,
               decoration: const InputDecoration(
                   labelText: 'المندوب المسؤول عن التوصيل',
@@ -171,6 +173,7 @@ class _State extends ConsumerState<CreateDeliveryScreen> {
                         showAppMsg(context, 'اختار المندوب', error: true);
                         return;
                       }
+                      if (busy) return;
                       setState(() => busy = true);
                       final err = await c.createDeliveryOrder(
                         customer: customer,

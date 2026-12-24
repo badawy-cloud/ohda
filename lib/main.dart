@@ -16,6 +16,38 @@ import 'update_ui.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // أي خطأ بناء في release يظهر رسالة عربية وزر رجوع، مش شاشة بيضاء.
+  ErrorWidget.builder = (details) => Material(
+        color: const Color(0xFFF7F8FA),
+        child: SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Icon(Icons.error_outline, size: 52),
+                const SizedBox(height: 14),
+                const Text('حصل خطأ في الشاشة دي',
+                    textAlign: TextAlign.center,
+                    style:
+                        TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
+                const SizedBox(height: 8),
+                const Text('ارجع وحاول تاني. شغلك المحفوظ على الجهاز ما ضاعش.',
+                    textAlign: TextAlign.center),
+                const SizedBox(height: 18),
+                Builder(
+                  builder: (context) => FilledButton.icon(
+                    onPressed: () => Navigator.maybePop(context),
+                    icon: const Icon(Icons.arrow_back),
+                    label: const Text('رجوع'),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
   // Firebase Ohda (ohda-6957d) مهيأ بـgoogle-services.json؛
   // FCM وCrashlytics يشتغلوا، وأي فشل تهيئة لا يعطّل فتح التطبيق.
   final firebaseReady = await Crash.tryInitFirebase();
@@ -92,7 +124,8 @@ class _OhdaAppState extends State<OhdaApp> {
                       body: Center(child: CircularProgressIndicator()))
                   : !controller.signedIn && !controller.demoMode
                       ? const AuthScreen2()
-                      : controller.business == null && !controller.isSuperAdmin
+                      : (controller.business == null || controller.me == null) &&
+                          !controller.isSuperAdmin
                           ? const OnboardingScreen2()
                           : const AppShell(),
             ),

@@ -57,6 +57,7 @@ class _AuthScreen2State extends ConsumerState<AuthScreen2> {
       return;
     }
     await savePendingInvite(invite.text);
+    if (busy) return;
     setState(() => busy = true);
     final c = ref.read(appControllerProvider);
     final err = isSignUp
@@ -69,6 +70,7 @@ class _AuthScreen2State extends ConsumerState<AuthScreen2> {
 
   Future<void> _google() async {
     await savePendingInvite(invite.text);
+    if (busy) return;
     setState(() => busy = true);
     final err = await ref.read(appControllerProvider).signInWithGoogle();
     if (!mounted) return;
@@ -102,7 +104,7 @@ class _AuthScreen2State extends ConsumerState<AuthScreen2> {
                 children: [
                   Center(
                       child: Image.asset('assets/logo.png',
-                          width: 104, height: 104)),
+                          width: 104, height: 104, errorBuilder: (_, __, ___) => const Icon(Icons.broken_image_outlined))),
                   const SizedBox(height: 10),
                   Text('عهدة',
                       textAlign: TextAlign.center,

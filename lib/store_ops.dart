@@ -135,12 +135,20 @@ extension OhdaOps on AppController {
         }
       case SyncOpTypes.orderCancel:
         final orderId = op.payload['order_id']?.toString();
+        final cancelledOrder =
+            orders.where((o) => o.id == orderId).firstOrNull;
         orders = orders
             .map((o) => o.id == orderId
                 ? o.copyWith(
                     status: 'completed', pendingSync: false, syncError: message)
                 : o)
             .toList();
+        if (cancelledOrder != null && cancelledOrder.isCancelled) {
+          _applyDebtDelta(
+              cancelledOrder.customerId,
+              cancelledOrder.debtAddedPiasters -
+                  cancelledOrder.oldDebtCollectedPiasters);
+        }
       case SyncOpTypes.expense:
         expenses = expenses
             .map((e) => e.clientOpId == op.clientOpId
@@ -163,7 +171,7 @@ extension OhdaOps on AppController {
       case SyncOpTypes.customer:
         customers = customers
             .map((c) => c.id == op.payload['customer_id']
-                ? c.copyWith(pendingSync: false)
+                ? c.copyWith(pendingSync: false, syncError: message)
                 : c)
             .toList();
     }
@@ -305,6 +313,16 @@ extension OhdaOps on AppController {
 
   void _cacheSnapshot() {
     if (demoMode) return;
+    // اللقطة كبيرة وكانت تنافس كتابة طابور المزامنة على drift،
+    // فإضافة عميل/بيع تبان محليًا والزر يفضل مستني. نجمّع الكتابات
+    // ونكتبها بعد هدوء قصير في الخلفية.
+    _cacheSnapshotTimer?.cancel();
+    _cacheSnapshotTimer =
+        Timer(const Duration(milliseconds: 800), _writeCacheSnapshot);
+  }
+
+  void _writeCacheSnapshot() {
+    if (demoMode) return;
     unawaited(db.putCache(CacheKeys.catalog, {
       'products': products.map((p) => p.toJson()).toList(),
       'product_units': productUnits.map((u) => u.toJson()).toList(),
@@ -443,6 +461,31 @@ extension OhdaOps on AppController {
     return v < 0 ? 0 : v;
   }
 
+  /// كل الأرصدة المتاحة في مرور واحد، بدل مسح التحميلات والحركات
+  /// والطلبات لكل صنف أثناء بناء شاشة البيع.
+  Map<String, int> availablePiecesMap(String repId) {
+    final out = <String, int>{};
+    void add(String productId, int delta) =>
+        out[productId] = (out[productId] ?? 0) + delta;
+    for (final l in loads) {
+      if (l.repId != repId || l.status != LoadStatus.confirmed) continue;
+      for (final i in l.items) {
+        add(i.productId, i.quantity);
+      }
+    }
+    for (final m in movements) {
+      if (m.repId == repId) add(m.productId, _movementEffect(m));
+    }
+    for (final o in orders) {
+      if (o.repId != repId || !o.pendingSync || o.isCancelled) continue;
+      for (final i in o.items) {
+        add(i.productId, -i.baseQuantity);
+      }
+    }
+    out.updateAll((_, v) => v < 0 ? 0 : v);
+    return out;
+  }
+
   bool visitedToday(String customerId) =>
       routeVisits.any((v) =>
           v.customerId == customerId && sameDay(v.createdAt, cairoNow())) ||
@@ -508,7 +551,7 @@ extension OhdaOps on AppController {
   }
 
   Future<void> _afterLocalOp() async {
-    if (demoMode) await _saveDemo();
+    if (demoMode) unawaited(_saveDemo());
     _cacheSnapshot();
     refreshUi();
   }
@@ -604,7 +647,7 @@ extension OhdaOps on AppController {
       ...routeVisits,
     ];
     refreshUi(); // Optimistic: المحلي ظهر قبل كتابة الطابور
-    await sync.enqueue(
+    sync.enqueueNow(
       type: SyncOpTypes.order,
       clientOpId: opId,
       payload: {
@@ -710,7 +753,7 @@ extension OhdaOps on AppController {
     _applyDebtDelta(order.customerId, newDelta - oldDelta);
     if (!demoMode) {
       refreshUi(); // Optimistic: المحلي ظهر قبل كتابة الطابور
-      await sync.enqueue(
+      sync.enqueueNow(
         type: SyncOpTypes.orderEdit,
         payload: {
           'business_id': business?.id,
@@ -779,7 +822,7 @@ extension OhdaOps on AppController {
       _applyDebtDelta(order.customerId,
           -(order.debtAddedPiasters - order.oldDebtCollectedPiasters));
       refreshUi();
-      final removed = await sync.removePending(order.clientOpId!);
+      final removed = sync.removePendingNow(order.clientOpId!);
       if (removed) {
         orders = orders
             .map((o) => o.id == order.id
@@ -791,7 +834,7 @@ extension OhdaOps on AppController {
       }
       // لو العملية اتبعتت خلاص، كمّل بعملية إلغاء في الطابور من غير
       // تطبيق الدين مرة تانية.
-      await sync.enqueue(
+      sync.enqueueNow(
         type: SyncOpTypes.orderCancel,
         payload: {
           'business_id': business?.id,
@@ -817,8 +860,10 @@ extension OhdaOps on AppController {
             ? o.copyWith(status: 'cancelled', pendingSync: true)
             : o)
         .toList();
+    _applyDebtDelta(order.customerId,
+        -(order.debtAddedPiasters - order.oldDebtCollectedPiasters));
     refreshUi(); // Optimistic: المحلي ظهر قبل كتابة الطابور
-    await sync.enqueue(
+    sync.enqueueNow(
       type: SyncOpTypes.orderCancel,
       payload: {
         'business_id': business?.id,
@@ -861,7 +906,7 @@ extension OhdaOps on AppController {
       ...routeVisits,
     ];
     refreshUi(); // Optimistic: المحلي ظهر قبل كتابة الطابور
-    await sync.enqueue(
+    sync.enqueueNow(
       type: SyncOpTypes.collection,
       clientOpId: opId,
       payload: {
@@ -902,7 +947,7 @@ extension OhdaOps on AppController {
       ...routeVisits,
     ];
     refreshUi(); // Optimistic: المحلي ظهر قبل كتابة الطابور
-    await sync.enqueue(
+    sync.enqueueNow(
       type: SyncOpTypes.noPurchase,
       clientOpId: opId,
       payload: {
@@ -959,7 +1004,7 @@ extension OhdaOps on AppController {
     }
     if (!demoMode) {
       refreshUi(); // Optimistic: المحلي ظهر قبل كتابة الطابور
-      await sync.enqueue(
+      sync.enqueueNow(
         type: SyncOpTypes.deliveryCreate,
         clientOpId: opId,
         payload: {
@@ -1043,7 +1088,7 @@ extension OhdaOps on AppController {
         .toList();
     _applyDebtDelta(order.customerId, order.totalPiasters - paidPiasters);
     refreshUi(); // Optimistic: المحلي ظهر قبل كتابة الطابور
-    await sync.enqueue(
+    sync.enqueueNow(
       type: SyncOpTypes.delivery,
       clientOpId: opId,
       payload: {
@@ -1096,14 +1141,14 @@ extension OhdaOps on AppController {
     // Optimistic: المصروف نفسه يظهر قبل طابور الصورة وطابور العملية.
     refreshUi();
     if (imageBytes != null && imagePath != null) {
-      await sync.enqueueImage(
+      sync.enqueueImageNow(
         kind: 'expense',
         storagePath: imagePath,
         bytes: imageBytes,
         linkedOpId: opId,
       );
     }
-    await sync.enqueue(
+    sync.enqueueNow(
       type: SyncOpTypes.expense,
       clientOpId: opId,
       payload: {
@@ -1162,7 +1207,7 @@ extension OhdaOps on AppController {
         ? stockAlerts.map((a) => a.id == alert.id ? alert : a).toList()
         : [alert, ...stockAlerts];
     refreshUi(); // Optimistic: المحلي ظهر قبل كتابة الطابور
-    await sync.enqueue(
+    sync.enqueueNow(
       type: SyncOpTypes.stockAlert,
       clientOpId: opId,
       payload: {
@@ -1209,7 +1254,7 @@ extension OhdaOps on AppController {
       ];
     }
     refreshUi(); // Optimistic: المحلي ظهر قبل كتابة الطابور
-    await sync.enqueue(
+    sync.enqueueNow(
       type: SyncOpTypes.debtAdjust,
       clientOpId: opId,
       payload: {
@@ -1231,6 +1276,7 @@ extension OhdaOps on AppController {
       {int openingDebtPiasters = 0}) async {
     if (_suspendedError != null) return _suspendedError;
     if (customer.name.trim().isEmpty) return 'اكتب اسم العميل';
+    if (!demoMode && business == null) return 'لسه مش مربوط بنشاط';
     if (openingDebtPiasters < 0) return 'الرصيد الافتتاحي ما ينفعش يكون سالب';
     final isNew = customer.id.isEmpty;
     if (demoMode) {
@@ -1322,7 +1368,7 @@ extension OhdaOps on AppController {
     customers = [...customers, saved]
       ..sort((a, b) => a.routeOrder.compareTo(b.routeOrder));
     refreshUi(); // Optimistic: المحلي ظهر قبل كتابة الطابور
-    await sync.enqueue(
+    sync.enqueueNow(
       type: SyncOpTypes.customer,
       clientOpId: customerId,
       payload: {

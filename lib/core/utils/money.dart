@@ -37,7 +37,10 @@ int? parsePiasters(String input) {
   }
   final match = RegExp(r'^(\d+)(?:\.(\d{1,2}))?$').firstMatch(s);
   if (match == null) return null;
-  final pounds = int.parse(match.group(1)!);
+  // مبلغ ضخم ملصوق ما يرميش FormatException أثناء build الشاشة.
+  if (match.group(1)!.length > 12) return null;
+  final pounds = int.tryParse(match.group(1)!);
+  if (pounds == null || pounds > 999999999999) return null;
   final frac = (match.group(2) ?? '').padRight(2, '0');
   return pounds * 100 + int.parse(frac);
 }

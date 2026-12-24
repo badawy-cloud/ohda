@@ -81,7 +81,7 @@ class HomeScreen extends ConsumerWidget {
                 ),
               ),
             ],
-            if (c.closingSubmittedToday(c.me!.userId)) ...[
+            if (c.me != null && c.closingSubmittedToday(c.me!.userId)) ...[
               const SizedBox(height: 12),
               const Card(
                 child: Padding(
@@ -236,9 +236,9 @@ class HomeScreen extends ConsumerWidget {
                 OutlinedButton.icon(
                   onPressed: () => Navigator.push(
                       context,
-                      sharedAxisRoute(const Scaffold(
-                        appBar: null,
-                        body: SafeArea(child: ExpensesScreen()),
+                      sharedAxisRoute(Scaffold(
+                        appBar: AppBar(title: const Text('المصاريف')),
+                        body: const SafeArea(child: ExpensesScreen()),
                       ))),
                   icon: const Icon(Icons.receipt_outlined),
                   label: const Text('مصروف'),
@@ -336,9 +336,7 @@ class HomeScreen extends ConsumerWidget {
             const SizedBox(height: 8),
             const Text('مرتبين من أكبر آجل لأصغر آجل.'),
             const SizedBox(height: 12),
-            Flexible(
-              child: ListView(
-                shrinkWrap: true,
+            SheetPickerList(
                 children: [
                   for (final cu in debtors)
                     ListTile(
@@ -348,7 +346,6 @@ class HomeScreen extends ConsumerWidget {
                       onTap: () => Navigator.pop(context, cu),
                     ),
                 ],
-              ),
             ),
           ],
         ),
@@ -372,9 +369,7 @@ class HomeScreen extends ConsumerWidget {
             Text('بيع — اختار العميل',
                 style: Theme.of(context).textTheme.titleLarge),
             const SizedBox(height: 12),
-            Flexible(
-              child: ListView(
-                shrinkWrap: true,
+            SheetPickerList(
                 children: [
                   for (final cu in route)
                     ListTile(
@@ -384,7 +379,6 @@ class HomeScreen extends ConsumerWidget {
                       onTap: () => Navigator.pop(context, cu),
                     ),
                 ],
-              ),
             ),
           ],
         ),

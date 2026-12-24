@@ -130,6 +130,7 @@ class _State extends ConsumerState<EditOrderScreen> {
 
   Future<void> _save() async {
     final c = ref.read(appControllerProvider);
+    if (busy) return;
     setState(() => busy = true);
     final err = await c.editCustomerOrder(
       order: widget.order,

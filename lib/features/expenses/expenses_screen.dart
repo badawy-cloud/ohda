@@ -13,6 +13,7 @@ import '../../core/services/providers.dart';
 import '../../core/utils/formatters.dart';
 import '../../core/utils/money.dart';
 import '../../core/utils/responsive.dart';
+import '../../models.dart' show sameDay;
 import '../../shared_widgets/app_widgets.dart';
 
 const expenseStatusLabels = {
@@ -50,26 +51,37 @@ class _State extends ConsumerState<ExpensesScreen> {
   }
 
   Future<void> _pickImage() async {
-    final picked = await ImagePicker()
-        .pickImage(source: ImageSource.camera, imageQuality: 70);
-    if (picked == null) return;
-    final bytes = await picked.readAsBytes();
-    setState(() => imageBytes = bytes);
+    try {
+      final picked = await ImagePicker()
+          .pickImage(source: ImageSource.camera, imageQuality: 70);
+      if (picked == null || !mounted) return;
+      final bytes = await picked.readAsBytes();
+      if (mounted) setState(() => imageBytes = bytes);
+    } catch (_) {
+      if (mounted) showAppMsg(context, 'ما قدرناش نفتح الكاميرا', error: true);
+    }
   }
 
   Future<void> _submit() async {
+    if (busy) return;
     final value = parsePiasters(amount.text);
     if (value == null || value <= 0) {
       showAppMsg(context, 'اكتب مبلغ المصروف', error: true);
       return;
     }
+    if (busy) return;
     setState(() => busy = true);
-    final err = await ref.read(appControllerProvider).submitExpense(
+    String? err;
+    try {
+      err = await ref.read(appControllerProvider).submitExpense(
           category: category,
           amountPiasters: value,
           note: note.text.trim().isEmpty ? null : note.text.trim(),
           imageBytes: imageBytes,
         );
+    } catch (_) {
+      err = 'ما قدرناش نسجل المصروف، حاول تاني';
+    }
     if (!mounted) return;
     setState(() {
       busy = false;
@@ -92,10 +104,10 @@ class _State extends ConsumerState<ExpensesScreen> {
   Widget build(BuildContext context) {
     final c = ref.watch(appControllerProvider);
     final mine = c.expenses
-        .where((e) => c.isManager || e.repId == c.me!.userId)
+        .where((e) => c.isManager || e.repId == c.me?.userId)
         .toList();
     final todayTotal = mine
-        .where((e) => e.createdAt.day == DateTime.now().day)
+        .where((e) => sameDay(e.createdAt, DateTime.now()))
         .fold(0, (s, e) => s + e.amountPiasters);
 
     return ContentWidth(
@@ -195,7 +207,7 @@ class _State extends ConsumerState<ExpensesScreen> {
                         ClipRRect(
                           borderRadius: BorderRadius.circular(10),
                           child: Image.memory(imageBytes!,
-                              width: 54, height: 54, fit: BoxFit.cover),
+                              width: 54, height: 54, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const Icon(Icons.broken_image_outlined)),
                         ),
                       ],
                     ],

@@ -34,7 +34,7 @@ class _State extends ConsumerState<HistoryScreen> {
   @override
   Widget build(BuildContext context) {
     final c = ref.watch(appControllerProvider);
-    final repId = c.me!.userId;
+    final repId = c.me?.userId ?? '';
     bool mine(String id) => c.isManager || id == repId;
     final entries = <_Entry>[];
 

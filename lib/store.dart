@@ -121,7 +121,8 @@ class AppController extends ChangeNotifier {
     final future = () async {
       String? err;
       try {
-        err = await confirm();
+        err = await confirm().timeout(const Duration(seconds: 25),
+            onTimeout: () => 'السيرفر أخد وقت طويل، العملية لسه محتاجة تأكيد');
       } on PostgrestException catch (e) {
         err = e.message;
       } catch (_) {
@@ -201,6 +202,7 @@ class AppController extends ChangeNotifier {
   final AppDatabase db;
   late final SyncService sync;
   Timer? _syncReloadTimer;
+  Timer? _cacheSnapshotTimer;
 
   SupabaseClient? _sb;
   RealtimeChannel? _channel;
@@ -435,6 +437,7 @@ class AppController extends ChangeNotifier {
 
   // ---------- تهيئة ----------
   Future<void> init() async {
+   try {
     final prefs = await SharedPreferences.getInstance();
     final t = prefs.getString('ohda_theme');
     themeMode = t == 'dark'
@@ -483,8 +486,12 @@ class AppController extends ChangeNotifier {
       });
       if (signedIn) await _loadFromSupabase();
     }
-    loading = false;
-    notifyListeners();
+   } catch (_) {
+     error = 'حصلت مشكلة أثناء فتح التطبيق، اقفله وافتحه تاني';
+   } finally {
+     loading = false;
+     notifyListeners();
+   }
     // فحص واحد عند فتح التطبيق: سريع + كامل، من غير تعطيل الدخول.
     unawaited(checkAllUpdates());
   }
@@ -1175,6 +1182,9 @@ class AppController extends ChangeNotifier {
       }
       if (!demoMode) await _sb?.auth.signOut();
       _channel?.unsubscribe();
+      _channel = null;
+      _reloadTimer?.cancel();
+      _syncReloadTimer?.cancel();
       demoMode = false;
       signedIn = false;
       isSuperAdmin = false;
@@ -1211,16 +1221,23 @@ class AppController extends ChangeNotifier {
   }
 
   Future<void> _loadFromSupabase() async {
-    _fetchDepth++;
-    fetching = true;
+    // تحديث الخلفية بعد مزامنة/ريل تايم لا يقفل الأزرار ولا يعرض
+    // skeleton فوق شاشة شغالة. القفل للتحميل الأول/اليدوي فقط.
+    final critical = business == null;
+    if (critical) {
+      _fetchDepth++;
+      fetching = true;
+    }
     notifyListeners();
     try {
       await _loadFromSupabaseInner();
     } finally {
-      _fetchDepth--;
-      if (_fetchDepth <= 0) {
-        _fetchDepth = 0;
-        fetching = false;
+      if (critical) {
+        _fetchDepth--;
+        if (_fetchDepth <= 0) {
+          _fetchDepth = 0;
+          fetching = false;
+        }
       }
       notifyListeners();
     }
@@ -1284,7 +1301,7 @@ class AppController extends ChangeNotifier {
             .order('invoice_date', ascending: false)
             .limit(300),
       ]);
-      business =
+      final nextBusiness =
           Business.fromJson(Map<String, dynamic>.from(results[0] as Map));
       if (isSupplierPending(results[1] as List, uid)) {
         try {
@@ -1301,25 +1318,37 @@ class AppController extends ChangeNotifier {
       } else {
         pendingRepInvites = [];
       }
-      members = (results[1] as List)
+      final nextMembers = (results[1] as List)
           .map((e) => Member.fromJson(Map<String, dynamic>.from(e as Map)))
           .toList();
-      me = members.firstWhere((m) => m.userId == uid);
-      products = (results[2] as List)
+      final nextMe = nextMembers.where((m) => m.userId == uid).firstOrNull;
+      if (nextMe == null) {
+        throw StateError('عضوية المستخدم مش موجودة في النشاط');
+      }
+      final nextProducts = (results[2] as List)
           .map((e) => Product.fromJson(Map<String, dynamic>.from(e as Map)))
           .toList();
-      loads = (results[3] as List)
+      final nextLoads = (results[3] as List)
           .map((e) => LoadOrder.fromJson(Map<String, dynamic>.from(e as Map)))
           .toList();
-      movements = (results[4] as List)
+      final nextMovements = (results[4] as List)
           .map((e) => Movement.fromJson(Map<String, dynamic>.from(e as Map)))
           .toList();
-      closings = (results[5] as List)
+      final nextClosings = (results[5] as List)
           .map((e) => DayClosing.fromJson(Map<String, dynamic>.from(e as Map)))
           .toList();
-      invoices = (results[6] as List)
+      final nextInvoices = (results[6] as List)
           .map((e) => Invoice.fromJson(Map<String, dynamic>.from(e as Map)))
           .toList();
+      // إسناد ذري: مفيش حالة business موجود وme غايب تكسر الصفحات.
+      business = nextBusiness;
+      members = nextMembers;
+      me = nextMe;
+      products = nextProducts;
+      loads = nextLoads;
+      movements = nextMovements;
+      closings = nextClosings;
+      invoices = nextInvoices;
       online = true;
       error = null;
       _subscribeRealtime(bizId);
@@ -2045,7 +2074,7 @@ class AppController extends ChangeNotifier {
       return null;
     }
     notifyListeners(); // Optimistic: المحلي ظهر قبل كتابة الطابور
-    await sync.enqueue(
+    sync.enqueueNow(
       type: SyncOpTypes.custody,
       clientOpId: opId,
       payload: {
@@ -2206,7 +2235,7 @@ class AppController extends ChangeNotifier {
       return null;
     }
     notifyListeners(); // Optimistic: المحلي ظهر قبل كتابة الطابور
-    await sync.enqueue(
+    sync.enqueueNow(
       type: SyncOpTypes.movement,
       clientOpId: opId,
       payload: {
@@ -2334,7 +2363,7 @@ class AppController extends ChangeNotifier {
     if (imageBytes != null && business != null) {
       imagePath = '${business!.id}/$repId/${inv.id}.jpg';
       notifyListeners(); // Optimistic
-      await sync.enqueueImage(
+      sync.enqueueImageNow(
         kind: 'invoice',
         storagePath: imagePath,
         bytes: imageBytes,
@@ -2342,7 +2371,7 @@ class AppController extends ChangeNotifier {
       );
     }
     notifyListeners(); // Optimistic: المحلي ظهر قبل كتابة الطابور
-    await sync.enqueue(
+    sync.enqueueNow(
       type: SyncOpTypes.invoice,
       clientOpId: opId,
       payload: {
@@ -2493,7 +2522,7 @@ class AppController extends ChangeNotifier {
       return null;
     }
     notifyListeners(); // Optimistic: المحلي ظهر قبل كتابة الطابور
-    await sync.enqueue(
+    sync.enqueueNow(
       type: SyncOpTypes.closing,
       clientOpId: opId,
       payload: {

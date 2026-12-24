@@ -23,7 +23,7 @@ class MyStockScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final c = ref.watch(appControllerProvider);
-    final repId = c.me!.userId;
+    final repId = c.me?.userId ?? '';
     final pendingLoads =
         c.isManagerOnly ? const <LoadOrder>[] : c.pendingLoadsFor(repId);
 
@@ -189,6 +189,7 @@ class MyStockScreen extends ConsumerWidget {
               BusyFilledButton(
                 busy: busy,
                 onPressed: () async {
+                  if (busy) return;
                   setState(() => busy = true);
                   final err = await c.addProduct(name.text.trim(),
                       unit.text.trim(), parsePiasters(price.text));
@@ -459,6 +460,7 @@ class _ProductUnitsCard extends ConsumerWidget {
                         error: true);
                     return;
                   }
+                  if (busy) return;
                   setState(() => busy = true);
                   final err = await c.saveProductUnit(ProductUnit(
                     id: '',

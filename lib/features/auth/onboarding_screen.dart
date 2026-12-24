@@ -43,6 +43,7 @@ class _State extends ConsumerState<OnboardingScreen2> {
       showAppMsg(context, 'اكتب اسمك الأول', error: true);
       return;
     }
+    if (busy) return;
     setState(() => busy = true);
     final err = await fn();
     if (!mounted) return;

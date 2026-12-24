@@ -31,6 +31,7 @@ class _AuthScreenState extends State<AuthScreen> {
       showMsg(context, 'اكتب الإيميل والباسورد', error: true);
       return;
     }
+    if (busy) return;
     setState(() => busy = true);
     final err = isSignUp
         ? await widget.c.signUp(email.text, password.text)
@@ -41,6 +42,7 @@ class _AuthScreenState extends State<AuthScreen> {
   }
 
   Future<void> _google() async {
+    if (busy) return;
     setState(() => busy = true);
     final err = await widget.c.signInWithGoogle();
     if (!mounted) return;
@@ -72,7 +74,7 @@ class _AuthScreenState extends State<AuthScreen> {
                 children: [
                   Center(
                       child: Image.asset('assets/logo.png',
-                          width: 120, height: 120)),
+                          width: 120, height: 120, errorBuilder: (_, __, ___) => const Icon(Icons.broken_image_outlined))),
                   const SizedBox(height: 12),
                   Text('عهدة',
                       textAlign: TextAlign.center,
@@ -200,6 +202,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       showMsg(context, 'اكتب اسمك الأول', error: true);
       return;
     }
+    if (busy) return;
     setState(() => busy = true);
     final err = await fn();
     if (!mounted) return;
@@ -1017,6 +1020,7 @@ class _RecordMovementPageState extends State<RecordMovementPage> {
             BusyFilledButton(
               busy: busy,
               onPressed: () async {
+                if (busy) return;
                 setState(() => busy = true);
                 final err = await c.recordMovement(
                   repId: repId,
@@ -1159,6 +1163,7 @@ class _CreateLoadPageState extends State<CreateLoadPage> {
             onPressed: rep == null || selected.isEmpty
                 ? null
                 : () async {
+                    if (busy) return;
                     setState(() => busy = true);
                     final err = await c.createLoad(
                       rep!.userId,
@@ -1544,7 +1549,7 @@ class MorePage extends StatelessWidget {
       children: [
         Card(
           child: ListTile(
-            leading: Image.asset('assets/logo.png', width: 44, height: 44),
+            leading: Image.asset('assets/logo.png', width: 44, height: 44, errorBuilder: (_, __, ___) => const Icon(Icons.broken_image_outlined)),
             title: Text(c.business?.name ?? 'عهدة',
                 style: const TextStyle(fontWeight: FontWeight.bold)),
             subtitle: Text('${c.me?.displayName} • ${c.me?.role.label}'),
@@ -2109,7 +2114,7 @@ class AdminPage extends StatelessWidget {
               items: [
                 const DropdownMenuItem<String?>(
                     value: null, child: Text('ينشئ نشاطه بنفسه')),
-                for (final b in businesses)
+                for (final b in {for (final x in businesses) x['id'].toString(): x}.values)
                   DropdownMenuItem<String?>(
                       value: b['id'].toString(),
                       child: Text(b['name']?.toString() ?? '')),
@@ -2257,7 +2262,7 @@ class AdminPage extends StatelessWidget {
               title: 'مفيش نشاطات لسه',
               subtitle: '')
         else
-          for (final b in businesses)
+          for (final b in {for (final x in businesses) x['id'].toString(): x}.values)
             Card(
               child: ListTile(
                 leading: const Icon(Icons.storefront_outlined),
@@ -2444,7 +2449,7 @@ class InvoiceTile extends StatelessWidget {
   Future<void> _openImage(BuildContext context) async {
     Widget content;
     if (inv.imageBytes != null) {
-      content = Image.memory(inv.imageBytes!, fit: BoxFit.contain);
+      content = Image.memory(inv.imageBytes!, fit: BoxFit.contain, errorBuilder: (_, __, ___) => const Icon(Icons.broken_image_outlined));
     } else {
       final url = await c.invoiceImageUrl(inv);
       if (!context.mounted) return;
@@ -2457,7 +2462,8 @@ class InvoiceTile extends StatelessWidget {
               fit: BoxFit.contain,
               loadingBuilder: (_, child, p) => p == null
                   ? child
-                  : const Center(child: CircularProgressIndicator()));
+                  : const Center(child: CircularProgressIndicator()),
+              errorBuilder: (_, __, ___) => const Icon(Icons.broken_image_outlined));
     }
     if (!context.mounted) return;
     await showDialog<void>(
@@ -2493,7 +2499,7 @@ class InvoiceTile extends StatelessWidget {
                       width: 64,
                       height: 64,
                       child: inv.imageBytes != null
-                          ? Image.memory(inv.imageBytes!, fit: BoxFit.cover)
+                          ? Image.memory(inv.imageBytes!, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const Icon(Icons.broken_image_outlined))
                           : Container(
                               color: Theme.of(context)
                                   .colorScheme
@@ -2699,7 +2705,7 @@ class _AddInvoicePageState extends State<AddInvoicePage> {
           if (imageBytes != null)
             ClipRRect(
               borderRadius: BorderRadius.circular(16),
-              child: Image.memory(imageBytes!, height: 260, fit: BoxFit.cover),
+              child: Image.memory(imageBytes!, height: 260, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const Icon(Icons.broken_image_outlined)),
             )
           else
             Card(
@@ -2781,6 +2787,7 @@ class _AddInvoicePageState extends State<AddInvoicePage> {
           BusyFilledButton(
             busy: busy,
             onPressed: () async {
+              if (busy) return;
               setState(() => busy = true);
               final err = await widget.c.submitInvoice(
                 repId: widget.repId,

@@ -48,8 +48,14 @@ class ContentWidth extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Align من غير heightFactor كان بيتمدد لآخر ارتفاع متاح. داخل
+    // الشريط السفلي ده كان بياكل الشاشة كلها ويخلي جسم صفحة البيع
+    // ارتفاعه صفر (شاشة بيضاء). القوائم القابلة للتمرّر بس هي اللي
+    // تملأ الارتفاع؛ أي محتوى عادي ياخد ارتفاعه الطبيعي.
+    final fillsHeight = child is ScrollView;
     return Align(
       alignment: AlignmentDirectional.topCenter,
+      heightFactor: fillsHeight ? null : 1,
       child: ConstrainedBox(
         constraints: BoxConstraints(maxWidth: maxWidth),
         child: child,

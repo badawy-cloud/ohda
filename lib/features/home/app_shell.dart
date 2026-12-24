@@ -25,6 +25,27 @@ import '../orders/delivery_screen.dart';
 import 'home_screen.dart';
 import 'manager_screen.dart';
 
+Future<void> confirmSignOut(BuildContext context, AppController c) async {
+  if (c.signingOut) return;
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: const Text('تسجيل خروج؟'),
+      content: const Text(
+          'هتخرج من الحساب على الجهاز ده. العمليات اللي لسه ما اتزامنتش هتفضل محفوظة لحد ما ترجع تسجل دخول.'),
+      actions: [
+        TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('إلغاء')),
+        FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('تسجيل خروج')),
+      ],
+    ),
+  );
+  if (ok == true) await c.signOut();
+}
+
 class AppShell extends ConsumerStatefulWidget {
   const AppShell({super.key});
   @override
@@ -103,7 +124,7 @@ class _State extends ConsumerState<AppShell> {
                 busy: c.signingOut,
                 tooltip: 'تسجيل خروج',
                 icon: const Icon(Icons.logout),
-                onPressed: c.signOut),
+                onPressed: () => confirmSignOut(context, c)),
           ],
         ),
         body: AdminPage(c: c),
@@ -141,7 +162,7 @@ class _State extends ConsumerState<AppShell> {
                 const SizedBox(height: 10),
                 BusyOutlinedButton(
                   busy: c.signingOut,
-                  onPressed: c.signOut,
+                  onPressed: () => confirmSignOut(context, c),
                   icon: const Icon(Icons.logout),
                   label: Text(c.signingOut ? 'جارٍ التأكيد…' : 'تسجيل خروج'),
                 ),
@@ -384,7 +405,7 @@ class _MoreScreen extends ConsumerWidget {
                       height: 18,
                       child: CircularProgressIndicator(strokeWidth: 2.4))
                   : null,
-              onTap: c.signingOut ? null : c.signOut,
+              onTap: c.signingOut ? null : () => confirmSignOut(context, c),
             ),
           ),
         ],

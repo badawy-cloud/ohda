@@ -314,6 +314,7 @@ class CustomerDetailScreen extends ConsumerWidget {
                     showAppMsg(ctx, 'اكتب مبلغ صحيح', error: true);
                     return;
                   }
+                  if (busy) return;
                   setState(() => busy = true);
                   final err = await c.adjustCustomerDebt(
                     customer: customer,

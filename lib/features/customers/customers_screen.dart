@@ -26,6 +26,12 @@ class _State extends ConsumerState<CustomersScreen> {
   final searchController = TextEditingController();
 
   @override
+  void dispose() {
+    searchController.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final c = ref.watch(appControllerProvider);
     final customers = ref.watch(routeCustomersProvider).where((cu) {
@@ -38,15 +44,15 @@ class _State extends ConsumerState<CustomersScreen> {
 
     return Stack(
       children: [
-        if (c.fetching) ...[
-          const FetchingSkeleton(label: 'بنجيب العملاء…'),
-          const SizedBox(height: 12),
-        ],
         ContentWidth(
           child: ListView(
             padding: EdgeInsetsDirectional.fromSTEB(
                 context.pagePadding, 12, context.pagePadding, 96),
             children: [
+              if (c.fetching) ...[
+                const FetchingSkeleton(label: 'بنجيب العملاء…'),
+                const SizedBox(height: 12),
+              ],
               TextField(
                 controller: searchController,
                 onChanged: (v) => setState(() => query = v),
@@ -153,6 +159,15 @@ class CustomerTile extends ConsumerWidget {
                         ],
                       ],
                     ),
+                    if (customer.syncError != null)
+                      Text('اترفضت المزامنة: ${customer.syncError}',
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                              color: Theme.of(context).colorScheme.error))
+                    else if (customer.pendingSync)
+                      Text('بانتظار المزامنة',
+                          style: Theme.of(context).textTheme.bodySmall),
                     if ((customer.address ?? '').isNotEmpty)
                       Text(
                         customer.address!,
