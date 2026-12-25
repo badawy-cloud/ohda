@@ -3059,7 +3059,7 @@ class _AddInvoicePageState extends State<AddInvoicePage> {
                 onPressed: busy || rows.length == 1
                     ? null
                     : () => setState(() => rows.removeAt(i).dispose()),
-                icon: const Icon(Icons.remove_circle_outline),
+                icon: const Icon(Icons.delete_outline),
               ),
             ]),
             Align(
