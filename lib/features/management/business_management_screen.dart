@@ -10,6 +10,7 @@ import '../../core/constants/app_constants.dart';
 import '../../core/services/providers.dart';
 import '../../core/utils/responsive.dart';
 import '../../screens.dart' show AdminPage;
+import '../../shared_widgets/app_widgets.dart';
 import 'overview_tab.dart';
 import 'products_tab.dart';
 import 'team_tab.dart';
@@ -30,20 +31,32 @@ class _BusinessManagementScreenState
   @override
   Widget build(BuildContext context) {
     final c = ref.watch(appControllerProvider);
+    if (!c.isManager) {
+      return const EmptyView(
+        icon: Icons.lock_outline,
+        title: 'إدارة النشاط للمدير بس',
+        subtitle: 'المندوب بيتابع شغله من الرئيسية والعملاء والعهدة والسجل.',
+      );
+    }
+    final noBusiness = c.business == null && c.isSuperAdmin;
     final tabs = <(IconData, String)>[
-      (Icons.dashboard_outlined, 'نظرة عامة'),
-      (Icons.people_outline, 'الفريق والمناديب'),
-      (Icons.inventory_2_outlined, 'المنتجات'),
+      if (!noBusiness) ...[
+        (Icons.dashboard_outlined, 'نظرة عامة'),
+        (Icons.people_outline, 'الفريق والمناديب'),
+        (Icons.inventory_2_outlined, 'المنتجات'),
+      ],
       if (c.isSuperAdmin) (Icons.admin_panel_settings_outlined, 'السوبر أدمن'),
     ];
     // لو الصلاحية اتغيرت وتبويب السوبر اختفى، ارجع لنظرة عامة.
     final tab = _tab.clamp(0, tabs.length - 1);
-    final body = switch (tab) {
-      1 => const TeamTab(),
-      2 => const ProductsTab(),
-      3 => AdminPage(c: c),
-      _ => BusinessOverviewTab(onTab: (i) => setState(() => _tab = i)),
-    };
+    final body = noBusiness
+        ? AdminPage(c: c)
+        : switch (tab) {
+            1 => const TeamTab(),
+            2 => const ProductsTab(),
+            3 => AdminPage(c: c),
+            _ => BusinessOverviewTab(onTab: (i) => setState(() => _tab = i)),
+          };
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,

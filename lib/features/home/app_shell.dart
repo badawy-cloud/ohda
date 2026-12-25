@@ -313,9 +313,8 @@ class _State extends ConsumerState<AppShell> {
   }
 }
 
-/// المزيد: ستة عناصر فقط — إدارة النشاط، إقفال اليوم، طريقة
-/// الاستخدام، التحديثات، صوت بيع الفاتورة، تسجيل خروج.
-/// المصاريف/الحركات/اليومية والمراجعات انتقلت لإدارة النشاط.
+/// المزيد: إدارة النشاط للمدير/السوبر فقط، وباقي العناصر لكل دور.
+/// المندوب لا يرى إدارة النشاط إطلاقًا.
 class _MoreScreen extends ConsumerWidget {
   const _MoreScreen();
 
@@ -339,18 +338,20 @@ class _MoreScreen extends ConsumerWidget {
         padding: EdgeInsetsDirectional.fromSTEB(
             context.pagePadding, 12, context.pagePadding, 32),
         children: [
-          tile(
-            Icons.admin_panel_settings_outlined,
-            'إدارة النشاط',
-            c.isSuperAdmin
-                ? 'نظرة عامة، الفريق والمناديب، المنتجات، السوبر أدمن'
-                : 'نظرة عامة، الفريق والمناديب، المنتجات',
-            Scaffold(
-              appBar: AppBar(title: const Text('إدارة النشاط')),
-              body: const BusinessManagementScreen(),
+          if (c.isManager) ...[
+            tile(
+              Icons.admin_panel_settings_outlined,
+              'إدارة النشاط',
+              c.isSuperAdmin
+                  ? 'نظرة عامة، الفريق والمناديب، المنتجات، السوبر أدمن'
+                  : 'نظرة عامة، الفريق والمناديب، المنتجات',
+              Scaffold(
+                appBar: AppBar(title: const Text('إدارة النشاط')),
+                body: const BusinessManagementScreen(),
+              ),
             ),
-          ),
-          const SizedBox(height: 10),
+            const SizedBox(height: 10),
+          ],
           tile(
             Icons.lock_clock_outlined,
             'إقفال اليوم',

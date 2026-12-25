@@ -111,7 +111,6 @@ void main() {
       'توصيلات مفتوحة',
       'تحميلات بانتظار التأكيد',
       'دعوة مندوب',
-      'إضافة منتج',
     ]) {
       expect(find.text(label), findsWidgets, reason: label);
     }
@@ -178,22 +177,27 @@ void main() {
     await cleanup(tester, c);
   });
 
-  testWidgets('rep permissions sheet is read-only', (tester) async {
+  testWidgets('rep never sees or opens business management', (tester) async {
     final c = await demo(tester, Role.rep);
     await tester.pumpWidget(wrap(c));
     await settle(tester);
     await tester.tap(find.text('المزيد').last);
     await settle(tester);
-    await tester.tap(find.text('إدارة النشاط').first);
+    expect(find.text('إدارة النشاط'), findsNothing);
+    for (final label in [
+      'إقفال اليوم',
+      'طريقة الاستخدام',
+      'التحديثات',
+      'صوت بيع الفاتورة',
+      'تسجيل خروج'
+    ]) {
+      expect(find.text(label), findsWidgets, reason: label);
+    }
+    await tester.tap(find.text('طريقة الاستخدام').first);
     await settle(tester);
-    await tester.ensureVisible(find.text('الفريق والمناديب').first);
-    await settle(tester);
-    await tester.tap(find.text('الفريق والمناديب').first);
-    await settle(tester);
-    await tester.tap(find.byIcon(Icons.more_vert).first);
-    await settle(tester);
-    expect(find.textContaining('تعديل الصلاحيات'), findsWidgets);
-    expect(find.text('ارفع لمدير'), findsNothing);
+    expect(find.text('السوبر أدمن'), findsNothing);
+    expect(find.text('المدير والمناديب والدعوات'), findsNothing);
+    expect(find.text('الأصناف والكود والأسعار'), findsNothing);
     expect(tester.takeException(), isNull);
     await cleanup(tester, c);
   });

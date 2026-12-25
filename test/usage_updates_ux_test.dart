@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ohda/core/services/providers.dart';
 import 'package:ohda/features/help/usage_guide_screen.dart';
 import 'package:ohda/models.dart';
 import 'package:ohda/store.dart';
@@ -32,9 +34,13 @@ void main() {
   });
 
   testWidgets('طريقة الاستخدام قابلة للبحث والأقسام', (tester) async {
-    await tester.pumpWidget(const MaterialApp(
-      locale: Locale('ar'),
-      home: UsageGuideScreen(),
+    final guideController = AppController();
+    await tester.pumpWidget(ProviderScope(
+      overrides: [appControllerProvider.overrideWith((ref) => guideController)],
+      child: const MaterialApp(
+        locale: Locale('ar'),
+        home: UsageGuideScreen(),
+      ),
     ));
     expect(find.text('طريقة الاستخدام'), findsOneWidget);
     expect(find.text('ابدأ بسرعة'), findsOneWidget);

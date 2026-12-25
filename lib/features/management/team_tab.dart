@@ -54,6 +54,13 @@ class _TeamTabState extends ConsumerState<TeamTab> {
   @override
   Widget build(BuildContext context) {
     final c = ref.watch(appControllerProvider);
+    if (!c.isManager) {
+      return const EmptyView(
+        icon: Icons.lock_outline,
+        title: 'الفريق والمناديب للمدير بس',
+        subtitle: 'المندوب بيتابع شغله من تبويباته الأساسية.',
+      );
+    }
     final emails = _knownEmails(c);
     final supers = _superIds(c);
     String emailOf(Member m) =>
@@ -109,12 +116,14 @@ class _TeamTabState extends ConsumerState<TeamTab> {
                   ),
                 ),
               ),
-              const SizedBox(width: 10),
-              FilledButton.icon(
-                onPressed: () => showInviteRepSheet(context),
-                icon: const Icon(Icons.person_add_outlined),
-                label: const Text('دعوة'),
-              ),
+              if (c.isManagerOnly) ...[
+                const SizedBox(width: 10),
+                FilledButton.icon(
+                  onPressed: () => showInviteRepSheet(context),
+                  icon: const Icon(Icons.person_add_outlined),
+                  label: const Text('دعوة'),
+                ),
+              ],
             ],
           ),
           const SizedBox(height: 14),

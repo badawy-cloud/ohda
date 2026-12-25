@@ -102,17 +102,28 @@ void main() {
       paidPiasters: 150,
     );
     expect(err, isNotNull);
+    final customer = c.customers.firstWhere((cu) => cu.belongsTo('demo-rep'));
     await c.submitInvoice(
       repId: 'demo-rep',
       date: today,
-      shopName: 'محل جديد',
+      shopName: customer.name,
+      customerId: customer.id,
+      manualItems: const [
+        {
+          'description': 'بند يدوي',
+          'quantity': 1,
+          'unit_price_piasters': 300,
+          'line_total_piasters': 300
+        },
+      ],
       invoiceNumber: '55',
       totalPiasters: 300,
-      paidPiasters: 100,
     );
     final list = c.invoicesForDay('demo-rep', today);
     expect(list.length, 3);
-    expect(list.first.remainingPiasters, 200);
+    expect(list.first.isUnsettled, isTrue);
+    await c.settleInvoice(list.first, 100, 'cash');
+    expect(c.invoices.first.remainingPiasters, 200);
     await c.reviewInvoice(list.first, true, null);
     expect(c.invoices.first.status, InvoiceStatus.approved);
     final rejectErr = await c.reviewInvoice(list.first, false, null);

@@ -35,6 +35,13 @@ class _ProductsTabState extends ConsumerState<ProductsTab> {
   @override
   Widget build(BuildContext context) {
     final c = ref.watch(appControllerProvider);
+    if (!c.isManager) {
+      return const EmptyView(
+        icon: Icons.lock_outline,
+        title: 'إدارة المنتجات للمدير بس',
+        subtitle: 'المندوب بيتابع شغله من تبويباته الأساسية.',
+      );
+    }
     final products = c.products.where((p) => p.matches(_query)).toList()
       ..sort((a, b) {
         if (a.active != b.active) return a.active ? -1 : 1;
@@ -68,12 +75,14 @@ class _ProductsTabState extends ConsumerState<ProductsTab> {
                   ),
                 ),
               ),
-              const SizedBox(width: 10),
-              FilledButton.icon(
-                onPressed: () => showAddProductSheet(context),
-                icon: const Icon(Icons.add),
-                label: const Text('منتج'),
-              ),
+              if (c.isSuperAdmin) ...[
+                const SizedBox(width: 10),
+                FilledButton.icon(
+                  onPressed: () => showAddProductSheet(context),
+                  icon: const Icon(Icons.add),
+                  label: const Text('منتج'),
+                ),
+              ],
             ],
           ),
           const SizedBox(height: 8),

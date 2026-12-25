@@ -459,61 +459,61 @@ class AppController extends ChangeNotifier {
 
   // ---------- تهيئة ----------
   Future<void> init() async {
-   try {
-    final prefs = await SharedPreferences.getInstance();
-    final t = prefs.getString('ohda_theme');
-    themeMode = t == 'dark'
-        ? ThemeMode.dark
-        : t == 'light'
-            ? ThemeMode.light
-            : ThemeMode.system;
-    dismissedUpdateBuild = prefs.getInt('ohda_dismissed_update_build') ?? 0;
-    lastCustomerId = prefs.getString('ohda_last_customer_id');
-    lastProductId = prefs.getString('ohda_last_product_id');
     try {
-      final info = await PackageInfo.fromPlatform();
-      currentAppVersion = AppVersion.parse(
-        info.version,
-        buildOverride: int.tryParse(info.buildNumber) ?? 0,
-      );
-    } catch (_) {
-      // نسخة pubspec الافتراضية أعلاه تفضل موجودة لو قراءة الحزمة فشلت.
-    }
-    _wireSync();
-    if (supabaseConfigured) {
-      await Supabase.initialize(
-          url: supabaseUrl, publishableKey: supabaseAnonKey);
-      _sb = Supabase.instance.client;
-      signedIn = _sb!.auth.currentSession != null;
-      currentEmail = _sb!.auth.currentUser?.email;
-      if (signedIn) {
-        // جلسة محفوظة أوفلاين: الكاش يفتح التطبيق قبل وصول السيرفر
-        await _restoreCache();
-        _registerDeviceToken();
+      final prefs = await SharedPreferences.getInstance();
+      final t = prefs.getString('ohda_theme');
+      themeMode = t == 'dark'
+          ? ThemeMode.dark
+          : t == 'light'
+              ? ThemeMode.light
+              : ThemeMode.system;
+      dismissedUpdateBuild = prefs.getInt('ohda_dismissed_update_build') ?? 0;
+      lastCustomerId = prefs.getString('ohda_last_customer_id');
+      lastProductId = prefs.getString('ohda_last_product_id');
+      try {
+        final info = await PackageInfo.fromPlatform();
+        currentAppVersion = AppVersion.parse(
+          info.version,
+          buildOverride: int.tryParse(info.buildNumber) ?? 0,
+        );
+      } catch (_) {
+        // نسخة pubspec الافتراضية أعلاه تفضل موجودة لو قراءة الحزمة فشلت.
       }
-      _authSub = _sb!.auth.onAuthStateChange.listen((state) async {
-        signedIn = state.session != null;
-        currentEmail = state.session?.user.email;
+      _wireSync();
+      if (supabaseConfigured) {
+        await Supabase.initialize(
+            url: supabaseUrl, publishableKey: supabaseAnonKey);
+        _sb = Supabase.instance.client;
+        signedIn = _sb!.auth.currentSession != null;
+        currentEmail = _sb!.auth.currentUser?.email;
         if (signedIn) {
-          await _loadFromSupabase();
-        } else {
-          isSuperAdmin = false;
-          canCreateBusiness = false;
-          business = null;
-          me = null;
-          unawaited(db.deleteCache(CacheKeys.session));
-          unawaited(db.deleteCache(CacheKeys.snapshot));
+          // جلسة محفوظة أوفلاين: الكاش يفتح التطبيق قبل وصول السيرفر
+          await _restoreCache();
+          _registerDeviceToken();
         }
-        notifyListeners();
-      });
-      if (signedIn) await _loadFromSupabase();
+        _authSub = _sb!.auth.onAuthStateChange.listen((state) async {
+          signedIn = state.session != null;
+          currentEmail = state.session?.user.email;
+          if (signedIn) {
+            await _loadFromSupabase();
+          } else {
+            isSuperAdmin = false;
+            canCreateBusiness = false;
+            business = null;
+            me = null;
+            unawaited(db.deleteCache(CacheKeys.session));
+            unawaited(db.deleteCache(CacheKeys.snapshot));
+          }
+          notifyListeners();
+        });
+        if (signedIn) await _loadFromSupabase();
+      }
+    } catch (_) {
+      error = 'حصلت مشكلة أثناء فتح التطبيق، اقفله وافتحه تاني';
+    } finally {
+      loading = false;
+      notifyListeners();
     }
-   } catch (_) {
-     error = 'حصلت مشكلة أثناء فتح التطبيق، اقفله وافتحه تاني';
-   } finally {
-     loading = false;
-     notifyListeners();
-   }
     // فحص واحد عند فتح التطبيق: سريع + كامل، من غير تعطيل الدخول.
     unawaited(checkAllUpdates());
   }
@@ -1350,8 +1350,8 @@ class AppController extends ChangeNotifier {
           .map((e) => Member.fromJson(Map<String, dynamic>.from(e as Map)))
           .toList();
       try {
-        final directory = await sb.rpc('business_member_directory',
-            params: {'p_business_id': bizId});
+        final directory = await sb
+            .rpc('business_member_directory', params: {'p_business_id': bizId});
         if (directory is List && directory.isNotEmpty) {
           final byId = {
             for (final e in directory)
@@ -1395,8 +1395,7 @@ class AppController extends ChangeNotifier {
       final pendingIds = sync.pending.map((o) => o.clientOpId).toSet();
       loads = [
         ...loads.where((l) =>
-            pendingIds.contains(l.id) &&
-            !nextLoads.any((n) => n.id == l.id)),
+            pendingIds.contains(l.id) && !nextLoads.any((n) => n.id == l.id)),
         ...nextLoads.map((n) {
           final local = loads.where((l) => l.id == n.id).firstOrNull;
           final confirmPending = sync.pending.any((o) =>
@@ -2399,9 +2398,11 @@ class AppController extends ChangeNotifier {
     required String repId,
     required DateTime date,
     required String shopName,
+    String? customerId,
+    List<Map<String, dynamic>> manualItems = const [],
     String? invoiceNumber,
     required int totalPiasters,
-    required int paidPiasters,
+    int paidPiasters = 0,
     String? note,
     Uint8List? imageBytes,
   }) async {
@@ -2411,6 +2412,13 @@ class AppController extends ChangeNotifier {
       return 'المبالغ ما ينفعش تكون سالبة';
     }
     if (paidPiasters > totalPiasters) return 'المدفوع أكبر من إجمالي الفاتورة';
+    if (customerId == null) return 'اختار العميل/المحل';
+    if (totalPiasters <= 0) return 'اكتب قيمة فاتورة المحل';
+    if (manualItems.isEmpty &&
+        imageBytes == null &&
+        (note == null || note.trim().isEmpty)) {
+      return 'اكتب بنود الفاتورة أو صوّرها وحط قيمتها';
+    }
     if (closings.any((c) =>
         c.repId == repId &&
         sameDay(c.date, date) &&
@@ -2422,12 +2430,15 @@ class AppController extends ChangeNotifier {
       id: opId,
       repId: repId,
       shopName: shopName.trim(),
+      customerId: customerId,
+      manualItems: manualItems,
+      settlementStatus: 'unsettled',
       date: date,
       invoiceNumber: invoiceNumber,
       note: note,
       clientOpId: opId,
       totalPiasters: totalPiasters,
-      paidPiasters: paidPiasters,
+      paidPiasters: 0,
       pendingSync: !demoMode,
       imageBytes: imageBytes,
     );
@@ -2457,11 +2468,72 @@ class AppController extends ChangeNotifier {
         'rep_id': repId,
         'invoice_date': date.toIso8601String().substring(0, 10),
         'shop_name': inv.shopName,
+        'customer_id': customerId,
+        'manual_items': manualItems,
         'invoice_number': invoiceNumber,
         'total_piasters': totalPiasters,
-        'paid_piasters': paidPiasters,
+        'paid_piasters': 0,
         'note': note,
         'image_path': imagePath,
+      },
+    );
+    _cacheSnapshot();
+    notifyListeners();
+    return null;
+  }
+
+  /// تسوية فاتورة محل مرة واحدة: كاش/تحويل/آجل/جزئي.
+  /// لا تخصم من عهدة العربية؛ الباقي يزيد دين العميل محليًا فورًا.
+  Future<String?> settleInvoice(
+      Invoice inv, int paidPiasters, String paidMethod) async {
+    if (isSuspended) return 'الحساب موقوف — العمليات مرفوضة';
+    if (!inv.isUnsettled) return 'فاتورة المحل اتسوت قبل كده';
+    if (inv.status == InvoiceStatus.cancelled ||
+        inv.status == InvoiceStatus.rejected) {
+      return 'فاتورة المحل دي لا يمكن تسويتها';
+    }
+    if (paidPiasters < 0 || paidPiasters > inv.totalPiasters) {
+      return 'المدفوع لازم يكون بين صفر وقيمة الفاتورة';
+    }
+    if (paidPiasters > 0 && paidMethod != 'cash' && paidMethod != 'transfer') {
+      return 'اختار كاش أو تحويل';
+    }
+    if (!isManager && inv.repId != me?.userId) {
+      return 'تسوية فاتورة المحل لصاحبها أو المدير بس';
+    }
+    final debt = inv.totalPiasters - paidPiasters;
+    invoices = invoices
+        .map((i) => i.id == inv.id
+            ? i.copyWith(
+                paidPiasters: paidPiasters,
+                paidMethod: paidPiasters > 0 ? paidMethod : null,
+                settlementStatus: 'settled',
+                settledAt: cairoNow(),
+                pendingSync: !demoMode)
+            : i)
+        .toList();
+    if (debt > 0 && inv.customerId != null) {
+      customers = customers
+          .map((cu) => cu.id == inv.customerId
+              ? cu.copyWith(currentDebtPiasters: cu.currentDebtPiasters + debt)
+              : cu)
+          .toList();
+    }
+    notifyListeners();
+    if (demoMode) {
+      await _saveDemo();
+      return null;
+    }
+    final opId = SyncService.newClientOpId();
+    sync.enqueueNow(
+      type: SyncOpTypes.invoiceSettle,
+      clientOpId: opId,
+      payload: {
+        'invoice_id': inv.id,
+        'invoice_client_op_id': inv.clientOpId,
+        'paid_piasters': paidPiasters,
+        'paid_method': paidMethod,
+        'client_created_at': cairoNow().toUtc().toIso8601String(),
       },
     );
     _cacheSnapshot();

@@ -60,6 +60,7 @@ abstract final class SyncOpTypes {
   static const deliveryCreate = 'delivery_create';
   static const stockAlert = 'stock_alert';
   static const invoice = 'invoice';
+  static const invoiceSettle = 'invoice_settle';
   static const movement = 'movement';
   static const custody = 'custody';
   static const custodyConfirm = 'custody_confirm';
@@ -78,6 +79,7 @@ abstract final class SyncOpTypes {
     deliveryCreate: 'إنشاء طلب توصيل',
     stockAlert: 'تنبيه نقص مخزون',
     invoice: 'فاتورة محل',
+    invoiceSettle: 'تسوية فاتورة محل',
     movement: 'حركة عهدة',
     custody: 'صرف عهدة',
     custodyConfirm: 'تأكيد استلام عهدة',

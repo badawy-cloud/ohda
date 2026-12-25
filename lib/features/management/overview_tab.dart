@@ -31,6 +31,13 @@ class BusinessOverviewTab extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final c = ref.watch(appControllerProvider);
+    if (!c.isManager) {
+      return const EmptyView(
+        icon: Icons.lock_outline,
+        title: 'نظرة النشاط للمدير بس',
+        subtitle: 'المندوب بيتابع شغله من تبويباته الأساسية.',
+      );
+    }
     final openAlerts = c.stockAlerts.where((a) => a.status == 'open').toList();
     final submittedExpenses =
         c.expenses.where((e) => e.status == 'submitted').toList();
@@ -131,16 +138,20 @@ class BusinessOverviewTab extends ConsumerWidget {
           const SizedBox(height: 6),
           LayoutBuilder(builder: (context, constraints) {
             final stacked = constraints.maxWidth < 420;
-            final invite = FilledButton.icon(
-              onPressed: () => showInviteRepSheet(context),
-              icon: const Icon(Icons.person_add_outlined),
-              label: const Text('دعوة مندوب'),
-            );
-            final addProduct = OutlinedButton.icon(
-              onPressed: () => showAddProductSheet(context),
-              icon: const Icon(Icons.inventory_2_outlined),
-              label: const Text('إضافة منتج'),
-            );
+            final invite = c.isManagerOnly
+                ? FilledButton.icon(
+                    onPressed: () => showInviteRepSheet(context),
+                    icon: const Icon(Icons.person_add_outlined),
+                    label: const Text('دعوة مندوب'),
+                  )
+                : const SizedBox.shrink();
+            final addProduct = c.isSuperAdmin
+                ? OutlinedButton.icon(
+                    onPressed: () => showAddProductSheet(context),
+                    icon: const Icon(Icons.inventory_2_outlined),
+                    label: const Text('إضافة منتج'),
+                  )
+                : const SizedBox.shrink();
             if (stacked) {
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,

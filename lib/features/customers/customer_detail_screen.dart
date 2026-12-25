@@ -39,9 +39,25 @@ class CustomerDetailScreen extends ConsumerWidget {
             subtitle: 'يمكن اتشال من خط السير.'),
       );
     }
-    final orders = c.orders.where((o) => o.customerId == customer.id).toList();
-    final visits =
-        c.routeVisits.where((v) => v.customerId == customer.id).toList();
+    if (!c.isManager && !customer.belongsTo(c.me?.userId ?? '')) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('ملف العميل')),
+        body: const EmptyView(
+            icon: Icons.lock_outline,
+            title: 'العميل ده مش في خط سيرك',
+            subtitle: 'بياناته وطلباته للمندوب المسؤول عنه والمدير بس.'),
+      );
+    }
+    final orders = c.orders
+        .where((o) =>
+            o.customerId == customer.id &&
+            (c.isManager || o.repId == c.me?.userId))
+        .toList();
+    final visits = c.routeVisits
+        .where((v) =>
+            v.customerId == customer.id &&
+            (c.isManager || v.repId == c.me?.userId))
+        .toList();
 
     return Scaffold(
       appBar: AppBar(

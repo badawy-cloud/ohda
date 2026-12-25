@@ -617,6 +617,19 @@ extension OhdaOps on AppController {
       }
       debtAdded += d.remainingPiasters;
     }
+    for (final inv in invoices) {
+      if (!inv.isSettled || inv.status == InvoiceStatus.cancelled) continue;
+      if (!sameDay(inv.date, today)) continue;
+      if (!isManager && inv.repId != repId) continue;
+      sales += inv.totalPiasters;
+      collected += inv.paidPiasters;
+      debtAdded += inv.remainingPiasters;
+      if (inv.paidMethod == 'transfer') {
+        transferCollected += inv.paidPiasters;
+      } else {
+        cashCollected += inv.paidPiasters;
+      }
+    }
     final reversedIds = movements
         .where((m) => m.type == MovementType.reversal && m.reversesId != null)
         .map((m) => m.reversesId!)

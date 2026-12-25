@@ -75,7 +75,10 @@ class _AuthScreenState extends State<AuthScreen> {
                 children: [
                   Center(
                       child: Image.asset('assets/logo.png',
-                          width: 120, height: 120, errorBuilder: (_, __, ___) => const Icon(Icons.broken_image_outlined))),
+                          width: 120,
+                          height: 120,
+                          errorBuilder: (_, __, ___) =>
+                              const Icon(Icons.broken_image_outlined))),
                   const SizedBox(height: 12),
                   Text('عهدة',
                       textAlign: TextAlign.center,
@@ -1404,6 +1407,12 @@ class ClosingTile extends StatelessWidget {
                 'مبيعات كاش ${fmtMoney(_t('cash_sales_piasters'))} • مبيعات تحويل ${fmtMoney(_t('transfer_sales_piasters'))} • توصيل كاش ${fmtMoney(_t('delivery_cash_piasters'))} • توصيل تحويل ${fmtMoney(_t('delivery_transfer_piasters'))}'),
             Text(
                 'تحصيل كاش ${fmtMoney(_t('collections_cash_piasters'))} • تحصيل تحويل ${fmtMoney(_t('collections_transfer_piasters'))} • مصاريف معتمدة ${fmtMoney(_t('expenses_approved_piasters'))} • مصاريف منتظرة ${fmtMoney(_t('expenses_submitted_piasters'))}'),
+            if (_t('shop_invoice_cash_piasters') +
+                    _t('shop_invoice_transfer_piasters') +
+                    _t('shop_invoice_credit_piasters') >
+                0)
+              Text(
+                  'فواتير محلات يدوية متسوية: كاش ${fmtMoney(_t('shop_invoice_cash_piasters'))} • تحويل ${fmtMoney(_t('shop_invoice_transfer_piasters'))} • آجل ${fmtMoney(_t('shop_invoice_credit_piasters'))} (مش من عهدة العربية)'),
             if (closing.totals['custody_snapshot'] is List) ...[
               const SizedBox(height: 8),
               const Text('باقي العربية لكل صنف:',
@@ -1594,7 +1603,6 @@ class MorePage extends StatelessWidget {
     );
   }
 
-
   Future<void> _addRepByEmail(BuildContext context) async {
     final email = TextEditingController();
     final ok = await showDialog<bool>(
@@ -1641,7 +1649,11 @@ class MorePage extends StatelessWidget {
       children: [
         Card(
           child: ListTile(
-            leading: Image.asset('assets/logo.png', width: 44, height: 44, errorBuilder: (_, __, ___) => const Icon(Icons.broken_image_outlined)),
+            leading: Image.asset('assets/logo.png',
+                width: 44,
+                height: 44,
+                errorBuilder: (_, __, ___) =>
+                    const Icon(Icons.broken_image_outlined)),
             title: Text(c.business?.name ?? 'عهدة',
                 style: const TextStyle(fontWeight: FontWeight.bold)),
             subtitle: Text('${c.me?.displayName} • ${c.me?.role.label}'),
@@ -1924,7 +1936,7 @@ class _DailyPageState extends State<DailyPage> {
       'مرتجع عملاء: ${fmtQty(t['customer_return']!)} • مرتجع للمورد: ${fmtQty(t['supplier_return']!)} • تالف: ${fmtQty(t['damaged']!)}',
       'باقي في العربية آخر اليوم: ${fmtQty(_remainingAtDayEnd(rid))} قطعة',
       'نقدي: ${fmtMoney((t['cash_piasters'] ?? 0).toInt())} • آجل: ${fmtMoney((t['credit_piasters'] ?? 0).toInt())} • تحصيل: ${fmtMoney((t['collected_piasters'] ?? 0).toInt())}',
-      'فواتير المحلات: ${c.invoicesForDay(rid, day).length} فاتورة، إجمالي ${fmtMoney(c.invoicesForDay(rid, day).fold(0, (s, i) => s + i.totalPiasters))}، مدفوع ${fmtMoney(c.invoicesForDay(rid, day).fold(0, (s, i) => s + i.paidPiasters))}، باقي ${fmtMoney(c.invoicesForDay(rid, day).fold(0, (s, i) => s + i.remainingPiasters))}',
+      'فواتير المحلات اليدوية: ${c.invoicesForDay(rid, day).length} فاتورة، إجمالي ${fmtMoney(c.invoicesForDay(rid, day).fold(0, (s, i) => s + i.totalPiasters))}، اتسوى مدفوع ${fmtMoney(c.invoicesForDay(rid, day).where((i) => i.isSettled).fold(0, (s, i) => s + i.paidPiasters))}، آجل بعد التسوية ${fmtMoney(c.invoicesForDay(rid, day).where((i) => i.isSettled).fold(0, (s, i) => s + i.remainingPiasters))}، لسه ما اتسوتش ${fmtMoney(c.invoicesForDay(rid, day).where((i) => i.isUnsettled).fold(0, (s, i) => s + i.totalPiasters))}',
       'الإقفال: ${closing?.status.label ?? 'لسه ما اتقفلش'}',
     ].join('\n');
   }
@@ -2118,7 +2130,7 @@ class _DailyPageState extends State<DailyPage> {
             const SectionTitle('إقفال اليوم ده'),
             ClosingTile(c: c, closing: closing),
           ],
-          SectionTitle('فواتير محلات اليوم',
+          SectionTitle('فواتير محلات اليوم (يدوية — مش من العربية)',
               action: FilledButton.tonalIcon(
                 onPressed: () => Navigator.push(
                     context,
@@ -2132,15 +2144,17 @@ class _DailyPageState extends State<DailyPage> {
             const EmptyState(
                 icon: Icons.receipt_outlined,
                 title: 'مفيش فواتير في اليوم ده',
-                subtitle: 'لو خدت فاتورة من محل، ضيفها بصورتها هنا.')
+                subtitle:
+                    'اكتب بنود فاتورة المحل بإيدك أو صوّرها وحط قيمتها — مش هتخصم من عهدة العربية.')
           else ...[
             Card(
               child: Padding(
                 padding: const EdgeInsets.all(14),
                 child: Text(
-                  'إجمالي الفواتير ${fmtMoney(c.invoicesForDay(rid, day).fold(0, (s, i) => s + i.totalPiasters))} • '
-                  'مدفوع ${fmtMoney(c.invoicesForDay(rid, day).fold(0, (s, i) => s + i.paidPiasters))} • '
-                  'باقي على المحلات ${fmtMoney(c.invoicesForDay(rid, day).fold(0, (s, i) => s + i.remainingPiasters))}',
+                  'إجمالي ${fmtMoney(c.invoicesForDay(rid, day).fold(0, (s, i) => s + i.totalPiasters))} • '
+                  'اتسوى مدفوع ${fmtMoney(c.invoicesForDay(rid, day).where((i) => i.isSettled).fold(0, (s, i) => s + i.paidPiasters))} • '
+                  'آجل بعد التسوية ${fmtMoney(c.invoicesForDay(rid, day).where((i) => i.isSettled).fold(0, (s, i) => s + i.remainingPiasters))} • '
+                  'لسه ما اتسوتش ${fmtMoney(c.invoicesForDay(rid, day).where((i) => i.isUnsettled).fold(0, (s, i) => s + i.totalPiasters))}',
                   style: const TextStyle(fontWeight: FontWeight.bold),
                 ),
               ),
@@ -2222,7 +2236,9 @@ class AdminPage extends StatelessWidget {
               items: [
                 const DropdownMenuItem<String?>(
                     value: null, child: Text('ينشئ نشاطه بنفسه')),
-                for (final b in {for (final x in businesses) x['id'].toString(): x}.values)
+                for (final b in {
+                  for (final x in businesses) x['id'].toString(): x
+                }.values)
                   DropdownMenuItem<String?>(
                       value: b['id'].toString(),
                       child: Text(b['name']?.toString() ?? '')),
@@ -2278,6 +2294,13 @@ class AdminPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (!c.isSuperAdmin) {
+      return const EmptyState(
+        icon: Icons.lock_outline,
+        title: 'السوبر أدمن بس',
+        subtitle: 'إدارة الأنشطة وإصدارات التطبيق للصلاحية الأعلى فقط.',
+      );
+    }
     final businesses = _list('businesses');
     final users = _list('users');
     final pendingManagers = _list('pending_managers');
@@ -2370,7 +2393,8 @@ class AdminPage extends StatelessWidget {
               title: 'مفيش نشاطات لسه',
               subtitle: '')
         else
-          for (final b in {for (final x in businesses) x['id'].toString(): x}.values)
+          for (final b
+              in {for (final x in businesses) x['id'].toString(): x}.values)
             Card(
               child: ListTile(
                 leading: const Icon(Icons.storefront_outlined),
@@ -2432,6 +2456,7 @@ class AdminPage extends StatelessWidget {
     final isManager = role == 'supplier';
     final isSuper = u['is_super_admin'] == true;
     final active = u['active'] != false;
+    final isMe = userId == c.me?.userId;
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(12),
@@ -2465,82 +2490,90 @@ class AdminPage extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 8),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                if (!isManager)
-                  BusyFilledButton(
-                    busy: c.isBusyPrefix('admin-admin_promote_manager-$userId'),
-                    icon: const Icon(Icons.arrow_upward),
-                    label: Text(
-                        c.isBusyPrefix('admin-admin_promote_manager-$userId')
-                            ? 'جارٍ التأكيد'
-                            : 'ارفع لمدير'),
-                    onPressed: () async {
-                      final err = await c.adminPromote(userId, businessId);
-                      if (context.mounted) {
-                        showMsg(context, err ?? 'بقى مدير', error: err != null);
-                      }
-                    },
-                  )
-                else
+            if (isMe)
+              const Text('ده حسابك — ما تقدرش تغيّر صلاحياته أو توقفه من هنا.',
+                  style: TextStyle(fontWeight: FontWeight.w600))
+            else
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  if (!isManager)
+                    BusyFilledButton(
+                      busy:
+                          c.isBusyPrefix('admin-admin_promote_manager-$userId'),
+                      icon: const Icon(Icons.arrow_upward),
+                      label: Text(
+                          c.isBusyPrefix('admin-admin_promote_manager-$userId')
+                              ? 'جارٍ التأكيد'
+                              : 'ارفع لمدير'),
+                      onPressed: () async {
+                        final err = await c.adminPromote(userId, businessId);
+                        if (context.mounted) {
+                          showMsg(context, err ?? 'بقى مدير',
+                              error: err != null);
+                        }
+                      },
+                    )
+                  else
+                    BusyOutlinedButton(
+                      busy:
+                          c.isBusyPrefix('admin-admin_demote_manager-$userId'),
+                      icon: const Icon(Icons.arrow_downward),
+                      label: Text(
+                          c.isBusyPrefix('admin-admin_demote_manager-$userId')
+                              ? 'جارٍ التأكيد'
+                              : 'نزّل لمندوب'),
+                      onPressed: () async {
+                        final err = await c.adminDemote(userId, businessId);
+                        if (context.mounted) {
+                          showMsg(context, err ?? 'بقى مندوب',
+                              error: err != null);
+                        }
+                      },
+                    ),
                   BusyOutlinedButton(
-                    busy: c.isBusyPrefix('admin-admin_demote_manager-$userId'),
-                    icon: const Icon(Icons.arrow_downward),
+                    busy:
+                        c.isBusyPrefix('admin-admin_set_member_active-$userId'),
+                    icon: Icon(active
+                        ? Icons.block_outlined
+                        : Icons.check_circle_outline),
                     label: Text(
-                        c.isBusyPrefix('admin-admin_demote_manager-$userId')
+                        c.isBusyPrefix('admin-admin_set_member_active-$userId')
                             ? 'جارٍ التأكيد'
-                            : 'نزّل لمندوب'),
+                            : (active ? 'إيقاف' : 'تفعيل')),
                     onPressed: () async {
-                      final err = await c.adminDemote(userId, businessId);
+                      final err = await c.adminSetMemberActive(
+                          userId, businessId, !active);
                       if (context.mounted) {
-                        showMsg(context, err ?? 'بقى مندوب',
+                        showMsg(context, err ?? (active ? 'اتوقف' : 'اتفعّل'),
                             error: err != null);
                       }
                     },
                   ),
-                BusyOutlinedButton(
-                  busy: c.isBusyPrefix('admin-admin_set_member_active-$userId'),
-                  icon: Icon(active
-                      ? Icons.block_outlined
-                      : Icons.check_circle_outline),
-                  label: Text(
-                      c.isBusyPrefix('admin-admin_set_member_active-$userId')
-                          ? 'جارٍ التأكيد'
-                          : (active ? 'إيقاف' : 'تفعيل')),
-                  onPressed: () async {
-                    final err = await c.adminSetMemberActive(
-                        userId, businessId, !active);
-                    if (context.mounted) {
-                      showMsg(context, err ?? (active ? 'اتوقف' : 'اتفعّل'),
-                          error: err != null);
-                    }
-                  },
-                ),
-                BusyOutlinedButton(
-                  busy: c.isBusyPrefix('admin-admin_set_super_admin-$userId'),
-                  icon: const Icon(Icons.admin_panel_settings_outlined),
-                  label: Text(
-                      c.isBusyPrefix('admin-admin_set_super_admin-$userId')
-                          ? 'جارٍ التأكيد'
-                          : (isSuper ? 'سحب سوبر أدمن' : 'منح سوبر أدمن')),
-                  onPressed: () async {
-                    final ok = await confirmDialog(
-                      context,
-                      isSuper ? 'سحب السوبر أدمن' : 'منح السوبر أدمن',
-                      'السوبر أدمن يقدر يدير كل النشاطات والصلاحيات. متأكد؟',
-                      'متأكد',
-                    );
-                    if (!ok || !context.mounted) return;
-                    final err = await c.adminSetSuperAdmin(userId, !isSuper);
-                    if (context.mounted) {
-                      showMsg(context, err ?? 'اتنفذت', error: err != null);
-                    }
-                  },
-                ),
-              ],
-            ),
+                  BusyOutlinedButton(
+                    busy: c.isBusyPrefix('admin-admin_set_super_admin-$userId'),
+                    icon: const Icon(Icons.admin_panel_settings_outlined),
+                    label: Text(
+                        c.isBusyPrefix('admin-admin_set_super_admin-$userId')
+                            ? 'جارٍ التأكيد'
+                            : (isSuper ? 'سحب سوبر أدمن' : 'منح سوبر أدمن')),
+                    onPressed: () async {
+                      final ok = await confirmDialog(
+                        context,
+                        isSuper ? 'سحب السوبر أدمن' : 'منح السوبر أدمن',
+                        'السوبر أدمن يقدر يدير كل النشاطات والصلاحيات. متأكد؟',
+                        'متأكد',
+                      );
+                      if (!ok || !context.mounted) return;
+                      final err = await c.adminSetSuperAdmin(userId, !isSuper);
+                      if (context.mounted) {
+                        showMsg(context, err ?? 'اتنفذت', error: err != null);
+                      }
+                    },
+                  ),
+                ],
+              ),
           ],
         ),
       ),
@@ -2557,7 +2590,10 @@ class InvoiceTile extends StatelessWidget {
   Future<void> _openImage(BuildContext context) async {
     Widget content;
     if (inv.imageBytes != null) {
-      content = Image.memory(inv.imageBytes!, fit: BoxFit.contain, errorBuilder: (_, __, ___) => const Icon(Icons.broken_image_outlined));
+      content = Image.memory(inv.imageBytes!,
+          fit: BoxFit.contain,
+          errorBuilder: (_, __, ___) =>
+              const Icon(Icons.broken_image_outlined));
     } else {
       final url = await c.invoiceImageUrl(inv);
       if (!context.mounted) return;
@@ -2571,7 +2607,8 @@ class InvoiceTile extends StatelessWidget {
               loadingBuilder: (_, child, p) => p == null
                   ? child
                   : const Center(child: CircularProgressIndicator()),
-              errorBuilder: (_, __, ___) => const Icon(Icons.broken_image_outlined));
+              errorBuilder: (_, __, ___) =>
+                  const Icon(Icons.broken_image_outlined));
     }
     if (!context.mounted) return;
     await showDialog<void>(
@@ -2585,12 +2622,99 @@ class InvoiceTile extends StatelessWidget {
     );
   }
 
+  Future<void> _settleSheet(BuildContext context) async {
+    var mode = 'cash'; // cash | transfer | credit | partial
+    var partialMethod = 'cash';
+    final amount = TextEditingController();
+    final ok = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheet) => Padding(
+          padding: EdgeInsets.fromLTRB(
+              16, 16, 16, 16 + MediaQuery.of(ctx).viewInsets.bottom),
+          child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text('تسوية فاتورة محل — ${inv.shopName}',
+                    style: Theme.of(ctx).textTheme.titleLarge),
+                Text(
+                    'الإجمالي ${fmtMoney(inv.totalPiasters)} • التسوية مرة واحدة، والباقي بيزيد آجل العميل، ومفيش خصم من عهدة العربية.'),
+                const SizedBox(height: 12),
+                for (final (value, label) in const [
+                  ('cash', 'تحصيل كاش كله'),
+                  ('transfer', 'تحويل كله'),
+                  ('credit', 'آجل كله'),
+                  ('partial', 'جزء مدفوع والباقي آجل'),
+                ])
+                  RadioListTile<String>(
+                    value: value,
+                    groupValue: mode,
+                    onChanged: (v) => setSheet(() => mode = v ?? 'cash'),
+                    title: Text(label),
+                  ),
+                if (mode == 'partial') ...[
+                  TextField(
+                    controller: amount,
+                    keyboardType:
+                        const TextInputType.numberWithOptions(decimal: true),
+                    decoration: InputDecoration(
+                        labelText: 'المبلغ المدفوع (جنيه)',
+                        helperText:
+                            'من ${fmtMoney(inv.totalPiasters)} والباقي آجل'),
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(spacing: 8, children: [
+                    for (final m in const ['cash', 'transfer'])
+                      ChoiceChip(
+                        label: Text(m == 'cash'
+                            ? 'الجزء المدفوع كاش'
+                            : 'الجزء المدفوع تحويل'),
+                        selected: partialMethod == m,
+                        onSelected: (_) => setSheet(() => partialMethod = m),
+                      ),
+                  ]),
+                ],
+                const SizedBox(height: 16),
+                FilledButton(
+                  onPressed: () => Navigator.pop(ctx, true),
+                  child: const Text('تأكيد التسوية'),
+                ),
+              ]),
+        ),
+      ),
+    );
+    if (ok != true || !context.mounted) return;
+    final paid = switch (mode) {
+      'cash' || 'transfer' => inv.totalPiasters,
+      'partial' => parsePiasters(amount.text) ?? -1,
+      _ => 0,
+    };
+    if (paid < 0 || paid > inv.totalPiasters) {
+      showMsg(context,
+          'المبلغ المدفوع لازم يكون بين صفر و${fmtMoney(inv.totalPiasters)}',
+          error: true);
+      return;
+    }
+    final method = mode == 'partial' ? partialMethod : mode;
+    final err = await c.settleInvoice(inv, paid, paid > 0 ? method : 'cash');
+    if (context.mounted) {
+      showMsg(context, err ?? 'اتسوت فاتورة المحل', error: err != null);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final canReview = c.isSupplier && inv.status == InvoiceStatus.pending;
-    final canCancel = inv.status == InvoiceStatus.pending ||
-        inv.status == InvoiceStatus.rejected ||
-        (c.isSupplier && inv.status == InvoiceStatus.approved);
+    final canCancel = !inv.isSettled &&
+        (inv.status == InvoiceStatus.pending ||
+            inv.status == InvoiceStatus.rejected ||
+            (c.isSupplier && inv.status == InvoiceStatus.approved));
+    final canSettle = inv.isUnsettled &&
+        inv.status != InvoiceStatus.cancelled &&
+        inv.status != InvoiceStatus.rejected &&
+        (c.isManager || inv.repId == c.me?.userId);
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(14),
@@ -2607,7 +2731,10 @@ class InvoiceTile extends StatelessWidget {
                       width: 64,
                       height: 64,
                       child: inv.imageBytes != null
-                          ? Image.memory(inv.imageBytes!, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const Icon(Icons.broken_image_outlined))
+                          ? Image.memory(inv.imageBytes!,
+                              fit: BoxFit.cover,
+                              errorBuilder: (_, __, ___) =>
+                                  const Icon(Icons.broken_image_outlined))
                           : Container(
                               color: Theme.of(context)
                                   .colorScheme
@@ -2631,10 +2758,21 @@ class InvoiceTile extends StatelessWidget {
                             inv.invoiceNumber!.isNotEmpty)
                           'رقم ${inv.invoiceNumber}',
                         'إجمالي ${fmtMoney(inv.totalPiasters)}',
-                        'مدفوع ${fmtMoney(inv.paidPiasters)}',
-                        'باقي ${fmtMoney(inv.remainingPiasters)}',
+                        if (inv.isUnsettled)
+                          'لسه ما اتسوتش'
+                        else if (inv.isSettled) ...[
+                          'مدفوع ${fmtMoney(inv.paidPiasters)}${inv.paidMethod == 'transfer' ? ' تحويل' : inv.paidMethod == 'cash' ? ' كاش' : ''}',
+                          'آجل ${fmtMoney(inv.remainingPiasters)}',
+                        ] else ...[
+                          'مدفوع ${fmtMoney(inv.paidPiasters)}',
+                          'باقي ${fmtMoney(inv.remainingPiasters)}',
+                        ],
                         if (inv.pendingSync) 'مستنية مزامنة',
                       ].join(' • ')),
+                      if (inv.manualItems.isNotEmpty)
+                        for (final it in inv.manualItems)
+                          Text(
+                              '• ${it['description'] ?? ''} × ${it['quantity'] ?? 1} = ${fmtMoney((it['line_total_piasters'] as num?)?.toInt() ?? 0)}'),
                       if (inv.note != null && inv.note!.isNotEmpty)
                         Text(inv.note!),
                       if (inv.reviewNote != null && inv.reviewNote!.isNotEmpty)
@@ -2651,6 +2789,15 @@ class InvoiceTile extends StatelessWidget {
                       visualDensity: VisualDensity.compact),
               ],
             ),
+            if (canSettle) ...[
+              const SizedBox(height: 10),
+              BusyFilledButton(
+                busy: c.isBusy('invoice-settle-${inv.id}'),
+                icon: const Icon(Icons.payments_outlined),
+                label: const Text('تسوية الفاتورة — كاش / تحويل / آجل'),
+                onPressed: () => _settleSheet(context),
+              ),
+            ],
             if (canReview) ...[
               const SizedBox(height: 10),
               Row(
@@ -2779,23 +2926,48 @@ class AddInvoicePage extends StatefulWidget {
   State<AddInvoicePage> createState() => _AddInvoicePageState();
 }
 
+class _ManualItemRow {
+  final desc = TextEditingController();
+  final qty = TextEditingController(text: '1');
+  final price = TextEditingController();
+  void dispose() {
+    desc.dispose();
+    qty.dispose();
+    price.dispose();
+  }
+
+  int get lineTotal {
+    final q = double.tryParse(qty.text.replaceAll(',', '.')) ?? 0;
+    final pr = parsePiasters(price.text) ?? 0;
+    return (q * pr).round();
+  }
+
+  bool get filled => desc.text.trim().isNotEmpty && lineTotal > 0;
+}
+
 class _AddInvoicePageState extends State<AddInvoicePage> {
-  final shop = TextEditingController();
   final number = TextEditingController();
   final total = TextEditingController();
-  final paid = TextEditingController();
   final note = TextEditingController();
+  final rows = <_ManualItemRow>[_ManualItemRow()];
+  String? customerId;
   Uint8List? imageBytes;
   bool busy = false;
 
+  @override
+  void dispose() {
+    number.dispose();
+    total.dispose();
+    note.dispose();
+    for (final r in rows) {
+      r.dispose();
+    }
+    super.dispose();
+  }
+
   Future<void> _pick(ImageSource source) async {
-    final picker = ImagePicker();
-    final file = await picker.pickImage(
-      source: source,
-      maxWidth: 1600,
-      maxHeight: 1600,
-      imageQuality: 72, // ضغط قبل الرفع
-    );
+    final file = await ImagePicker().pickImage(
+        source: source, maxWidth: 1600, maxHeight: 1600, imageQuality: 72);
     if (file == null) return;
     final bytes = await file.readAsBytes();
     setState(() => imageBytes = bytes);
@@ -2803,89 +2975,158 @@ class _AddInvoicePageState extends State<AddInvoicePage> {
 
   @override
   Widget build(BuildContext context) {
-    final totalV = parsePiasters(total.text) ?? 0;
-    final paidV = parsePiasters(paid.text) ?? 0;
+    final c = widget.c;
+    final customers = c.customers
+        .where((cu) => cu.active && (c.isManager || cu.belongsTo(widget.repId)))
+        .toList()
+      ..sort((a, b) => a.name.compareTo(b.name));
+    final itemsTotal = rows.fold<int>(0, (s, r) => s + r.lineTotal);
+    final hasItems = rows.any((r) => r.filled);
+    final totalV = hasItems ? itemsTotal : (parsePiasters(total.text) ?? 0);
     return Scaffold(
-      appBar: AppBar(title: Text('فاتورة محل — ${fmtDate(widget.date)}')),
+      appBar: AppBar(title: Text('فاتورة محل يدوية — ${fmtDate(widget.date)}')),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          if (imageBytes != null)
-            ClipRRect(
-              borderRadius: BorderRadius.circular(16),
-              child: Image.memory(imageBytes!, height: 260, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const Icon(Icons.broken_image_outlined)),
-            )
-          else
-            Card(
-              child: Padding(
-                padding: const EdgeInsets.all(20),
-                child: Column(
-                  children: [
-                    const Icon(Icons.receipt_outlined, size: 48),
-                    const SizedBox(height: 8),
-                    const Text('صوّر الفاتورة أو اختارها من المعرض'),
-                  ],
-                ),
-              ),
+          Card(
+            color: Theme.of(context).colorScheme.secondaryContainer,
+            child: const Padding(
+              padding: EdgeInsets.all(12),
+              child: Text(
+                  'دي فاتورة من حاجات المحل بتكتبها بإيدك — مش من عهدة العربية، ومش هتخصم منها أي حاجة. التسوية (كاش/تحويل/آجل) بتتعمل بعدين من نفس الفاتورة.',
+                  style: TextStyle(fontWeight: FontWeight.w600)),
             ),
-          const SizedBox(height: 10),
-          Row(
-            children: [
-              Expanded(
-                child: FilledButton.tonalIcon(
-                  onPressed: busy ? null : () => _pick(ImageSource.camera),
-                  icon: const Icon(Icons.photo_camera_outlined),
-                  label: const Text('كاميرا'),
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: FilledButton.tonalIcon(
-                  onPressed: busy ? null : () => _pick(ImageSource.gallery),
-                  icon: const Icon(Icons.photo_library_outlined),
-                  label: const Text('المعرض'),
-                ),
-              ),
+          ),
+          const SizedBox(height: 14),
+          DropdownButtonFormField<String>(
+            value: customerId,
+            isExpanded: true,
+            decoration: const InputDecoration(
+                labelText: 'العميل / المحل *',
+                prefixIcon: Icon(Icons.storefront_outlined)),
+            items: [
+              for (final cu in customers)
+                DropdownMenuItem(value: cu.id, child: Text(cu.name)),
             ],
+            onChanged: busy ? null : (v) => setState(() => customerId = v),
+          ),
+          if (customers.isEmpty)
+            const Padding(
+              padding: EdgeInsets.only(top: 8),
+              child: Text(
+                  'مفيش عملاء في خط السير — ضيف العميل الأول من تبويب العملاء.'),
+            ),
+          const SizedBox(height: 16),
+          const Text('بنود الفاتورة (اكتبها بإيدك)',
+              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+          const SizedBox(height: 8),
+          for (var i = 0; i < rows.length; i++) ...[
+            Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Expanded(
+                flex: 4,
+                child: TextField(
+                  controller: rows[i].desc,
+                  onChanged: (_) => setState(() {}),
+                  decoration:
+                      InputDecoration(labelText: 'البند ${i + 1} — الوصف'),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                flex: 2,
+                child: TextField(
+                  controller: rows[i].qty,
+                  keyboardType:
+                      const TextInputType.numberWithOptions(decimal: true),
+                  onChanged: (_) => setState(() {}),
+                  decoration: const InputDecoration(labelText: 'الكمية'),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                flex: 3,
+                child: TextField(
+                  controller: rows[i].price,
+                  keyboardType:
+                      const TextInputType.numberWithOptions(decimal: true),
+                  onChanged: (_) => setState(() {}),
+                  decoration:
+                      const InputDecoration(labelText: 'سعر الوحدة (ج)'),
+                ),
+              ),
+              IconButton(
+                tooltip: 'شيل البند',
+                onPressed: busy || rows.length == 1
+                    ? null
+                    : () => setState(() => rows.removeAt(i).dispose()),
+                icon: const Icon(Icons.remove_circle_outline),
+              ),
+            ]),
+            Align(
+              alignment: AlignmentDirectional.centerEnd,
+              child: Text('إجمالي البند: ${fmtMoney(rows[i].lineTotal)}'),
+            ),
+            const SizedBox(height: 8),
+          ],
+          OutlinedButton.icon(
+            onPressed:
+                busy ? null : () => setState(() => rows.add(_ManualItemRow())),
+            icon: const Icon(Icons.add),
+            label: const Text('ضيف بند'),
           ),
           const SizedBox(height: 16),
-          TextField(
-              controller: shop,
-              decoration: const InputDecoration(labelText: 'اسم المحل')),
+          const Text('أو صوّر الفاتورة وحط قيمتها',
+              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+          const SizedBox(height: 8),
+          if (imageBytes != null) ...[
+            ClipRRect(
+              borderRadius: BorderRadius.circular(16),
+              child: Image.memory(imageBytes!,
+                  height: 220,
+                  fit: BoxFit.cover,
+                  errorBuilder: (_, __, ___) =>
+                      const Icon(Icons.broken_image_outlined)),
+            ),
+            const SizedBox(height: 8),
+          ],
+          Row(children: [
+            Expanded(
+              child: FilledButton.tonalIcon(
+                onPressed: busy ? null : () => _pick(ImageSource.camera),
+                icon: const Icon(Icons.photo_camera_outlined),
+                label: const Text('كاميرا'),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: FilledButton.tonalIcon(
+                onPressed: busy ? null : () => _pick(ImageSource.gallery),
+                icon: const Icon(Icons.photo_library_outlined),
+                label: const Text('المعرض'),
+              ),
+            ),
+          ]),
+          if (!hasItems) ...[
+            const SizedBox(height: 12),
+            TextField(
+              controller: total,
+              keyboardType:
+                  const TextInputType.numberWithOptions(decimal: true),
+              onChanged: (_) => setState(() {}),
+              decoration: const InputDecoration(
+                  labelText: 'قيمة الفاتورة (جنيه) *',
+                  helperText: 'من الصورة أو من الفاتورة المكتوبة بإيدك'),
+            ),
+          ],
+          const SizedBox(height: 12),
+          Text('إجمالي فاتورة المحل: ${fmtMoney(totalV)}',
+              style:
+                  const TextStyle(fontWeight: FontWeight.bold, fontSize: 17)),
           const SizedBox(height: 12),
           TextField(
               controller: number,
               decoration:
                   const InputDecoration(labelText: 'رقم الفاتورة (لو موجود)')),
-          const SizedBox(height: 12),
-          Row(
-            children: [
-              Expanded(
-                child: TextField(
-                  controller: total,
-                  keyboardType: TextInputType.number,
-                  onChanged: (_) => setState(() {}),
-                  decoration:
-                      const InputDecoration(labelText: 'الإجمالي (جنيه)'),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: TextField(
-                  controller: paid,
-                  keyboardType: TextInputType.number,
-                  onChanged: (_) => setState(() {}),
-                  decoration:
-                      const InputDecoration(labelText: 'المدفوع (جنيه)'),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Text(
-              'الباقي على المحل: ${fmtMoney((totalV - paidV).clamp(0, 1 << 62))}',
-              style:
-                  const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
           const SizedBox(height: 12),
           TextField(
               controller: note,
@@ -2896,15 +3137,33 @@ class _AddInvoicePageState extends State<AddInvoicePage> {
             busy: busy,
             onPressed: () async {
               if (busy) return;
+              final customer =
+                  customers.where((cu) => cu.id == customerId).firstOrNull;
+              if (customer == null) {
+                showMsg(context, 'اختار العميل/المحل الأول', error: true);
+                return;
+              }
+              final items = <Map<String, dynamic>>[
+                for (final r in rows)
+                  if (r.filled)
+                    {
+                      'description': r.desc.text.trim(),
+                      'quantity':
+                          double.tryParse(r.qty.text.replaceAll(',', '.')) ?? 1,
+                      'unit_price_piasters': parsePiasters(r.price.text) ?? 0,
+                      'line_total_piasters': r.lineTotal,
+                    },
+              ];
               setState(() => busy = true);
-              final err = await widget.c.submitInvoice(
+              final err = await c.submitInvoice(
                 repId: widget.repId,
                 date: widget.date,
-                shopName: shop.text,
+                shopName: customer.name,
+                customerId: customer.id,
+                manualItems: items,
                 invoiceNumber:
                     number.text.trim().isEmpty ? null : number.text.trim(),
                 totalPiasters: totalV,
-                paidPiasters: paidV,
                 note: note.text.trim().isEmpty ? null : note.text.trim(),
                 imageBytes: imageBytes,
               );
@@ -2913,13 +3172,13 @@ class _AddInvoicePageState extends State<AddInvoicePage> {
               if (err != null) {
                 showMsg(context, err, error: true);
               } else {
-                showMsg(
-                    context, 'اتضافت الفاتورة ليوم ${fmtDate(widget.date)}');
+                showMsg(context,
+                    'اتضافت فاتورة المحل ليوم ${fmtDate(widget.date)} — سوّيها كاش/تحويل/آجل من نفس الفاتورة');
                 Navigator.pop(context);
               }
             },
             icon: const Icon(Icons.check),
-            label: Text(busy ? 'جارٍ التأكيد…' : 'ضيف الفاتورة لليوم ده'),
+            label: Text(busy ? 'جارٍ التأكيد…' : 'ضيف فاتورة المحل لليوم ده'),
           ),
         ],
       ),

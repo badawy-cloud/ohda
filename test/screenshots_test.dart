@@ -116,8 +116,8 @@ void main() {
     await shot('17-history.png', large);
     await shot('18-history-tablet.png', tablet);
 
-    await tester.pumpWidget(
-        wrap(rep, NewOrderScreen(customer: rep.customers.first)));
+    await tester
+        .pumpWidget(wrap(rep, NewOrderScreen(customer: rep.customers.first)));
     await shot('27-new-order.png', large);
     await shot('28-new-order-small.png', small);
 
@@ -134,8 +134,8 @@ void main() {
     await shot('31-customer-form.png', large);
     await shot('32-customer-form-small.png', small);
 
-    await tester.pumpWidget(
-        wrap(rep, OrderDetailScreen(orderId: rep.orders.first.id)));
+    await tester
+        .pumpWidget(wrap(rep, OrderDetailScreen(orderId: rep.orders.first.id)));
     await shot('33-order-detail.png', large);
     await shot('34-order-detail-small.png', small);
 
@@ -145,6 +145,16 @@ void main() {
     await tester.pumpWidget(wrap(rep, Scaffold(body: ClosingPage(c: rep))));
     await shot('04-closing.png', large);
     await shot('19-closing-small.png', small);
+
+    await tester.pumpWidget(wrap(rep, const AppShell()));
+    await tester.pump(const Duration(milliseconds: 800));
+    await tester.tap(find.text('المزيد').last);
+    await shot('41-rep-more-no-management.png', large);
+
+    await tester.pumpWidget(wrap(rep,
+        AddInvoicePage(c: rep, repId: rep.me!.userId, date: DateTime.now())));
+    await shot('42-manual-shop-invoice.png', large);
+    await shot('43-manual-shop-invoice-small.png', small);
 
     final supplier = await demo(Role.supplier);
     rep.me = supplier.me;
@@ -178,8 +188,7 @@ void main() {
     await shot('37-create-delivery.png', large);
     await shot('38-create-delivery-small.png', small);
 
-    await tester.pumpWidget(wrap(
-        supplier,
+    await tester.pumpWidget(wrap(supplier,
         CustomerDetailScreen(customerId: supplier.customers.first.id)));
     await shot('39-customer-account.png', large);
     await shot('40-customer-account-small.png', small);

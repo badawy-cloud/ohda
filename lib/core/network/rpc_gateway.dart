@@ -16,7 +16,6 @@ import '../../data/models/orders.dart';
 import '../../data/models/sync_op.dart';
 import '../constants/app_constants.dart';
 import '../services/sync_service.dart';
-import '../utils/money.dart';
 
 class RpcGateway {
   final SupabaseClient sb;
@@ -196,18 +195,27 @@ class RpcGateway {
             'p_client_created_at': clientTime,
           });
         case SyncOpTypes.invoice:
-          // فواتير المحلات: numeric جنيهات في السيرفر القديم
-          await sb.rpc('submit_invoice', params: {
+          await sb.rpc('submit_shop_invoice', params: {
             'p_business_id': p['business_id'],
             'p_invoice_date': p['invoice_date'],
+            'p_customer_id': p['customer_id'],
             'p_shop_name': p['shop_name'],
             'p_invoice_number': p['invoice_number'],
-            'p_total_amount': poundsFromPiasters(_p(p, 'total_piasters')),
-            'p_paid_amount': poundsFromPiasters(_p(p, 'paid_piasters')),
+            'p_total_piasters': _p(p, 'total_piasters'),
+            'p_manual_items': p['manual_items'] ?? const [],
             'p_note': p['note'],
             'p_image_path': p['image_path'],
             'p_client_op_id': op.clientOpId,
             'p_rep_id': p['rep_id'],
+            'p_client_created_at': clientTime,
+          });
+        case SyncOpTypes.invoiceSettle:
+          await sb.rpc('settle_shop_invoice', params: {
+            'p_invoice_id': p['invoice_id'],
+            'p_paid_piasters': _p(p, 'paid_piasters'),
+            'p_paid_method': p['paid_method'],
+            'p_client_op_id': op.clientOpId,
+            'p_client_created_at': clientTime,
           });
         case SyncOpTypes.movement:
           await sb.rpc('record_movement', params: {

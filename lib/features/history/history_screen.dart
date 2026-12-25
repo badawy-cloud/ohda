@@ -10,7 +10,7 @@ import '../../core/services/providers.dart';
 import '../../core/utils/formatters.dart';
 import '../../core/utils/responsive.dart';
 import '../../models.dart';
-import '../../screens.dart' show DailyPage;
+import '../../screens.dart' show DailyPage, InvoiceTile;
 import '../../shared_widgets/app_widgets.dart';
 import '../../shared_widgets/horizontal_filter_row.dart';
 import '../customers/customer_detail_screen.dart';
@@ -127,10 +127,22 @@ class _State extends ConsumerState<HistoryScreen> {
       entries.add(_Entry(
         inv.date,
         Icons.description_outlined,
-        'فاتورة — ${inv.shopName} • ${fmtMoney2(inv.totalPiasters)}',
-        '${inv.status.label} • مدفوع ${fmtMoney2(inv.paidPiasters)}',
+        'فاتورة محل يدوية — ${inv.shopName} • ${fmtMoney2(inv.totalPiasters)}',
+        inv.isUnsettled
+            ? 'لسه ما اتسوتش — اضغط للتسوية'
+            : inv.isSettled
+                ? 'اتسوت • مدفوع ${fmtMoney2(inv.paidPiasters)} • آجل ${fmtMoney2(inv.remainingPiasters)}'
+                : '${inv.status.label} • مدفوع ${fmtMoney2(inv.paidPiasters)}',
         inv.pendingSync,
         kind: 'invoices',
+        onTap: () => showModalBottomSheet<void>(
+          context: context,
+          isScrollControlled: true,
+          builder: (_) => Padding(
+            padding: const EdgeInsets.all(12),
+            child: InvoiceTile(c: c, inv: inv),
+          ),
+        ),
       ));
     }
     for (final m in c.movements) {

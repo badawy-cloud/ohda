@@ -46,6 +46,15 @@ class _State extends ConsumerState<DeliveryDetailScreen> {
             subtitle: 'يمكن اتسلّم أو اتلغى.'),
       );
     }
+    if (!c.isManager && order.repId != c.me?.userId) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('طلب توصيل')),
+        body: const EmptyView(
+            icon: Icons.lock_outline,
+            title: 'الطلب ده مش بتاعك',
+            subtitle: 'تفاصيله للمندوب المسؤول عنه والمدير بس.'),
+      );
+    }
     final customer = c.customerById(order.customerId);
     final paid = switch (payment) {
       PaymentTypes.cash || PaymentTypes.transfer => order.totalPiasters,
@@ -217,61 +226,62 @@ class _State extends ConsumerState<DeliveryDetailScreen> {
           ],
         ),
       ),
-      bottomNavigationBar: order.isOpen && c.isRepRole && order.repId == c.me?.userId
-          ? GlassBottomBar(
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text('هيتحصّل دلوقتي',
-                            style: Theme.of(context).textTheme.bodySmall),
-                        AnimatedCounter(
-                          value: paid,
-                          suffix: ' ج',
-                          style: Theme.of(context).textTheme.titleLarge,
+      bottomNavigationBar:
+          order.isOpen && c.isRepRole && order.repId == c.me?.userId
+              ? GlassBottomBar(
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text('هيتحصّل دلوقتي',
+                                style: Theme.of(context).textTheme.bodySmall),
+                            AnimatedCounter(
+                              value: paid,
+                              suffix: ' ج',
+                              style: Theme.of(context).textTheme.titleLarge,
+                            ),
+                          ],
                         ),
-                      ],
-                    ),
+                      ),
+                      const SizedBox(width: 12),
+                      BusyFilledButton(
+                        busy: busy,
+                        locked: c.actionsLocked,
+                        onPressed: () async {
+                          if (paid > order.totalPiasters) {
+                            showAppMsg(context,
+                                'المدفوع لا يزيد عن إجمالي الطلب ${fmtMoney2(order.totalPiasters)}',
+                                error: true);
+                            return;
+                          }
+                          if (busy) return;
+                          setState(() => busy = true);
+                          final err = await c.deliverDeliveryOrder(
+                            order: order,
+                            paymentChannel: payment == PaymentTypes.partial
+                                ? partialChannel
+                                : payment,
+                            paidPiasters: paid,
+                          );
+                          if (!context.mounted) return;
+                          setState(() => busy = false);
+                          if (err != null) {
+                            showAppMsg(context, err, error: true);
+                          } else {
+                            showAppMsg(context, 'اتسلّم الطلب ✅');
+                            Navigator.pop(context);
+                          }
+                        },
+                        icon: const Icon(Icons.check_circle_outline),
+                        label: const Text('تأكيد التسليم'),
+                      ),
+                    ],
                   ),
-                  const SizedBox(width: 12),
-                  BusyFilledButton(
-                    busy: busy,
-                    locked: c.actionsLocked,
-                    onPressed: () async {
-                      if (paid > order.totalPiasters) {
-                        showAppMsg(context,
-                            'المدفوع لا يزيد عن إجمالي الطلب ${fmtMoney2(order.totalPiasters)}',
-                            error: true);
-                        return;
-                      }
-                      if (busy) return;
-                      setState(() => busy = true);
-                      final err = await c.deliverDeliveryOrder(
-                        order: order,
-                        paymentChannel: payment == PaymentTypes.partial
-                            ? partialChannel
-                            : payment,
-                        paidPiasters: paid,
-                      );
-                      if (!context.mounted) return;
-                      setState(() => busy = false);
-                      if (err != null) {
-                        showAppMsg(context, err, error: true);
-                      } else {
-                        showAppMsg(context, 'اتسلّم الطلب ✅');
-                        Navigator.pop(context);
-                      }
-                    },
-                    icon: const Icon(Icons.check_circle_outline),
-                    label: const Text('تأكيد التسليم'),
-                  ),
-                ],
-              ),
-            )
-          : null,
+                )
+              : null,
     );
   }
 }

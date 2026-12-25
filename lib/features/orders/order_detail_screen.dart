@@ -30,6 +30,15 @@ class OrderDetailScreen extends ConsumerWidget {
             subtitle: 'يمكن لسه ما اتزامنتش على الجهاز ده.'),
       );
     }
+    if (!c.isManager && order.repId != c.me?.userId) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('فاتورة')),
+        body: const EmptyView(
+            icon: Icons.lock_outline,
+            title: 'الفاتورة دي مش بتاعتك',
+            subtitle: 'تفاصيلها للمندوب صاحبها والمدير بس.'),
+      );
+    }
     final customer = c.customerById(order.customerId);
     return Scaffold(
       appBar: AppBar(title: Text('فاتورة — ${order.customerName}')),
@@ -71,7 +80,8 @@ class OrderDetailScreen extends ConsumerWidget {
                                         : 'متزامنة',
                             style: Theme.of(context).textTheme.titleMedium),
                       ),
-                      Text('${fmtDateShort(order.createdAt)} ${fmtTime12(order.createdAt)}',
+                      Text(
+                          '${fmtDateShort(order.createdAt)} ${fmtTime12(order.createdAt)}',
                           style: Theme.of(context).textTheme.bodySmall),
                     ]),
                     if (c.isManager) ...[
@@ -130,10 +140,12 @@ class OrderDetailScreen extends ConsumerWidget {
             Wrap(spacing: 10, runSpacing: 10, children: [
               OutlinedButton.icon(
                 onPressed: () async {
-                  await Clipboard.setData(
-                      ClipboardData(text: _shareText(c.business?.name, order, customer?.currentDebtPiasters)));
+                  await Clipboard.setData(ClipboardData(
+                      text: _shareText(c.business?.name, order,
+                          customer?.currentDebtPiasters)));
                   if (context.mounted) {
-                    showAppMsg(context, 'اتنسخ ملخص الفاتورة، الصقه في واتساب أو أي مكان');
+                    showAppMsg(context,
+                        'اتنسخ ملخص الفاتورة، الصقه في واتساب أو أي مكان');
                   }
                 },
                 icon: const Icon(Icons.share_outlined),
@@ -141,14 +153,15 @@ class OrderDetailScreen extends ConsumerWidget {
               ),
               if (c.canEditOrder(order))
                 FilledButton.tonalIcon(
-                  onPressed: () => Navigator.push(context,
-                      sharedAxisRoute(EditOrderScreen(order: order))),
+                  onPressed: () => Navigator.push(
+                      context, sharedAxisRoute(EditOrderScreen(order: order))),
                   icon: const Icon(Icons.edit_outlined),
                   label: Text(c.isManager
                       ? 'تعديل الفاتورة'
                       : 'تعديل خلال ${c.orderEditRemaining(order)?.inMinutes ?? 0} د'),
                 ),
               if (!order.isCancelled &&
+                  (c.isManager || order.repId == c.me?.userId) &&
                   sameDay(order.createdAt, cairoNow()) &&
                   !c.closingSubmittedToday(order.repId))
                 BusyOutlinedButton(

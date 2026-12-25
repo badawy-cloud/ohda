@@ -3,8 +3,10 @@
 library;
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/constants/app_constants.dart';
+import '../../core/services/providers.dart';
 import '../../core/utils/responsive.dart';
 import '../../shared_widgets/app_widgets.dart';
 
@@ -25,7 +27,7 @@ const _sections = <_GuideSection>[
       'كل المستخدمين',
       [
         'التنقل تحت خمسة بس: الرئيسية، العملاء، العهدة، السجل، المزيد. من الرئيسية اضغط زر الإجراء الرئيسي: فاتورة بيع للمندوب أو إنشاء طلب توصيل للمدير.',
-        'تنبيه التحميلات المعلقة في الرئيسية يوديك لتبويب العهدة، وكل الإدارة من المزيد ثم «إدارة النشاط».',
+        'تنبيه التحميلات المعلقة في الرئيسية يوديك لتبويب العهدة عشان تراجع وتأكد الاستلام.',
         'خط السير والبحث والفلاتر في تبويب العملاء، وحساب الآجل جوه ملف العميل نفسه.',
         'دوّر في العملاء بالاسم أو التليفون، وفي الأصناف بالاسم أو الكود القصير.',
         'شارة المزامنة فوق بتقولك: متزامن، بيزامن، أو في عمليات مستنية النت.',
@@ -109,6 +111,14 @@ const _sections = <_GuideSection>[
     'لو الطلب اتلغى وانت أوفلاين، هيظهر تعارض للمدير والفلوس المحصلة مش هتضيع.',
     'المدير يقدر يلغي طلب توصيل مفتوح من تفاصيله، والتسليم للمندوب المعيّن بس.',
   ]),
+  _GuideSection(Icons.description_outlined, 'فاتورة محل يدوية', 'مندوب ومدير', [
+    'دي فاتورة من حاجات المحل بتكتبها بإيدك — مش من عهدة العربية ومش بتخصم منها.',
+    'من سجل اليوم اضغط «فاتورة»، واختار العميل/المحل، واكتب البنود (وصف وكمية وسعر) أو صوّر الفاتورة وحط قيمتها.',
+    'الفاتورة بتتسجل على اليوم ده بحالة «لسه ما اتسوتش».',
+    'في آخر اليوم أو عند التسوية افتحها واختار: كاش كله، تحويل كله، آجل كله، أو جزء مدفوع والباقي آجل.',
+    'التسوية مرة واحدة بس: المدفوع يدخل تقفيل اليوم، والباقي يزيد آجل العميل مرة واحدة من غير ازدواج.',
+    'الصورة بتترفع في طابور منفصل وبتظهر في السجل ومراجعة المدير.',
+  ]),
   _GuideSection(Icons.receipt_long_outlined, 'المصاريف', 'مندوب ومدير', [
     'من الرئيسية اضغط «مصروف» واختار بنزين، كارتة، صيانة، أو أخرى.',
     'اكتب المبلغ وملاحظة قصيرة، وصوّر الفاتورة لو موجودة.',
@@ -169,20 +179,32 @@ const _sections = <_GuideSection>[
   ]),
 ];
 
-class UsageGuideScreen extends StatefulWidget {
+class UsageGuideScreen extends ConsumerStatefulWidget {
   const UsageGuideScreen({super.key});
 
   @override
-  State<UsageGuideScreen> createState() => _UsageGuideScreenState();
+  ConsumerState<UsageGuideScreen> createState() => _UsageGuideScreenState();
 }
 
-class _UsageGuideScreenState extends State<UsageGuideScreen> {
+class _UsageGuideScreenState extends ConsumerState<UsageGuideScreen> {
   String _query = '';
 
   List<_GuideSection> get _visible {
+    final c = ref.watch(appControllerProvider);
+    bool allowed(_GuideSection s) {
+      final a = s.audience;
+      if (a == 'كل المستخدمين') return true;
+      if (c.isSuperAdmin) return true;
+      if (c.isManagerOnly) {
+        return a.contains('مدير') || a.contains('مندوب');
+      }
+      return a.contains('مندوب') && !a.contains('مدير فقط');
+    }
+
+    final roleSections = _sections.where(allowed).toList();
     final q = _query.trim();
-    if (q.isEmpty) return _sections;
-    return _sections.where((s) {
+    if (q.isEmpty) return roleSections;
+    return roleSections.where((s) {
       return s.title.contains(q) ||
           s.audience.contains(q) ||
           s.steps.any((step) => step.contains(q)) ||
@@ -232,7 +254,7 @@ class _UsageGuideScreenState extends State<UsageGuideScreen> {
                                       fontWeight: FontWeight.w800)),
                           const SizedBox(height: 4),
                           const Text(
-                            'خطوات قصيرة حسب دورك: سوبر أدمن، مدير، أو مندوب. دوّر بكلمة أو افتح القسم اللي محتاجه.',
+                            'خطوات قصيرة حسب دورك. دوّر بكلمة أو افتح القسم اللي محتاجه.',
                             style: TextStyle(color: Colors.white70),
                           ),
                         ],

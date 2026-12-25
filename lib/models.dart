@@ -510,6 +510,11 @@ extension InvoiceStatusX on InvoiceStatus {
 
 class Invoice {
   final String id, repId, shopName;
+  final String? customerId;
+  final List<Map<String, dynamic>> manualItems;
+  final String settlementStatus;
+  final String? paidMethod;
+  final DateTime? settledAt;
   final DateTime date;
   final String? invoiceNumber, note, imagePath, reviewNote, clientOpId;
   final int totalPiasters, paidPiasters;
@@ -520,6 +525,11 @@ class Invoice {
     required this.id,
     required this.repId,
     required this.shopName,
+    this.customerId,
+    this.manualItems = const [],
+    this.settlementStatus = 'legacy',
+    this.paidMethod,
+    this.settledAt,
     required this.date,
     this.invoiceNumber,
     this.note,
@@ -533,10 +543,19 @@ class Invoice {
     this.imageBytes,
   });
   int get remainingPiasters => totalPiasters - paidPiasters;
+  bool get isSettled => settlementStatus == 'settled';
+  bool get isUnsettled => settlementStatus == 'unsettled';
   factory Invoice.fromJson(Map<String, dynamic> j) => Invoice(
         id: j['id'] as String,
         repId: j['rep_id'] as String,
         shopName: j['shop_name'] as String? ?? '',
+        customerId: j['customer_id'] as String?,
+        manualItems: ((j['manual_items'] as List?) ?? const [])
+            .map((e) => Map<String, dynamic>.from(e as Map))
+            .toList(),
+        settlementStatus: j['settlement_status'] as String? ?? 'legacy',
+        paidMethod: j['paid_method'] as String?,
+        settledAt: DateTime.tryParse(j['settled_at'] as String? ?? ''),
         date: DateTime.tryParse(j['invoice_date'] as String? ?? '') ??
             DateTime.now(),
         invoiceNumber: j['invoice_number'] as String?,
@@ -557,6 +576,11 @@ class Invoice {
         'id': id,
         'rep_id': repId,
         'shop_name': shopName,
+        'customer_id': customerId,
+        'manual_items': manualItems,
+        'settlement_status': settlementStatus,
+        'paid_method': paidMethod,
+        'settled_at': settledAt?.toIso8601String(),
         'invoice_date': date.toIso8601String(),
         'invoice_number': invoiceNumber,
         'note': note,
@@ -572,11 +596,20 @@ class Invoice {
           {InvoiceStatus? status,
           String? reviewNote,
           bool? pendingSync,
-          String? imagePath}) =>
+          String? imagePath,
+          int? paidPiasters,
+          String? settlementStatus,
+          String? paidMethod,
+          DateTime? settledAt}) =>
       Invoice(
         id: id,
         repId: repId,
         shopName: shopName,
+        customerId: customerId,
+        manualItems: manualItems,
+        settlementStatus: settlementStatus ?? this.settlementStatus,
+        paidMethod: paidMethod ?? this.paidMethod,
+        settledAt: settledAt ?? this.settledAt,
         date: date,
         invoiceNumber: invoiceNumber,
         note: note,
@@ -584,7 +617,7 @@ class Invoice {
         reviewNote: reviewNote ?? this.reviewNote,
         clientOpId: clientOpId,
         totalPiasters: totalPiasters,
-        paidPiasters: paidPiasters,
+        paidPiasters: paidPiasters ?? this.paidPiasters,
         status: status ?? this.status,
         pendingSync: pendingSync ?? this.pendingSync,
         imageBytes: imageBytes,
