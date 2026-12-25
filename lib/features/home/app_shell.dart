@@ -17,6 +17,7 @@ import '../../screens.dart' show ClosingPage;
 import '../../shared_widgets/app_widgets.dart';
 import '../../update_ui.dart';
 import '../customers/customers_screen.dart';
+import '../expenses/expenses_screen.dart';
 import '../help/usage_guide_screen.dart';
 import '../history/history_screen.dart';
 import '../management/business_management_screen.dart';
@@ -313,8 +314,8 @@ class _State extends ConsumerState<AppShell> {
   }
 }
 
-/// المزيد: إدارة النشاط للمدير/السوبر فقط، وباقي العناصر لكل دور.
-/// المندوب لا يرى إدارة النشاط إطلاقًا.
+/// المزيد: ستة عناصر لكل دور — إدارة النشاط للمدير/السوبر،
+/// والمصاريف للمندوب بدلها، وباقي العناصر مشتركة.
 class _MoreScreen extends ConsumerWidget {
   const _MoreScreen();
 
@@ -348,6 +349,17 @@ class _MoreScreen extends ConsumerWidget {
               Scaffold(
                 appBar: AppBar(title: const Text('إدارة النشاط')),
                 body: const BusinessManagementScreen(),
+              ),
+            ),
+            const SizedBox(height: 10),
+          ] else ...[
+            tile(
+              Icons.receipt_long_outlined,
+              'المصاريف',
+              'سجّل بنزين أو كارتة أو صيانة وصوّر الإيصال',
+              Scaffold(
+                appBar: AppBar(title: const Text('المصاريف')),
+                body: const ExpensesScreen(),
               ),
             ),
             const SizedBox(height: 10),

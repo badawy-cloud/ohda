@@ -1,7 +1,8 @@
 /// الرئيسية: ملخص اليوم، تنبيه تحميلات معلقة، وزر إجراء رئيسي
 /// واحد — إنشاء طلب توصيل للمدير/السوبر، أو فاتورة بيع للمندوب.
-/// شارة المزامنة مكانها الوحيد شريط التطبيق العلوي، وباقي الوظائف
-/// (تحصيل، مصاريف، خط سير، مراجعات) في تبويباتها وإدارة النشاط.
+/// شارة المزامنة مكانها الوحيد شريط التطبيق العلوي. المندوب له
+/// مدخل مصاريف واضح هنا وفي «المزيد» لأن إدارة النشاط مخفية عنه،
+/// وباقي الوظائف في تبويباتها.
 library;
 
 import 'package:flutter/material.dart';
@@ -13,6 +14,7 @@ import '../../core/utils/formatters.dart';
 import '../../core/utils/responsive.dart';
 import '../../models.dart' show LoadStatus;
 import '../../shared_widgets/app_widgets.dart';
+import '../expenses/expenses_screen.dart';
 import '../orders/create_delivery_screen.dart';
 import '../orders/new_order_screen.dart';
 
@@ -157,6 +159,23 @@ class HomeScreen extends ConsumerWidget {
                       label: const Text('إنشاء طلب توصيل'),
                     ),
             ).staggerIn(2),
+            if (c.isRepRole) ...[
+              const SizedBox(height: 12),
+              SizedBox(
+                height: 54,
+                child: OutlinedButton.icon(
+                  onPressed: () => Navigator.push(
+                    context,
+                    sharedAxisRoute(Scaffold(
+                      appBar: AppBar(title: const Text('المصاريف')),
+                      body: const ExpensesScreen(),
+                    )),
+                  ),
+                  icon: const Icon(Icons.receipt_long_outlined),
+                  label: const Text('تسجيل مصروف'),
+                ),
+              ).staggerIn(3),
+            ],
           ],
         ),
       ),

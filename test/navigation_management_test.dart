@@ -181,10 +181,21 @@ void main() {
     final c = await demo(tester, Role.rep);
     await tester.pumpWidget(wrap(c));
     await settle(tester);
+    // مدخل مصاريف واضح للمندوب من الرئيسية يفتح نموذج التسجيل.
+    await tester.ensureVisible(find.text('تسجيل مصروف'));
+    await settle(tester);
+    await tester.tap(find.text('تسجيل مصروف'));
+    await settle(tester);
+    expect(find.text('مصروف جديد'), findsOneWidget);
+    expect(find.text('سجّل المصروف'), findsOneWidget);
+    await tester.tap(find.byIcon(Icons.arrow_back).last);
+    await settle(tester);
+
     await tester.tap(find.text('المزيد').last);
     await settle(tester);
     expect(find.text('إدارة النشاط'), findsNothing);
     for (final label in [
+      'المصاريف',
       'إقفال اليوم',
       'طريقة الاستخدام',
       'التحديثات',
@@ -193,6 +204,13 @@ void main() {
     ]) {
       expect(find.text(label), findsWidgets, reason: label);
     }
+    // ومدخل ثانٍ من «المزيد» بدل إدارة النشاط المخفية عنه.
+    await tester.tap(find.text('المصاريف').first);
+    await settle(tester);
+    expect(find.text('مصروف جديد'), findsOneWidget);
+    await tester.tap(find.byIcon(Icons.arrow_back).last);
+    await settle(tester);
+
     await tester.tap(find.text('طريقة الاستخدام').first);
     await settle(tester);
     expect(find.text('السوبر أدمن'), findsNothing);
