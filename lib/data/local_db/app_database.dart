@@ -5,14 +5,12 @@
 library;
 
 import 'dart:convert';
-import 'dart:ffi';
 import 'dart:io';
 
 import 'package:drift/drift.dart';
 import 'package:drift/native.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
-import 'package:sqlite3/open.dart' as sqlite_open;
 
 import '../models/sync_op.dart';
 
@@ -58,29 +56,7 @@ class CacheEntries extends Table {
 
 @DriftDatabase(tables: [SyncQueueEntries, ImageQueueEntries, CacheEntries])
 class AppDatabase extends _$AppDatabase {
-  AppDatabase(super.e) {
-    _ensureSqliteLibrary();
-  }
-
-  static bool _sqliteConfigured = false;
-
-  /// على Linux (اختبارات/سطح مكتب) المكتبة اسمها libsqlite3.so.0 غالبًا؛
-  /// أندرويد يجيبها sqlite3_flutter_libs باسمها الافتراضي.
-  static void _ensureSqliteLibrary() {
-    if (_sqliteConfigured || !Platform.isLinux) return;
-    _sqliteConfigured = true;
-    sqlite_open.open.overrideFor(
-      sqlite_open.OperatingSystem.linux,
-      () {
-        for (final name in ['libsqlite3.so.0', 'libsqlite3.so']) {
-          try {
-            return DynamicLibrary.open(name);
-          } catch (_) {}
-        }
-        return DynamicLibrary.open('libsqlite3.so');
-      },
-    );
-  }
+  AppDatabase(super.e);
 
   /// قاعدة حقيقية في مجلد مستندات التطبيق.
   factory AppDatabase.open() => AppDatabase(LazyDatabase(() async {

@@ -124,6 +124,18 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p dist
+          python3 - <<'PY'
+          import sys, zipfile
+          apk = "build/app/outputs/flutter-apk/app-release.apk"
+          with zipfile.ZipFile(apk) as z:
+              names = set(z.namelist())
+          abis = sorted({n.split("/")[1] for n in names if n.startswith("lib/") and n.endswith("/libapp.so")})
+          missing = [abi for abi in abis if f"lib/{abi}/libsqlite3.so" not in names]
+          print("APK ABIs:", ", ".join(abis))
+          print("libsqlite3.so present for:", ", ".join(a for a in abis if a not in missing) or "none")
+          if not abis or missing:
+              sys.exit(f"Missing libsqlite3.so for ABIs: {missing or 'no ABIs found'}")
+          PY
           cp build/app/outputs/flutter-apk/app-release.apk dist/ohda.apk
           cp dist/ohda.apk "dist/ohda-v${VERSION}.apk"
           SHA256=$(sha256sum dist/ohda.apk | awk '{print $1}')
