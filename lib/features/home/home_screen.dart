@@ -212,7 +212,7 @@ class HomeScreen extends ConsumerWidget {
             SheetPickerList(
               children: [
                 ListTile(
-                  leading: const Icon(Icons.person_add_alt_outlined),
+                  leading: const Icon(Icons.add_circle_outline),
                   title: const Text('عميل جديد سريع'),
                   subtitle: const Text('الاسم بس يكفي، وكمل البيع على طول'),
                   onTap: () => Navigator.pop(context, 'new-customer'),
