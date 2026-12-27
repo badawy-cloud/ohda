@@ -4,6 +4,7 @@ library;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../core/constants/app_constants.dart';
 import '../../core/services/providers.dart';
@@ -50,6 +51,20 @@ class _State extends ConsumerState<OrderSummaryScreen> {
   void initState() {
     super.initState();
     oldAmount.text = piastersToText(widget.customer.currentDebtPiasters);
+    // طريقة الدفع المعتادة لهذا العميل من آخر فاتورة، وإلا آخر طريقة عمومًا.
+    final c = ref.read(appControllerProvider);
+    final mine = c.orders
+        .where((o) =>
+            o.customerId == widget.customer.id && o.status != 'cancelled')
+        .toList();
+    if (mine.isNotEmpty) {
+      payment = mine.first.paymentType;
+    } else {
+      SharedPreferences.getInstance().then((prefs) {
+        final saved = prefs.getString('ohda_last_payment');
+        if (saved != null && mounted) setState(() => payment = saved);
+      });
+    }
   }
 
   @override
@@ -203,7 +218,11 @@ class _State extends ConsumerState<OrderSummaryScreen> {
             const SectionHeader(title: 'طريقة الدفع'),
             PaymentSelector(
               value: payment,
-              onChanged: (v) => setState(() => payment = v),
+              onChanged: (v) {
+                        setState(() => payment = v);
+                        SharedPreferences.getInstance().then(
+                            (prefs) => prefs.setString('ohda_last_payment', v));
+                      },
             ).staggerIn(2),
             if (payment == PaymentTypes.partial) ...[
               const SizedBox(height: 14),

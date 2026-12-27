@@ -55,6 +55,34 @@ class _State extends ConsumerState<CustomerFormScreen> {
       showAppMsg(context, 'اكتب اسم العميل', error: true);
       return;
     }
+    // تنبيه تكرار: نفس الاسم أو نفس الرقم عند عميل موجود.
+    if (widget.customer == null) {
+      final n = name.text.trim().toLowerCase();
+      final ph = phone.text.replaceAll(RegExp(r'[^0-9]'), '');
+      final dup = c.customers.where((x) =>
+          x.name.trim().toLowerCase() == n ||
+          (ph.length >= 8 &&
+              (x.phone ?? '').replaceAll(RegExp(r'[^0-9]'), '') == ph));
+      if (dup.isNotEmpty && mounted) {
+        final go = await showDialog<bool>(
+          context: context,
+          builder: (_) => AlertDialog(
+            title: const Text('عميل شبه موجود'),
+            content: Text(
+                'فيه عميل اسمه «${dup.first.name}» بنفس الاسم أو الرقم. تكمل إضافة عميل جديد؟'),
+            actions: [
+              TextButton(
+                  onPressed: () => Navigator.pop(context, false),
+                  child: const Text('لا، ارجع')),
+              FilledButton(
+                  onPressed: () => Navigator.pop(context, true),
+                  child: const Text('أيوه، كمّل')),
+            ],
+          ),
+        );
+        if (go != true) return;
+      }
+    }
     if (c.business == null) {
       showAppMsg(context, 'لسه مش مربوط بنشاط — ارجع وحاول تاني', error: true);
       return;
@@ -112,7 +140,7 @@ class _State extends ConsumerState<CustomerFormScreen> {
             TextField(
                 controller: name,
                 decoration:
-                    const InputDecoration(labelText: 'اسم العميل / المحل')),
+                    const InputDecoration(labelText: 'اسم العميل / المحل', helperText: 'الاسم بس يكفي — الباقي اختياري وتقدر تكمله بعدين')),
             const SizedBox(height: 12),
             TextField(
                 controller: phone,
@@ -120,6 +148,15 @@ class _State extends ConsumerState<CustomerFormScreen> {
                 decoration: const InputDecoration(
                     labelText: 'رقم التليفون (اتصال/واتساب)')),
             const SizedBox(height: 12),
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: TextButton.icon(
+                onPressed: () =>
+                    setState(() => whatsapp.text = phone.text.trim()),
+                icon: const Icon(Icons.copy_outlined, size: 18),
+                label: const Text('الواتساب نفس رقم التليفون'),
+              ),
+            ),
             TextField(
                 controller: whatsapp,
                 keyboardType: TextInputType.phone,

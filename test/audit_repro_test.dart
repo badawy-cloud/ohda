@@ -83,6 +83,8 @@ void main() {
       await settle(tester);
       expect(find.byIcon(Icons.add), findsWidgets);
       if (role != Role.rep) return;
+      await tester.ensureVisible(find.byIcon(Icons.add).first);
+      await settle(tester);
       await tester.tap(find.byIcon(Icons.add).first);
       await settle(tester);
       expect(find.text('مراجعة وتأكيد'), findsOneWidget);

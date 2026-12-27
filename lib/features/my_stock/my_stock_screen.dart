@@ -14,11 +14,17 @@ import '../../models.dart';
 import '../../screens.dart' show CreateLoadPage;
 import '../../shared_widgets/app_widgets.dart';
 
-class MyStockScreen extends ConsumerWidget {
+class MyStockScreen extends ConsumerStatefulWidget {
   const MyStockScreen({super.key});
-
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<MyStockScreen> createState() => _MyStockState();
+}
+
+class _MyStockState extends ConsumerState<MyStockScreen> {
+  String query = '';
+  String filter = 'all'; // all | low | empty
+  @override
+  Widget build(BuildContext context) {
     final c = ref.watch(appControllerProvider);
     final repId = c.me?.userId ?? '';
     final pendingLoads =
@@ -128,12 +134,58 @@ class MyStockScreen extends ConsumerWidget {
                 icon: Icons.local_shipping_outlined,
                 title: 'العربية فاضية',
                 subtitle: 'لما المدير يحمّلك هتظهر عهدتك هنا.')
-          else
-            for (var i = 0; i < c.activeProducts.length; i++) ...[
-              _StockTile(product: c.activeProducts[i], repId: repId)
-                  .staggerIn(i),
-              const SizedBox(height: 10),
-            ],
+          else ...[
+            TextField(
+              onChanged: (v) => setState(() => query = v),
+              decoration: const InputDecoration(
+                hintText: 'دوّر في عهدتك بالاسم أو الكود',
+                prefixIcon: Icon(Icons.search),
+              ),
+            ),
+            const SizedBox(height: 10),
+            Wrap(spacing: 8, children: [
+              for (final (key, label) in [
+                ('all', 'الكل'),
+                ('low', 'قرب يخلص'),
+                ('empty', 'فاضي'),
+              ])
+                ChoiceChip(
+                  label: Text(label),
+                  selected: filter == key,
+                  onSelected: (_) => setState(() => filter = key),
+                ),
+            ]),
+            const SizedBox(height: 6),
+            const Text('دوس على أي صنف للجرد: عدّ اللي في العربية فعليًا وهيبان الفرق.',
+                style: TextStyle(fontSize: 12.5)),
+            const SizedBox(height: 10),
+            Builder(builder: (context) {
+              final list = c.activeProducts.where((pr) {
+                if (!pr.matches(query)) return false;
+                final a = c.availablePieces(repId, pr.id);
+                return switch (filter) {
+                  'low' => a > 0 && a <= 5,
+                  'empty' => a <= 0,
+                  _ => true,
+                };
+              }).toList()
+                ..sort((a, b) => c
+                    .availablePieces(repId, a.id)
+                    .compareTo(c.availablePieces(repId, b.id)));
+              if (list.isEmpty) {
+                return const EmptyView(
+                    icon: Icons.search_off_outlined,
+                    title: 'مفيش أصناف مطابقة',
+                    subtitle: 'جرّب كلمة تانية أو غيّر الفلتر.');
+              }
+              return Column(children: [
+                for (var i = 0; i < list.length; i++) ...[
+                  _StockTile(product: list[i], repId: repId).staggerIn(i),
+                  const SizedBox(height: 10),
+                ],
+              ]);
+            }),
+          ],
         ],
       ),
     );
@@ -242,8 +294,60 @@ class _StockTile extends ConsumerWidget {
     final balance = c.balance(repId, product.id);
     final available = c.availablePieces(repId, product.id);
     final units = c.unitsFor(product);
-    final low = available <= 2;
+    final low = available <= 5;
     return Card(
+      child: InkWell(
+        borderRadius: BorderRadius.circular(16),
+        onTap: () async {
+          final ctrl = TextEditingController(text: '$available');
+          final counted = await showDialog<int>(
+            context: context,
+            builder: (_) => AlertDialog(
+              title: Text('جرد — ${product.name}'),
+              content: Column(mainAxisSize: MainAxisSize.min, children: [
+                Text('المسجل في التطبيق: $available قطعة'),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: ctrl,
+                  keyboardType: TextInputType.number,
+                  autofocus: true,
+                  decoration:
+                      const InputDecoration(labelText: 'العدد الفعلي في العربية'),
+                ),
+              ]),
+              actions: [
+                TextButton(
+                    onPressed: () => Navigator.pop(context),
+                    child: const Text('إلغاء')),
+                FilledButton(
+                    onPressed: () =>
+                        Navigator.pop(context, int.tryParse(ctrl.text.trim())),
+                    child: const Text('قارن')),
+              ],
+            ),
+          );
+          if (counted == null || !context.mounted) return;
+          final diff = counted - available;
+          if (diff == 0) {
+            showAppMsg(context, 'الجرد مظبوط ✅ العدد مطابق للتطبيق');
+          } else if (diff < 0) {
+            final err = await c.createStockAlert(
+              product: product,
+              quantityLeftPieces: counted,
+              note:
+                  'فرق جرد: المسجل $available والفعلي $counted (ناقص ${-diff})',
+            );
+            if (context.mounted) {
+              showAppMsg(
+                  context,
+                  err ?? 'فيه نقص ${-diff} قطعة — اتبعت تنبيه للمدير بالفرق',
+                  error: err != null);
+            }
+          } else {
+            showAppMsg(context,
+                'الفعلي أكتر من المسجل بـ$diff قطعة — راجع التحميلات مع المدير');
+          }
+        },
       child: Padding(
         padding: const EdgeInsetsDirectional.fromSTEB(16, 14, 12, 14),
         child: Row(
@@ -307,6 +411,7 @@ class _StockTile extends ConsumerWidget {
               ],
             ),
           ],
+        ),
         ),
       ),
     );

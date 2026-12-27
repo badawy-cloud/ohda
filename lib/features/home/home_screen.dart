@@ -16,6 +16,7 @@ import '../../models.dart' show LoadStatus;
 import '../../shared_widgets/app_widgets.dart';
 import '../expenses/expenses_screen.dart';
 import '../orders/create_delivery_screen.dart';
+import '../customers/customer_form_screen.dart';
 import '../orders/new_order_screen.dart';
 
 class HomeScreen extends ConsumerWidget {
@@ -184,7 +185,15 @@ class HomeScreen extends ConsumerWidget {
 
   /// فاتورة بيع للمندوب: اختار العميل من خط السير ثم افتح البيع.
   Future<void> _saleInvoice(BuildContext context, WidgetRef ref) async {
-    final route = ref.read(routeCustomersProvider);
+    final c0 = ref.read(appControllerProvider);
+    final freqC = <String, int>{};
+    for (final o in c0.orders) {
+      if (o.status != 'cancelled') {
+        freqC[o.customerId] = (freqC[o.customerId] ?? 0) + 1;
+      }
+    }
+    final route = [...ref.read(routeCustomersProvider)]
+      ..sort((a, b) => (freqC[b.id] ?? 0).compareTo(freqC[a.id] ?? 0));
     if (route.isEmpty) {
       onTab(1);
       return;
@@ -202,6 +211,12 @@ class HomeScreen extends ConsumerWidget {
             const SizedBox(height: 12),
             SheetPickerList(
               children: [
+                ListTile(
+                  leading: const Icon(Icons.person_add_alt_outlined),
+                  title: const Text('عميل جديد سريع'),
+                  subtitle: const Text('الاسم بس يكفي، وكمل البيع على طول'),
+                  onTap: () => Navigator.pop(context, 'new-customer'),
+                ),
                 for (final cu in route)
                   ListTile(
                     leading: const Icon(Icons.storefront_outlined),
@@ -215,10 +230,21 @@ class HomeScreen extends ConsumerWidget {
         ),
       ),
     );
-    if (picked != null && context.mounted) {
-      Navigator.push(
-          context, sharedAxisRoute(NewOrderScreen(customer: picked)));
+    if (!context.mounted || picked == null) return;
+    if (picked == 'new-customer') {
+      final before = ref.read(appControllerProvider).customers.length;
+      await Navigator.push(
+          context, sharedAxisRoute(const CustomerFormScreen()));
+      if (!context.mounted) return;
+      final all = ref.read(appControllerProvider).customers;
+      if (all.length > before) {
+        Navigator.push(
+            context, sharedAxisRoute(NewOrderScreen(customer: all.last)));
+      }
+      return;
     }
+    Navigator.push(
+        context, sharedAxisRoute(NewOrderScreen(customer: picked)));
   }
 }
 

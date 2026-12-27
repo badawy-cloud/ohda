@@ -51,8 +51,22 @@ class _State extends ConsumerState<NewOrderScreen> {
       );
     }
 
+    // الأكثر بيعًا لهذا العميل أولًا، ثم المتاح في العربية، ثم الكود.
+    final freq = <String, int>{};
+    for (final o in c.orders) {
+      if (o.status == 'cancelled') continue;
+      final weight = o.customerId == widget.customer.id ? 3 : 1;
+      for (final it in o.items) {
+        freq[it.productId] = (freq[it.productId] ?? 0) + weight;
+      }
+    }
+    final avail0 = c.availablePiecesMap(repId);
     final products = c.activeProducts.where((p) => p.matches(query)).toList()
       ..sort((a, b) {
+        final fa = freq[a.id] ?? 0, fb = freq[b.id] ?? 0;
+        if (fa != fb) return fb.compareTo(fa);
+        final aa = (avail0[a.id] ?? 0) > 0, ab = (avail0[b.id] ?? 0) > 0;
+        if (aa != ab) return aa ? -1 : 1;
         if (a.id == c.lastProductId) return -1;
         if (b.id == c.lastProductId) return 1;
         return (a.code ?? '').compareTo(b.code ?? '');
@@ -383,6 +397,36 @@ class _ProductOrderTile extends ConsumerWidget {
                           ?.copyWith(fontWeight: FontWeight.w800)),
               ],
             ),
+            if (maxQty > 1) ...[
+              const SizedBox(height: 8),
+              Wrap(spacing: 8, children: [
+                for (final step in [5, 10])
+                  ActionChip(
+                    label: Text('+$step'),
+                    onPressed: qty >= maxQty
+                        ? null
+                        : () => ref
+                            .read(cartProvider(customerId).notifier)
+                            .setQty(product.id, unit.id,
+                                (qty + step).clamp(0, maxQty)),
+                  ),
+                ActionChip(
+                  label: const Text('الكل'),
+                  onPressed: qty >= maxQty
+                      ? null
+                      : () => ref
+                          .read(cartProvider(customerId).notifier)
+                          .setQty(product.id, unit.id, maxQty),
+                ),
+                if (qty > 0)
+                  ActionChip(
+                    label: const Text('تصفير'),
+                    onPressed: () => ref
+                        .read(cartProvider(customerId).notifier)
+                        .setQty(product.id, unit.id, 0),
+                  ),
+              ]),
+            ],
             if (qty > 0 && unit.piecesPerUnit != 1)
               Padding(
                 padding: const EdgeInsetsDirectional.only(top: 6),
