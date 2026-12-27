@@ -374,6 +374,15 @@ class _StockTile extends ConsumerWidget {
                         ),
                     ],
                   ),
+                  const SizedBox(height: 10),
+                  LimitMeter(
+                    fraction: available <= 0 ? 0 : (available / 50).clamp(0.04, 1.0),
+                    label: available <= 0
+                        ? 'فاضي — محتاج تحميل'
+                        : low
+                            ? 'قرب يخلص — $available قطعة بس'
+                            : 'المخزون كويس',
+                  ),
                   if (balance != available)
                     Text(
                         'منها ${fmtQty2(balance - available)} قطعة محجوزة بطلبات لسه ما اتزامنتش',

@@ -785,3 +785,76 @@ class OptimisticStatusBar extends StatelessWidget {
     );
   }
 }
+
+/// شريط حدّ متحرك (إلهام BoardUI limits card، معاد بناؤه Flutter):
+/// يوضح النسبة واللون بيتحول كحلي -> دهبي -> أحمر قرب النفاد.
+class LimitMeter extends StatelessWidget {
+  final double fraction; // 0..1
+  final String label;
+  const LimitMeter({super.key, required this.fraction, required this.label});
+  @override
+  Widget build(BuildContext context) {
+    final f = fraction.clamp(0.0, 1.0);
+    final color = f <= 0.15
+        ? AppColors.danger
+        : f <= 0.4
+            ? AppColors.amber
+            : AppColors.navy;
+    return Semantics(
+      label: label,
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        ClipRRect(
+          borderRadius: BorderRadius.circular(999),
+          child: TweenAnimationBuilder<double>(
+            tween: Tween(begin: 0, end: f),
+            duration: const Duration(milliseconds: 650),
+            curve: Curves.easeOutCubic,
+            builder: (context, v, child) => LinearProgressIndicator(
+              value: v,
+              minHeight: 8,
+              backgroundColor: color.withValues(alpha: 0.12),
+              valueColor: AlwaysStoppedAnimation(color),
+            ),
+          ),
+        ),
+        const SizedBox(height: 4),
+        Text(label,
+            style: TextStyle(
+                color: color, fontWeight: FontWeight.w700, fontSize: 12)),
+      ]),
+    );
+  }
+}
+
+/// ضغطة بنابض واهتزاز (إلهام Bencho micro-interactions).
+class PressableScale extends StatefulWidget {
+  final Widget child;
+  final VoidCallback? onTap;
+  const PressableScale({super.key, required this.child, this.onTap});
+  @override
+  State<PressableScale> createState() => _PressableScaleState();
+}
+
+class _PressableScaleState extends State<PressableScale> {
+  bool _down = false;
+  @override
+  Widget build(BuildContext context) => GestureDetector(
+        onTapDown: widget.onTap == null
+            ? null
+            : (_) => setState(() => _down = true),
+        onTapCancel: () => setState(() => _down = false),
+        onTapUp: widget.onTap == null
+            ? null
+            : (_) {
+                setState(() => _down = false);
+                HapticFeedback.selectionClick();
+                widget.onTap!();
+              },
+        child: AnimatedScale(
+          scale: _down ? 0.97 : 1,
+          duration: const Duration(milliseconds: 140),
+          curve: Curves.easeOutBack,
+          child: widget.child,
+        ),
+      );
+}
