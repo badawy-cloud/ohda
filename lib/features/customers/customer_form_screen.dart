@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/constants/app_constants.dart';
 import '../../core/services/providers.dart';
+import '../../core/utils/arabic_search.dart';
 import '../../core/utils/money.dart';
 import '../../core/utils/responsive.dart';
 import '../../data/models/customer.dart';
@@ -107,7 +108,7 @@ class _State extends ConsumerState<CustomerFormScreen> {
       whatsapp: whatsapp.text.trim().isEmpty ? null : whatsapp.text.trim(),
       address: address.text.trim().isEmpty ? null : address.text.trim(),
       currentDebtPiasters: existing?.currentDebtPiasters ?? 0,
-      routeOrder: int.tryParse(routeOrder.text.trim()) ?? 0,
+      routeOrder: parseArabicInt(routeOrder.text) ?? 0,
       assignedRepId: repId,
       active: active,
       createdBy: existing?.createdBy,

@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 
 import 'core/constants/app_constants.dart';
+import 'core/utils/arabic_search.dart';
 import 'core/utils/money.dart';
 import 'models.dart';
 import 'store.dart';
@@ -2937,7 +2938,7 @@ class _ManualItemRow {
   }
 
   int get lineTotal {
-    final q = double.tryParse(qty.text.replaceAll(',', '.')) ?? 0;
+    final q = parseArabicDouble(qty.text) ?? 0;
     final pr = parsePiasters(price.text) ?? 0;
     return (q * pr).round();
   }
@@ -3149,7 +3150,7 @@ class _AddInvoicePageState extends State<AddInvoicePage> {
                     {
                       'description': r.desc.text.trim(),
                       'quantity':
-                          double.tryParse(r.qty.text.replaceAll(',', '.')) ?? 1,
+                          parseArabicDouble(r.qty.text) ?? 1,
                       'unit_price_piasters': parsePiasters(r.price.text) ?? 0,
                       'line_total_piasters': r.lineTotal,
                     },

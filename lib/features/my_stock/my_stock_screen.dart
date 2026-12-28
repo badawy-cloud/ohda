@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/constants/app_constants.dart';
 import '../../core/services/providers.dart';
+import '../../core/utils/arabic_search.dart';
 import '../../core/utils/formatters.dart';
 import '../../core/utils/responsive.dart';
 import '../../models.dart';
@@ -321,7 +322,7 @@ class _StockTile extends ConsumerWidget {
                     child: const Text('إلغاء')),
                 FilledButton(
                     onPressed: () =>
-                        Navigator.pop(context, int.tryParse(ctrl.text.trim())),
+                        Navigator.pop(context, parseArabicInt(ctrl.text)),
                     child: const Text('قارن')),
               ],
             ),

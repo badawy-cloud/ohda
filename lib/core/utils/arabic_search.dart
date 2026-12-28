@@ -40,3 +40,32 @@ bool arabicSearchMatches(String text, String query) {
   String compact(String s) => s.replaceAll(RegExp(r'[\s\-()]'), '');
   return compact(t).contains(compact(q));
 }
+
+/// تحويل الأرقام العربية (٠١٢) والفارسية (۰۱۲) لأرقام عادية،
+/// والفاصلة العشرية العربية (٫) لنقطة — عشان خانات الكمية تقبل
+/// اللي المندوب بيكتبه بلوحة مفاتيح عربية زي خانات الفلوس بالظبط.
+String normalizeArabicDigits(String value) {
+  final buffer = StringBuffer();
+  for (final rune in value.trim().runes) {
+    if (rune >= 0x0660 && rune <= 0x0669) {
+      buffer.writeCharCode(0x30 + rune - 0x0660);
+    } else if (rune >= 0x06F0 && rune <= 0x06F9) {
+      buffer.writeCharCode(0x30 + rune - 0x06F0);
+    } else if (rune == 0x066B) {
+      buffer.write('.');
+    } else if (rune == 0x066C || rune == 0x20) {
+      continue; // فاصلة آلاف أو مسافة
+    } else {
+      buffer.writeCharCode(rune);
+    }
+  }
+  return buffer.toString();
+}
+
+/// عدد صحيح كتبه المستخدم بأي أرقام (٥٠٠ = 500)، أو null لو مش رقم.
+int? parseArabicInt(String value) =>
+    int.tryParse(normalizeArabicDigits(value));
+
+/// عدد عشري كتبه المستخدم بأي أرقام وفاصلة (٢٫٥ أو 2,5 = 2.5).
+double? parseArabicDouble(String value) =>
+    double.tryParse(normalizeArabicDigits(value).replaceAll(',', '.'));

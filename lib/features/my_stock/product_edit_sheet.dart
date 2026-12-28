@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/constants/app_constants.dart';
 import '../../core/services/providers.dart';
+import '../../core/utils/arabic_search.dart';
 import '../../core/utils/money.dart';
 import '../../data/models/catalog.dart';
 import '../../models.dart';
@@ -114,9 +115,9 @@ class _ProductEditSheetState extends ConsumerState<ProductEditSheet> {
     final cartonPrice = _cartonPrice.text.trim().isEmpty
         ? null
         : parsePiasters(_cartonPrice.text);
-    final pieces = int.tryParse(_piecesPerCarton.text.trim());
+    final pieces = parseArabicInt(_piecesPerCarton.text);
     final dozens =
-        double.tryParse(_dozensPerCarton.text.trim().replaceAll(',', '.'));
+        parseArabicDouble(_dozensPerCarton.text);
     String? error;
     if (_name.text.trim().isEmpty) {
       error = 'اكتب اسم المنتج';

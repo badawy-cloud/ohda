@@ -33,6 +33,12 @@ void main() {
     expect(arabicSearchMatches('محل النور المعدنية', 'معدنيه'), isTrue);
     expect(arabicSearchMatches('أحمد', 'محمد'), isFalse);
     expect(arabicSearchMatches('أي نص', '  '), isTrue);
+    // الكميات بالأرقام العربية تتقرأ زي الفلوس
+    expect(parseArabicInt('٥٠٠'), 500);
+    expect(parseArabicInt(' ١٢ '), 12);
+    expect(parseArabicInt('abc'), isNull);
+    expect(parseArabicDouble('٢٫٥'), 2.5);
+    expect(parseArabicDouble('2,5'), 2.5);
   });
 
   test('التحديث الكامل الأحدث له أولوية واضحة', () {
