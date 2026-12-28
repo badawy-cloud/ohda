@@ -69,3 +69,9 @@ int? parseArabicInt(String value) =>
 /// عدد عشري كتبه المستخدم بأي أرقام وفاصلة (٢٫٥ أو 2,5 = 2.5).
 double? parseArabicDouble(String value) =>
     double.tryParse(normalizeArabicDigits(value).replaceAll(',', '.'));
+
+/// أرقام تليفون صافية بأي لوحة مفاتيح (٠١٠… = 010…)، مع إبقاء +
+/// الدولية. للاتصال وواتساب ومقارنة التكرار — من غيرها الرقم العربي
+/// كان بيتمسح كله لأنه مش [0-9].
+String normalizePhoneDigits(String phone) =>
+    normalizeArabicDigits(phone).replaceAll(RegExp(r'[^0-9+]'), '');

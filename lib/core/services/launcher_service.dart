@@ -3,9 +3,10 @@ library;
 
 import 'package:url_launcher/url_launcher.dart';
 
+import '../utils/arabic_search.dart';
+
 abstract final class LauncherService {
-  static String _digits(String phone) =>
-      phone.replaceAll(RegExp(r'[^0-9+]'), '');
+  static String _digits(String phone) => normalizePhoneDigits(phone);
 
   /// رقم مصري محلي (01…) → دولي لواتساب.
   static String whatsAppNumber(String phone) {

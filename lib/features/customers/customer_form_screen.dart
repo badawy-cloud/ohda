@@ -59,11 +59,11 @@ class _State extends ConsumerState<CustomerFormScreen> {
     // تنبيه تكرار: نفس الاسم أو نفس الرقم عند عميل موجود.
     if (widget.customer == null) {
       final n = name.text.trim().toLowerCase();
-      final ph = phone.text.replaceAll(RegExp(r'[^0-9]'), '');
+      final ph = normalizePhoneDigits(phone.text).replaceAll('+', '');
       final dup = c.customers.where((x) =>
           x.name.trim().toLowerCase() == n ||
           (ph.length >= 8 &&
-              (x.phone ?? '').replaceAll(RegExp(r'[^0-9]'), '') == ph));
+              normalizePhoneDigits(x.phone ?? '').replaceAll('+', '') == ph));
       if (dup.isNotEmpty && mounted) {
         final go = await showDialog<bool>(
           context: context,

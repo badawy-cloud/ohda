@@ -39,6 +39,10 @@ void main() {
     expect(parseArabicInt('abc'), isNull);
     expect(parseArabicDouble('٢٫٥'), 2.5);
     expect(parseArabicDouble('2,5'), 2.5);
+    // التليفون بالأرقام العربية يفضل رقمًا للاتصال/واتساب والتكرار
+    expect(normalizePhoneDigits('٠١٠١ ٢٣٤-٥٦٧٨'), '01012345678');
+    expect(normalizePhoneDigits('+٢٠١٠١٢٣٤٥٦٧٨'), '+201012345678');
+    expect(normalizePhoneDigits('01012345678'), '01012345678');
   });
 
   test('التحديث الكامل الأحدث له أولوية واضحة', () {
