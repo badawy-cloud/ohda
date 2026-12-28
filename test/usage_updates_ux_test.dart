@@ -20,6 +20,13 @@ void main() {
     expect(p.matches('p001'), isTrue);
     expect(p.matches('001'), isTrue);
     expect(p.matches('عصير'), isFalse);
+    // بحث عربي متسامح: ة/ه والهمزات والأرقام العربية
+    expect(p.matches('معدنيه'), isTrue);
+    expect(p.matches('٠٠١'), isTrue);
+    const hamza =
+        Product(id: '2', code: 'P-002', name: 'أحمد إبراهيم', unit: 'قطعة');
+    expect(hamza.matches('احمد ابراهيم'), isTrue);
+    expect(hamza.matches('احمد'), isTrue);
   });
 
   test('التحديث الكامل الأحدث له أولوية واضحة', () {

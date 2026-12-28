@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/constants/app_constants.dart';
 import '../../core/services/providers.dart';
+import '../../core/utils/arabic_search.dart';
 import '../../core/utils/responsive.dart';
 import '../../data/models/customer.dart';
 import '../../core/utils/formatters.dart';
@@ -41,11 +42,10 @@ class _State extends ConsumerState<CustomersScreen> {
       if (filter == 'debt' && cu.currentDebtPiasters <= 0) return false;
       if (filter == 'unvisited' && c.visitedToday(cu.id)) return false;
       if (filter == 'visited' && !c.visitedToday(cu.id)) return false;
-      if (query.isEmpty) return true;
-      final q = query.trim();
-      return cu.name.contains(q) ||
-          (cu.phone ?? '').contains(q) ||
-          (cu.address ?? '').contains(q);
+      if (query.trim().isEmpty) return true;
+      return arabicSearchMatches(cu.name, query) ||
+          arabicSearchMatches(cu.phone ?? '', query) ||
+          arabicSearchMatches(cu.address ?? '', query);
     }).toList();
 
     return Stack(

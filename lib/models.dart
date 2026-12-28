@@ -3,6 +3,7 @@ library;
 
 import 'dart:typed_data';
 
+import 'core/utils/arabic_search.dart';
 import 'core/utils/money.dart';
 
 enum Role { supplier, rep }
@@ -184,14 +185,9 @@ class Product {
         'active': active
       };
   String get displayCode => code ?? '—';
-  String get searchText => '$name ${code ?? ''}'.toLowerCase();
-  bool matches(String query) {
-    final q = query.trim().toLowerCase().replaceAll(RegExp(r'[\s-]'), '');
-    if (q.isEmpty) return true;
-    final compact = searchText.replaceAll(RegExp(r'[\s-]'), '');
-    return name.toLowerCase().contains(query.trim().toLowerCase()) ||
-        compact.contains(q);
-  }
+  String get searchText => normalizeArabicSearch('$name ${code ?? ''}');
+  bool matches(String query) =>
+      arabicSearchMatches('$name ${code ?? ''}', query);
 
   Product copyWith(
           {String? name,
