@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/constants/app_constants.dart';
 import '../../core/services/providers.dart';
+import '../../core/utils/arabic_search.dart';
 import '../../core/utils/responsive.dart';
 import '../../shared_widgets/app_widgets.dart';
 
@@ -206,10 +207,10 @@ class _UsageGuideScreenState extends ConsumerState<UsageGuideScreen> {
     final q = _query.trim();
     if (q.isEmpty) return roleSections;
     return roleSections.where((s) {
-      return s.title.contains(q) ||
-          s.audience.contains(q) ||
-          s.steps.any((step) => step.contains(q)) ||
-          (s.tip?.contains(q) ?? false);
+      return arabicSearchMatches(s.title, q) ||
+          arabicSearchMatches(s.audience, q) ||
+          s.steps.any((step) => arabicSearchMatches(step, q)) ||
+          arabicSearchMatches(s.tip ?? '', q);
     }).toList();
   }
 

@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/constants/app_constants.dart';
 import '../../core/services/providers.dart';
+import '../../core/utils/arabic_search.dart';
 import '../../core/utils/formatters.dart';
 import '../../core/utils/responsive.dart';
 import '../../models.dart';
@@ -160,8 +161,8 @@ class _State extends ConsumerState<HistoryScreen> {
     final visibleEntries = entries.where((e) {
       if (filter != 'all' && e.kind != filter) return false;
       if (query.trim().isEmpty) return true;
-      final q = query.trim();
-      return e.title.contains(q) || e.subtitle.contains(q);
+      return arabicSearchMatches(e.title, query) ||
+          arabicSearchMatches(e.subtitle, query);
     }).toList();
     final isToday = sameDay(day, cairoNow());
 

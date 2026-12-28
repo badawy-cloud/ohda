@@ -12,6 +12,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/constants/app_constants.dart';
 import '../../core/services/providers.dart';
+import '../../core/utils/arabic_search.dart';
 import '../../core/utils/responsive.dart';
 import '../../models.dart';
 import '../../shared_widgets/app_widgets.dart';
@@ -71,8 +72,8 @@ class _TeamTabState extends ConsumerState<TeamTab> {
         supers.contains(m.userId) ||
         (m.userId == c.me?.userId && c.isSuperAdmin);
 
-    final q = _query.trim().toLowerCase();
-    bool matches(String text) => q.isEmpty || text.toLowerCase().contains(q);
+    final q = _query.trim();
+    bool matches(String text) => arabicSearchMatches(text, q);
     final members = c.members
         .where((m) => matches(m.displayName) || matches(emailOf(m)))
         .toList()

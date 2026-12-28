@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ohda/core/services/providers.dart';
+import 'package:ohda/core/utils/arabic_search.dart';
 import 'package:ohda/features/help/usage_guide_screen.dart';
 import 'package:ohda/models.dart';
 import 'package:ohda/store.dart';
@@ -27,6 +28,11 @@ void main() {
         Product(id: '2', code: 'P-002', name: 'أحمد إبراهيم', unit: 'قطعة');
     expect(hamza.matches('احمد ابراهيم'), isTrue);
     expect(hamza.matches('احمد'), isTrue);
+    // نفس التطبيع بيخدم بحث السجل والفريق
+    expect(arabicSearchMatches('فاتورة — أحمد إبراهيم', 'احمد'), isTrue);
+    expect(arabicSearchMatches('محل النور المعدنية', 'معدنيه'), isTrue);
+    expect(arabicSearchMatches('أحمد', 'محمد'), isFalse);
+    expect(arabicSearchMatches('أي نص', '  '), isTrue);
   });
 
   test('التحديث الكامل الأحدث له أولوية واضحة', () {
