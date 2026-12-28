@@ -290,7 +290,7 @@ class _State extends ConsumerState<CustomerInvoiceScreen> {
                       'sms:${normalizePhoneDigits(phone)}?body=${Uri.encodeComponent(text)}'));
                   if (mounted) Navigator.pop(context);
                 },
-                icon: const Icon(Icons.sms_outlined),
+                icon: const Icon(Icons.mail_outline),
                 label: const Text('ابعت رسالة SMS'),
               ),
             ],
@@ -442,7 +442,7 @@ class _State extends ConsumerState<CustomerInvoiceScreen> {
                 onChanged: (_) => setState(() {}),
                 decoration: const InputDecoration(
                     labelText: 'رقم التليفون',
-                    prefixIcon: Icon(Icons.phone_outlined)),
+                    prefixIcon: Icon(Icons.call_outlined)),
               ),
               CheckboxListTile(
                 contentPadding: EdgeInsets.zero,
@@ -710,7 +710,7 @@ class _CustomerSheet extends StatelessWidget {
               cell(
                   FilledButton.tonalIcon(
                     onPressed: busy ? null : onChoose,
-                    icon: const Icon(Icons.add_shopping_cart_outlined,
+                    icon: const Icon(Icons.shopping_bag_outlined,
                         size: 18),
                     label: const Text('اختار'),
                   ),
