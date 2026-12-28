@@ -420,7 +420,7 @@ class _ShopInvoiceEditorPageState extends State<ShopInvoiceEditorPage> {
                     }
                     setState(() => sheets.add(_Sheet()));
                   },
-            icon: const Icon(Icons.merge_outlined),
+            icon: const Icon(Icons.receipt_long_outlined),
             label: const Text('ادمج معاها فاتورة جديدة'),
           ),
           const Padding(
