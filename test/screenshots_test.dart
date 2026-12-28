@@ -24,6 +24,7 @@ import 'package:ohda/features/orders/create_delivery_screen.dart';
 import 'package:ohda/features/orders/new_order_screen.dart';
 import 'package:ohda/features/orders/order_detail_screen.dart';
 import 'package:ohda/features/orders/order_summary_screen.dart';
+import 'package:ohda/features/shop_invoices/shop_invoices_screen.dart';
 import 'package:ohda/models.dart';
 import 'package:ohda/screens.dart';
 import 'package:ohda/update_ui.dart';
@@ -155,6 +156,23 @@ void main() {
         AddInvoicePage(c: rep, repId: rep.me!.userId, date: DateTime.now())));
     await shot('42-manual-shop-invoice.png', large);
     await shot('43-manual-shop-invoice-small.png', small);
+
+    await tester.pumpWidget(wrap(rep, ShopInvoicesScreen(c: rep)));
+    await shot('44-shop-invoices-section.png', large);
+
+    await tester.pumpWidget(wrap(
+        rep,
+        ShopInvoiceEditorPage(
+            c: rep, repId: rep.me!.userId, date: DateTime.now())));
+    await shot('45-shop-invoice-sheet.png', large);
+    await tester.tap(find.byType(DropdownButtonFormField<String>));
+    await tester.pump(const Duration(milliseconds: 800));
+    await tester.tap(find.byType(DropdownMenuItem<String>).last);
+    await tester.pump(const Duration(milliseconds: 800));
+    await tester.ensureVisible(find.text('ادمج معاها فاتورة جديدة'));
+    await tester.tap(find.text('ادمج معاها فاتورة جديدة'));
+    await tester.pump(const Duration(milliseconds: 800));
+    await shot('46-shop-invoice-merged.png', large);
 
     final supplier = await demo(Role.supplier);
     rep.me = supplier.me;

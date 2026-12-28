@@ -9,6 +9,7 @@ import 'models.dart';
 import 'store.dart';
 import 'features/help/usage_guide_screen.dart';
 import 'features/my_stock/product_edit_sheet.dart';
+import 'features/shop_invoices/shop_invoices_screen.dart';
 import 'shared_widgets/app_widgets.dart';
 import 'update_ui.dart';
 import 'widgets.dart';
@@ -2137,7 +2138,7 @@ class _DailyPageState extends State<DailyPage> {
                     context,
                     MaterialPageRoute(
                         builder: (_) =>
-                            AddInvoicePage(c: c, repId: rid, date: day))),
+                            ShopInvoiceEditorPage(c: c, repId: rid, date: day))),
                 icon: const Icon(Icons.receipt_outlined),
                 label: const Text('فاتورة'),
               )),

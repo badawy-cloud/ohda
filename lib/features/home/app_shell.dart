@@ -23,6 +23,7 @@ import '../history/history_screen.dart';
 import '../management/business_management_screen.dart';
 import '../my_stock/my_stock_screen.dart';
 import '../orders/delivery_screen.dart';
+import '../shop_invoices/shop_invoices_screen.dart';
 import 'home_screen.dart';
 
 Future<void> confirmSignOut(BuildContext context, AppController c) async {
@@ -314,7 +315,7 @@ class _State extends ConsumerState<AppShell> {
   }
 }
 
-/// المزيد: ستة عناصر لكل دور — إدارة النشاط للمدير/السوبر،
+/// المزيد: عناصر لكل دور — إدارة النشاط للمدير/السوبر،
 /// والمصاريف للمندوب بدلها، وباقي العناصر مشتركة.
 class _MoreScreen extends ConsumerWidget {
   const _MoreScreen();
@@ -364,6 +365,13 @@ class _MoreScreen extends ConsumerWidget {
             ),
             const SizedBox(height: 10),
           ],
+          tile(
+            Icons.receipt_outlined,
+            'فواتير المحل',
+            'فواتير اليوم من حاجات المحل — اكتبها وادمج وسوّيها',
+            ShopInvoicesScreen(c: c),
+          ),
+          const SizedBox(height: 10),
           tile(
             Icons.lock_clock_outlined,
             'إقفال اليوم',

@@ -1,0 +1,100 @@
+// قسم فواتير المحل: ورقة مسطّرة + دمج فاتورة تانية لنفس الشخص.
+import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:ohda/core/theme/app_theme.dart';
+import 'package:ohda/data/local_db/app_database.dart';
+import 'package:ohda/features/shop_invoices/shop_invoices_screen.dart';
+import 'package:ohda/models.dart';
+import 'package:ohda/store.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+Widget wrap(Widget child) => MaterialApp(
+      locale: const Locale('ar'),
+      supportedLocales: const [Locale('ar')],
+      localizationsDelegates: const [
+        GlobalMaterialLocalizations.delegate,
+        GlobalWidgetsLocalizations.delegate,
+        GlobalCupertinoLocalizations.delegate,
+      ],
+      theme: AppTheme.light(),
+      home: child,
+    );
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  testWidgets('merge opens second sheet same customer, combined total saves',
+      (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final c = AppController(database: AppDatabase.memory());
+    await tester.runAsync(() => c.enterDemoForTest(Role.rep));
+    final customer = c.customers.firstWhere(
+        (cu) => cu.active && cu.belongsTo(c.me!.userId),
+        orElse: () => c.customers.first);
+    final movementsBefore = c.movements.length;
+
+    tester.view.physicalSize = const Size(412, 2600);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(wrap(ShopInvoiceEditorPage(
+        c: c, repId: c.me!.userId, date: cairoNow())));
+    await tester.pumpAndSettle();
+
+    // اختيار العميل
+    await tester.tap(find.byType(DropdownButtonFormField<String>));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(customer.name).last);
+    await tester.pumpAndSettle();
+
+    // ورقة 1: صنف × كمية عربية × سعر عربي = ٢ × ٥٠ = 100
+    final fields = find.byType(TextField);
+    await tester.enterText(fields.at(0), 'سكر');
+    await tester.enterText(fields.at(1), '٢');
+    await tester.enterText(fields.at(2), '٥٠');
+    await tester.pump();
+    expect(find.text('100 ج'), findsWidgets);
+
+    // ادمج فاتورة جديدة لنفس الشخص
+    await tester.ensureVisible(find.text('ادمج معاها فاتورة جديدة'));
+    await tester.tap(find.text('ادمج معاها فاتورة جديدة'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('فاتورة محل 2'), findsOneWidget);
+    expect(find.textContaining(customer.name), findsWidgets);
+
+    // ورقة 2 أول سطر: 3 × 10 = 30 → المجمّع 130
+    final fields2 = find.byType(TextField);
+    // 9 حقول ورقة1 (3 سطور × 3) ثم أول سطر ورقة2
+    await tester.ensureVisible(fields2.at(9));
+    await tester.enterText(fields2.at(9), 'شاي');
+    await tester.enterText(fields2.at(10), '3');
+    await tester.enterText(fields2.at(11), '10');
+    await tester.pump();
+    expect(find.text('130 ج'), findsWidgets);
+    expect(find.textContaining('الإجمالي المجمّع'), findsOneWidget);
+
+    await tester.tap(find.text('سجّل الفاتورة'));
+    await tester.pumpAndSettle();
+
+    final inv = c.invoices.first;
+    expect(inv.customerId, customer.id);
+    expect(inv.totalPiasters, 13000);
+    expect(shopInvoiceSheetCount(inv), 2);
+    expect(inv.manualItems.length, 2);
+    expect(inv.isUnsettled, isTrue);
+    expect(c.movements.length, movementsBefore,
+        reason: 'المدمجة لا تخصم عهدة العربية');
+    c.dispose();
+  });
+
+  testWidgets('section lists today invoices with day summary', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final c = AppController(database: AppDatabase.memory());
+    await tester.runAsync(() => c.enterDemoForTest(Role.rep));
+    await tester.pumpWidget(wrap(ShopInvoicesScreen(c: c)));
+    await tester.pumpAndSettle();
+    expect(find.text('فواتير المحل'), findsWidgets);
+    expect(find.text('فاتورة محل جديدة'), findsOneWidget);
+    c.dispose();
+  });
+}
