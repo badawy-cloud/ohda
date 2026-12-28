@@ -16,6 +16,7 @@ import '../../core/utils/responsive.dart';
 import '../../screens.dart' show ClosingPage;
 import '../../shared_widgets/app_widgets.dart';
 import '../../update_ui.dart';
+import '../customer_invoice/customer_invoice_screen.dart';
 import '../customers/customers_screen.dart';
 import '../expenses/expenses_screen.dart';
 import '../help/usage_guide_screen.dart';
@@ -362,6 +363,15 @@ class _MoreScreen extends ConsumerWidget {
                 appBar: AppBar(title: const Text('المصاريف')),
                 body: const ExpensesScreen(),
               ),
+            ),
+            const SizedBox(height: 10),
+          ],
+          if (!c.isManager) ...[
+            tile(
+              Icons.point_of_sale_outlined,
+              'فاتورة زبون',
+              'اختار الزبون والأصناف من العربية وشارك الفاتورة',
+              const CustomerInvoiceScreen(),
             ),
             const SizedBox(height: 10),
           ],

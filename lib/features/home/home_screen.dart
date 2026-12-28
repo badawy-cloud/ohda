@@ -16,8 +16,7 @@ import '../../models.dart' show LoadStatus;
 import '../../shared_widgets/app_widgets.dart';
 import '../expenses/expenses_screen.dart';
 import '../orders/create_delivery_screen.dart';
-import '../customers/customer_form_screen.dart';
-import '../orders/new_order_screen.dart';
+import '../customer_invoice/customer_invoice_screen.dart';
 
 class HomeScreen extends ConsumerWidget {
   /// تنقّل بين تبويبات الهيكل: 1 عملاء، 2 عهدة، 3 سجل، 4 المزيد
@@ -149,7 +148,7 @@ class HomeScreen extends ConsumerWidget {
               height: 58,
               child: c.isRepRole
                   ? FilledButton.icon(
-                      onPressed: () => _saleInvoice(context, ref),
+                      onPressed: () => Navigator.push(context, sharedAxisRoute(const CustomerInvoiceScreen())),
                       icon: const Icon(Icons.point_of_sale_outlined),
                       label: const Text('فاتورة بيع'),
                     )
@@ -183,69 +182,6 @@ class HomeScreen extends ConsumerWidget {
     );
   }
 
-  /// فاتورة بيع للمندوب: اختار العميل من خط السير ثم افتح البيع.
-  Future<void> _saleInvoice(BuildContext context, WidgetRef ref) async {
-    final c0 = ref.read(appControllerProvider);
-    final freqC = <String, int>{};
-    for (final o in c0.orders) {
-      if (o.status != 'cancelled') {
-        freqC[o.customerId] = (freqC[o.customerId] ?? 0) + 1;
-      }
-    }
-    final route = [...ref.read(routeCustomersProvider)]
-      ..sort((a, b) => (freqC[b.id] ?? 0).compareTo(freqC[a.id] ?? 0));
-    if (route.isEmpty) {
-      onTab(1);
-      return;
-    }
-    final picked = await showAppSheet<dynamic>(
-      context,
-      Padding(
-        padding: const EdgeInsetsDirectional.fromSTEB(20, 8, 20, 20),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text('فاتورة بيع — اختار العميل',
-                style: Theme.of(context).textTheme.titleLarge),
-            const SizedBox(height: 12),
-            SheetPickerList(
-              children: [
-                ListTile(
-                  leading: const Icon(Icons.add_circle_outline),
-                  title: const Text('عميل جديد سريع'),
-                  subtitle: const Text('الاسم بس يكفي، وكمل البيع على طول'),
-                  onTap: () => Navigator.pop(context, 'new-customer'),
-                ),
-                for (final cu in route)
-                  ListTile(
-                    leading: const Icon(Icons.storefront_outlined),
-                    title: Text(cu.name),
-                    trailing: DebtChip(debt: cu.currentDebtPiasters),
-                    onTap: () => Navigator.pop(context, cu),
-                  ),
-              ],
-            ),
-          ],
-        ),
-      ),
-    );
-    if (!context.mounted || picked == null) return;
-    if (picked == 'new-customer') {
-      final before = ref.read(appControllerProvider).customers.length;
-      await Navigator.push(
-          context, sharedAxisRoute(const CustomerFormScreen()));
-      if (!context.mounted) return;
-      final all = ref.read(appControllerProvider).customers;
-      if (all.length > before) {
-        Navigator.push(
-            context, sharedAxisRoute(NewOrderScreen(customer: all.last)));
-      }
-      return;
-    }
-    Navigator.push(
-        context, sharedAxisRoute(NewOrderScreen(customer: picked)));
-  }
 }
 
 class _SummaryTile extends StatelessWidget {

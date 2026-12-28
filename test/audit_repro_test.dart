@@ -10,7 +10,6 @@ import 'package:ohda/data/local_db/app_database.dart';
 import 'package:ohda/features/home/app_shell.dart';
 import 'package:ohda/core/utils/money.dart';
 import 'package:ohda/features/customers/customer_form_screen.dart';
-import 'package:ohda/features/orders/new_order_screen.dart';
 import 'package:ohda/models.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -64,39 +63,28 @@ void main() {
       expect(find.text('فاتورة بيع'), findsWidgets);
       await tester.tap(find.text('فاتورة بيع').first);
       await settle(tester);
-      expect(find.textContaining('اختار العميل'), findsOneWidget);
+      expect(find.text('فاتورة زبون'), findsWidgets);
       await tester.tap(find.text('سوبر ماركت السلام').last);
       await settle(tester);
       expect(tester.takeException(), isNull);
-      expect(find.textContaining('طلب —'), findsOneWidget);
-      if (role != Role.rep) {
-        expect(find.textContaining('مفيش عهدة على حسابك'), findsOneWidget);
-      }
-      final scrollables = tester
-          .stateList<ScrollableState>(find.descendant(
-              of: find.byType(NewOrderScreen),
-              matching: find.byType(Scrollable)))
-          .where((s) => s.position.maxScrollExtent > 0)
-          .toList();
-      expect(scrollables, isNotEmpty);
-      scrollables.first.position.jumpTo(500);
+      await tester.ensureVisible(find.text('اختار'));
       await settle(tester);
-      expect(find.byIcon(Icons.add), findsWidgets);
-      if (role != Role.rep) return;
-      await tester.ensureVisible(find.byIcon(Icons.add).first);
+      await tester.tap(find.text('اختار'));
       await settle(tester);
-      await tester.tap(find.byIcon(Icons.add).first);
+      expect(find.text('اختار من منتجات العربية'), findsOneWidget);
+      await tester.tap(find.textContaining('في العربية').first);
       await settle(tester);
-      expect(find.text('مراجعة وتأكيد'), findsOneWidget);
-      await tester.tap(find.text('مراجعة وتأكيد'));
+      await tester.tap(find.text('تم — حطها في الفاتورة'));
       await settle(tester);
       expect(tester.takeException(), isNull);
-      expect(find.text('تأكيد الطلب'), findsOneWidget);
       final before = c.orders.length;
-      await tester.tap(find.text('تأكيد الطلب'));
+      await tester.tap(find.text('احفظ الفاتورة'));
       await settle(tester);
       expect(tester.takeException(), isNull);
       expect(c.orders.length, before + 1);
+      expect(find.text('شارك الفاتورة'), findsOneWidget);
+      await tester.tap(find.text('من غير مشاركة'));
+      await settle(tester);
     });
   }
 

@@ -17,7 +17,7 @@ import '../../shared_widgets/app_widgets.dart';
 import '../history/ledger_screen.dart';
 import '../orders/create_delivery_screen.dart';
 import '../orders/edit_order_screen.dart';
-import '../orders/new_order_screen.dart';
+import '../customer_invoice/customer_invoice_screen.dart';
 import '../orders/order_detail_screen.dart';
 import 'customer_actions.dart';
 import 'customer_form_screen.dart';
@@ -98,7 +98,7 @@ class CustomerDetailScreen extends ConsumerWidget {
                           onPressed: () => Navigator.push(
                               context,
                               sharedAxisRoute(
-                                  NewOrderScreen(customer: customer))),
+                                  CustomerInvoiceScreen(initialCustomer: customer))),
                           icon: const Icon(Icons.shopping_bag_outlined),
                           label: const Text('بدء طلب'),
                         ),

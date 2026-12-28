@@ -13,7 +13,7 @@ import '../../data/models/customer.dart';
 import '../../core/utils/formatters.dart';
 import '../../shared_widgets/app_widgets.dart';
 import '../../shared_widgets/horizontal_filter_row.dart';
-import '../orders/new_order_screen.dart';
+import '../customer_invoice/customer_invoice_screen.dart';
 import 'customer_actions.dart';
 import 'customer_detail_screen.dart';
 import 'customer_form_screen.dart';
@@ -252,7 +252,7 @@ class CustomerTile extends ConsumerWidget {
                   if (c.isRepRole)
                     FilledButton.tonalIcon(
                       onPressed: () => Navigator.push(context,
-                          sharedAxisRoute(NewOrderScreen(customer: customer))),
+                          sharedAxisRoute(CustomerInvoiceScreen(initialCustomer: customer))),
                       icon: const Icon(Icons.shopping_bag_outlined, size: 18),
                       label: const Text('طلب سريع'),
                       style: FilledButton.styleFrom(

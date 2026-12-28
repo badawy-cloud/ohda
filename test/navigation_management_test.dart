@@ -196,15 +196,23 @@ void main() {
     expect(find.text('إدارة النشاط'), findsNothing);
     for (final label in [
       'المصاريف',
+      'فاتورة زبون',
+      'فواتير المحل',
       'إقفال اليوم',
       'طريقة الاستخدام',
       'التحديثات',
       'صوت بيع الفاتورة',
-      'تسجيل خروج'
     ]) {
+      await tester.scrollUntilVisible(find.text(label).first, 200,
+          scrollable: find.byType(Scrollable).last);
       expect(find.text(label), findsWidgets, reason: label);
     }
+    await tester.scrollUntilVisible(find.text('تسجيل خروج'), 200,
+        scrollable: find.byType(Scrollable).last);
+    expect(find.text('تسجيل خروج'), findsWidgets);
     // ومدخل ثانٍ من «المزيد» بدل إدارة النشاط المخفية عنه.
+    await tester.drag(find.byType(Scrollable).last, const Offset(0, 900));
+    await settle(tester);
     await tester.tap(find.text('المصاريف').first);
     await settle(tester);
     expect(find.text('مصروف جديد'), findsOneWidget);

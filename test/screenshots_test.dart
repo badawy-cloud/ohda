@@ -12,6 +12,7 @@ import 'package:ohda/core/services/providers.dart';
 import 'package:ohda/core/theme/app_theme.dart';
 import 'package:ohda/data/local_db/app_database.dart';
 import 'package:ohda/features/auth/auth_screen.dart';
+import 'package:ohda/features/customer_invoice/customer_invoice_screen.dart';
 import 'package:ohda/features/customers/customer_form_screen.dart';
 import 'package:ohda/features/customers/customers_screen.dart';
 import 'package:ohda/features/help/usage_guide_screen.dart';
@@ -173,6 +174,26 @@ void main() {
     await tester.tap(find.text('ادمج معاها فاتورة جديدة'));
     await tester.pump(const Duration(milliseconds: 800));
     await shot('46-shop-invoice-merged.png', large);
+
+    await tester.pumpWidget(wrap(rep, const CustomerInvoiceScreen()));
+    await tester.tap(find.text('زبون جديد — سجّله'));
+    await shot('47-customer-invoice-new-customer.png', large);
+    final ciFields = find.byType(TextField);
+    await tester.enterText(ciFields.at(1), 'محل النور');
+    await tester.enterText(ciFields.at(2), '01001234567');
+    await tester.tap(find.text('سجّل الزبون في قاعدة البيانات'));
+    await tester.pump(const Duration(milliseconds: 800));
+    await tester.ensureVisible(find.text('اختار'));
+    await tester.tap(find.text('اختار'));
+    await shot('48-customer-invoice-choose-product.png', large);
+    await tester.tap(find.textContaining('في العربية').first);
+    await tester.pump(const Duration(milliseconds: 800));
+    await tester.tap(find.text('تم — حطها في الفاتورة'));
+    await shot('49-customer-invoice-sheet.png', large);
+    await tester.tap(find.text('احفظ الفاتورة'));
+    await shot('50-customer-invoice-share.png', large);
+    await tester.tap(find.text('من غير مشاركة'));
+    await tester.pump(const Duration(milliseconds: 800));
 
     final supplier = await demo(Role.supplier);
     rep.me = supplier.me;
