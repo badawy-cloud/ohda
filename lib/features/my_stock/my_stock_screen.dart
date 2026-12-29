@@ -301,6 +301,7 @@ class _StockTile extends ConsumerWidget {
         borderRadius: BorderRadius.circular(16),
         onTap: () async {
           final ctrl = TextEditingController(text: '$available');
+          var cancelled = false;
           final counted = await showDialog<int>(
             context: context,
             builder: (_) => AlertDialog(
@@ -318,16 +319,26 @@ class _StockTile extends ConsumerWidget {
               ]),
               actions: [
                 TextButton(
-                    onPressed: () => Navigator.pop(context),
+                    onPressed: () {
+                      cancelled = true;
+                      Navigator.pop(context);
+                    },
                     child: const Text('إلغاء')),
                 FilledButton(
                     onPressed: () =>
-                        Navigator.pop(context, parseArabicInt(ctrl.text)),
+                        Navigator.pop(context, parseStockCount(ctrl.text)),
                     child: const Text('قارن')),
               ],
             ),
           );
-          if (counted == null || !context.mounted) return;
+          if (!context.mounted) return;
+          if (counted == null) {
+            if (!cancelled) {
+              showAppMsg(context, 'اكتب العدد الفعلي رقمًا صحيحًا صفر أو أكتر',
+                  error: true);
+            }
+            return;
+          }
           final diff = counted - available;
           if (diff == 0) {
             showAppMsg(context, 'الجرد مظبوط ✅ العدد مطابق للتطبيق');

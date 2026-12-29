@@ -68,6 +68,14 @@ String normalizeArabicDigits(String value) {
 int? parseArabicInt(String value) =>
     int.tryParse(normalizeArabicDigits(value));
 
+/// عدد فعلي في جرد العربية: صفر أو أكتر بس — السالب أو المكتوب
+/// غلط (٥أ) = null، عشان ما يتبعتش تنبيه نقص بعدد سالب للمدير
+/// ولا يقفل الجرد بصمت والمندوب فاكر إنه اتقارن.
+int? parseStockCount(String value) {
+  final parsed = parseArabicInt(value);
+  return parsed != null && parsed >= 0 ? parsed : null;
+}
+
 /// ترتيب العميل في خط السير: فاضي = صفر، ومكتوب غلط (٣أ أو 1.5)
 /// أو سالب = null — عشان ما يتحولش لصفر بصمت والعميل يطلع أول
 /// الخط وهو كان في آخره.
