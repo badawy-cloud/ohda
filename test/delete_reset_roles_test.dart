@@ -57,7 +57,11 @@ void main() {
     c.isSuperAdmin = true;
     await tester.pumpWidget(wrap(c, AdminPage(c: c)));
     await tester.pump(const Duration(milliseconds: 300));
-    await tester.scrollUntilVisible(find.text('تصفير العملاء'), 300);
+    tester.view.physicalSize = const Size(390, 3000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(wrap(c, AdminPage(c: c)));
+    await tester.pump(const Duration(milliseconds: 300));
     for (final label in [
       'تصفير العملاء',
       'تصفير السجلات والفواتير',
