@@ -58,6 +58,19 @@ jobs:
           order by created desc limit 5;
           """)
           print("pg_net responses:", json.dumps(responses, ensure_ascii=False, default=str))
+          diag = run_query("""
+          select (select count(*) from public.device_tokens) as tokens,
+                 (select count(*) from public.device_tokens where active) as active_tokens,
+                 (select count(*) from public.notification_events) as events,
+                 (select count(*) from public.notification_events where status='pending') as pending,
+                 (select count(*) from public.notification_events where status='sent') as sent,
+                 (select count(*) from public.notification_events where status='failed') as failed,
+                 (select max(updated_at) from public.device_tokens) as last_token,
+                 (select max(created_at) from public.notification_events) as last_event;
+          """)
+          print("diag:", json.dumps(diag, ensure_ascii=False, default=str))
+          errs = run_query("select status, type, left(coalesce(last_error,''),300) as err, attempts, created_at from public.notification_events order by created_at desc limit 10;")
+          print("recent events:", json.dumps(errs, ensure_ascii=False, default=str))
           if not job or job[0].get("schedule") != "* * * * *" or job[0].get("active") is not True:
               raise SystemExit("cron job missing/inactive")
           if not any(r.get("status") == "succeeded" for r in runs):
