@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ohda/core/services/launcher_service.dart';
 import 'package:ohda/core/services/providers.dart';
 import 'package:ohda/core/utils/arabic_search.dart';
 import 'package:ohda/features/help/usage_guide_screen.dart';
@@ -61,6 +62,12 @@ void main() {
     expect(normalizePhoneKey('+٢٠١٠١٢٣٤٥٦٧٨'), '01012345678');
     expect(normalizePhoneKey('01012345678'), '01012345678');
     expect(normalizePhoneKey('01112345678'), isNot('01012345678'));
+    // من غير صفر البداية نفس العميل، وواتساب يفتح على الرقم المصري
+    expect(normalizePhoneKey('1012345678'), '01012345678');
+    expect(normalizePhoneKey('١٠١٢٣٤٥٦٧٨'), '01012345678');
+    expect(LauncherService.whatsAppNumber('1012345678'), '201012345678');
+    expect(LauncherService.whatsAppNumber('01012345678'), '201012345678');
+    expect(LauncherService.whatsAppNumber('+201012345678'), '201012345678');
     // تنبيه تكرار العميل بيقارن الاسم بالتطبيع: همزات وة/ه ومسافات
     expect(normalizeArabicSearch('احمد  ابراهيم'),
         normalizeArabicSearch('أحمد إبراهيم'));

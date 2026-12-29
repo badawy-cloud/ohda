@@ -8,9 +8,11 @@ import '../utils/arabic_search.dart';
 abstract final class LauncherService {
   static String _digits(String phone) => normalizePhoneDigits(phone);
 
-  /// رقم مصري محلي (01…) → دولي لواتساب.
+  /// رقم مصري محلي (01…) → دولي لواتساب. بيعدّي على مفتاح الرقم
+  /// الأول عشان اللي اتكتب من غير صفر البداية (1012345678) ما
+  /// يفتحش واتساب على رقم أجنبي.
   static String whatsAppNumber(String phone) {
-    var d = _digits(phone).replaceAll('+', '');
+    var d = normalizePhoneKey(phone);
     if (d.startsWith('00')) d = d.substring(2);
     if (d.startsWith('0')) d = '20${d.substring(1)}';
     return d;

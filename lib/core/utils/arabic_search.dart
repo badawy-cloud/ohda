@@ -85,14 +85,18 @@ String normalizePhoneDigits(String phone) =>
     normalizeArabicDigits(phone).replaceAll(RegExp(r'[^0-9+]'), '');
 
 /// مفتاح مقارنة رقم التليفون لمنع تكرار العميل: نفس الرقم المصري
-/// مكتوب محلي (010…) أو دولي (+2010… أو 002010…) يبقى مفتاحًا
-/// واحدًا — من غيرها العميل نفسه يتسجل مرتين برقمين شكلهما مختلف.
+/// مكتوب محلي (010…) أو دولي (+2010… أو 002010…) أو من غير صفر
+/// البداية (1012345678) يبقى مفتاحًا واحدًا — من غيرها العميل نفسه
+/// يتسجل مرتين برقمين شكلهما مختلف.
 String normalizePhoneKey(String phone) {
   var digits = normalizePhoneDigits(phone).replaceAll('+', '');
   if (digits.startsWith('0020')) {
     digits = '0${digits.substring(4)}';
   } else if (digits.startsWith('20') && digits.length == 12) {
     digits = '0${digits.substring(2)}';
+  } else if (digits.length == 10 && digits.startsWith('1')) {
+    // موبايل مصري اتكتب من غير صفر البداية: 1012345678 = 01012345678
+    digits = '0$digits';
   }
   return digits;
 }
