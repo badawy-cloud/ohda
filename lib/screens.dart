@@ -2393,6 +2393,65 @@ class AdminPage extends StatelessWidget {
                   ? 'جارٍ التأكيد'
                   : 'سوبر أدمن'),
             )),
+        const SectionTitle('النشاطات'),
+        if (businesses.isEmpty)
+          const EmptyState(
+              icon: Icons.storefront_outlined,
+              title: 'مفيش نشاطات لسه',
+              subtitle: '')
+        else
+          for (final b
+              in {for (final x in businesses) x['id'].toString(): x}.values)
+            Card(
+              child: ListTile(
+                leading: const Icon(Icons.storefront_outlined),
+                title: Text(b['name']?.toString() ?? '',
+                    style: const TextStyle(fontWeight: FontWeight.bold)),
+                subtitle: Text(c.isBusyPrefix(
+                        'admin-admin_set_business_active-${b['id']}')
+                    ? '${b['members_count'] ?? ''} عضو • جارٍ التأكيد'
+                    : '${b['members_count'] ?? ''} عضو • ${b['active'] == false ? 'موقوف' : 'نشط'}'),
+                trailing: Switch(
+                  value: b['active'] != false,
+                  onChanged: c.isBusyPrefix(
+                          'admin-admin_set_business_active-${b['id']}')
+                      ? null
+                      : (v) async {
+                          final err = await c.adminSetBusinessActive(
+                              b['id'].toString(), v);
+                          if (context.mounted) {
+                            showMsg(context,
+                                err ?? (v ? 'اتفعّل النشاط' : 'اتوقف النشاط'),
+                                error: err != null);
+                          }
+                        },
+                ),
+              ),
+            ),
+        const SectionTitle('المستخدمون والصلاحيات'),
+        if (users.isEmpty)
+          const EmptyState(
+              icon: Icons.people_outline, title: 'مفيش مستخدمين', subtitle: '')
+        else
+          for (final u in users) _userTile(context, u),
+        AdminReleasesSection(c: c),
+        const SectionTitle('سجل التدخلات الإدارية'),
+        if (c.auditEntries.isEmpty)
+          const EmptyState(
+              icon: Icons.history,
+              title: 'مفيش تدخلات مسجلة',
+              subtitle: 'كل ترقية أو إيقاف هيتسجل هنا.')
+        else
+          for (final a in c.auditEntries)
+            Card(
+              child: ListTile(
+                leading: const Icon(Icons.history),
+                title: Text(a['action']?.toString() ?? ''),
+                subtitle:
+                    Text('${a['created_at'] ?? ''}\n${a['details'] ?? ''}'),
+                isThreeLine: true,
+              ),
+            ),
         const SectionTitle('تصفير النشاط الحالي'),
         const Card(
           child: ListTile(
@@ -2465,65 +2524,6 @@ class AdminPage extends StatelessWidget {
               ),
             ),
           ),
-        const SectionTitle('النشاطات'),
-        if (businesses.isEmpty)
-          const EmptyState(
-              icon: Icons.storefront_outlined,
-              title: 'مفيش نشاطات لسه',
-              subtitle: '')
-        else
-          for (final b
-              in {for (final x in businesses) x['id'].toString(): x}.values)
-            Card(
-              child: ListTile(
-                leading: const Icon(Icons.storefront_outlined),
-                title: Text(b['name']?.toString() ?? '',
-                    style: const TextStyle(fontWeight: FontWeight.bold)),
-                subtitle: Text(c.isBusyPrefix(
-                        'admin-admin_set_business_active-${b['id']}')
-                    ? '${b['members_count'] ?? ''} عضو • جارٍ التأكيد'
-                    : '${b['members_count'] ?? ''} عضو • ${b['active'] == false ? 'موقوف' : 'نشط'}'),
-                trailing: Switch(
-                  value: b['active'] != false,
-                  onChanged: c.isBusyPrefix(
-                          'admin-admin_set_business_active-${b['id']}')
-                      ? null
-                      : (v) async {
-                          final err = await c.adminSetBusinessActive(
-                              b['id'].toString(), v);
-                          if (context.mounted) {
-                            showMsg(context,
-                                err ?? (v ? 'اتفعّل النشاط' : 'اتوقف النشاط'),
-                                error: err != null);
-                          }
-                        },
-                ),
-              ),
-            ),
-        const SectionTitle('المستخدمون والصلاحيات'),
-        if (users.isEmpty)
-          const EmptyState(
-              icon: Icons.people_outline, title: 'مفيش مستخدمين', subtitle: '')
-        else
-          for (final u in users) _userTile(context, u),
-        AdminReleasesSection(c: c),
-        const SectionTitle('سجل التدخلات الإدارية'),
-        if (c.auditEntries.isEmpty)
-          const EmptyState(
-              icon: Icons.history,
-              title: 'مفيش تدخلات مسجلة',
-              subtitle: 'كل ترقية أو إيقاف هيتسجل هنا.')
-        else
-          for (final a in c.auditEntries)
-            Card(
-              child: ListTile(
-                leading: const Icon(Icons.history),
-                title: Text(a['action']?.toString() ?? ''),
-                subtitle:
-                    Text('${a['created_at'] ?? ''}\n${a['details'] ?? ''}'),
-                isThreeLine: true,
-              ),
-            ),
       ],
     );
   }
