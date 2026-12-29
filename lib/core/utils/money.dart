@@ -47,6 +47,15 @@ int? parsePiasters(String input) {
   return pounds * 100 + int.parse(frac);
 }
 
+/// مبلغ اختياري كتبه المستخدم: فاضي = صالح وقيمته null (يتحدد
+/// بعدين)، ومكتوب غلط (12.345) = مش صالح — عشان ما يتحولش لصفر
+/// بصمت ويتنشئ المنتج بسعر صفر من غير ما حد ياخد باله.
+({bool valid, int? piasters}) parseOptionalPiasters(String input) {
+  if (input.trim().isEmpty) return (valid: true, piasters: null);
+  final value = parsePiasters(input);
+  return (valid: value != null, piasters: value);
+}
+
 /// عرض قروش كنص جنيهات: 1250 → "12.50"، و1200 → "12".
 String piastersToText(int piasters) {
   final sign = piasters < 0 ? '-' : '';

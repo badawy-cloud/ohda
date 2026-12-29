@@ -31,6 +31,12 @@ void main() {
       expect(parsePiasters('abc'), isNull);
       expect(piastersToText(1250), '12.5');
       expect(piastersToText(1200), '12');
+      // سعر اختياري: فاضي صالح من غير قيمة، ومكتوب غلط مش صالح
+      // عشان ما يبقاش صفر بصمت عند إنشاء المنتج.
+      expect(parseOptionalPiasters(''), (valid: true, piasters: null));
+      expect(parseOptionalPiasters(' ١٢٫٥٠ '), (valid: true, piasters: 1250));
+      expect(parseOptionalPiasters('12.345').valid, isFalse);
+      expect(parseOptionalPiasters('abc').valid, isFalse);
     });
 
     test('كود الدعوة بأرقام عربية/فارسية ومسافات يتنضّف', () {

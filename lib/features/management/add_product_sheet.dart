@@ -44,6 +44,11 @@ class _AddProductSheetState extends ConsumerState<_AddProductSheet> {
       setState(() => _error = 'اكتب اسم المنتج');
       return;
     }
+    final price = parseOptionalPiasters(_price.text);
+    if (!price.valid) {
+      setState(() => _error = 'اكتب سعر القطعة صح');
+      return;
+    }
     setState(() {
       _busy = true;
       _error = null;
@@ -51,7 +56,7 @@ class _AddProductSheetState extends ConsumerState<_AddProductSheet> {
     final err = await ref.read(appControllerProvider).addProduct(
         _name.text.trim(),
         _unit.text.trim().isEmpty ? 'قطعة' : _unit.text.trim(),
-        parsePiasters(_price.text));
+        price.piasters);
     if (!mounted) return;
     setState(() => _busy = false);
     if (err != null) {

@@ -1561,10 +1561,15 @@ class MorePage extends StatelessWidget {
       showMsg(context, 'اكتب اسم المنتج', error: true);
       return;
     }
+    final parsedPrice = parseOptionalPiasters(price.text);
+    if (!parsedPrice.valid) {
+      showMsg(context, 'اكتب سعر القطعة صح', error: true);
+      return;
+    }
     final err = await c.addProduct(
         name.text.trim(),
         unit.text.trim().isEmpty ? 'قطعة' : unit.text.trim(),
-        parsePiasters(price.text));
+        parsedPrice.piasters);
     if (context.mounted) {
       showMsg(context, err ?? 'اتضاف المنتج', error: err != null);
     }
