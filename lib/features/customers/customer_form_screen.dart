@@ -57,11 +57,13 @@ class _State extends ConsumerState<CustomerFormScreen> {
       return;
     }
     // تنبيه تكرار: نفس الاسم أو نفس الرقم عند عميل موجود.
+    // الاسم بيتقارن بالتطبيع العربي زي فاتورة الزبون بالظبط:
+    // «احمد» تنبّه على «أحمد» و«معدنيه» على «معدنية».
     if (widget.customer == null) {
-      final n = name.text.trim().toLowerCase();
+      final n = normalizeArabicSearch(name.text);
       final ph = normalizePhoneDigits(phone.text).replaceAll('+', '');
       final dup = c.customers.where((x) =>
-          x.name.trim().toLowerCase() == n ||
+          normalizeArabicSearch(x.name) == n ||
           (ph.length >= 8 &&
               normalizePhoneDigits(x.phone ?? '').replaceAll('+', '') == ph));
       if (dup.isNotEmpty && mounted) {

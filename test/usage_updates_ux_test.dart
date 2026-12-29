@@ -55,6 +55,12 @@ void main() {
     expect(normalizePhoneDigits('٠١٠١ ٢٣٤-٥٦٧٨'), '01012345678');
     expect(normalizePhoneDigits('+٢٠١٠١٢٣٤٥٦٧٨'), '+201012345678');
     expect(normalizePhoneDigits('01012345678'), '01012345678');
+    // تنبيه تكرار العميل بيقارن الاسم بالتطبيع: همزات وة/ه ومسافات
+    expect(normalizeArabicSearch('احمد  ابراهيم'),
+        normalizeArabicSearch('أحمد إبراهيم'));
+    expect(normalizeArabicSearch('محل المعدنيه'),
+        normalizeArabicSearch('محل المعدنية'));
+    expect(normalizeArabicSearch('أحمد'), isNot(normalizeArabicSearch('محمد')));
   });
 
   test('التحديث الكامل الأحدث له أولوية واضحة', () {

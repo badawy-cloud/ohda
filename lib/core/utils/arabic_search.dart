@@ -26,7 +26,9 @@ String normalizeArabicSearch(String value) {
       _ => rune,
     });
   }
-  return buffer.toString();
+  // مسافات مكررة/تابات تبقى مسافة واحدة: «محمد  علي» = «محمد علي»
+  // في مقارنة التكرار والبحث.
+  return buffer.toString().replaceAll(RegExp(r'\s+'), ' ').trim();
 }
 
 /// هل [text] يطابق كلمة البحث [query] بعد التطبيع؟
