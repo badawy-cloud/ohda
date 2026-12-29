@@ -55,6 +55,12 @@ void main() {
     expect(normalizePhoneDigits('٠١٠١ ٢٣٤-٥٦٧٨'), '01012345678');
     expect(normalizePhoneDigits('+٢٠١٠١٢٣٤٥٦٧٨'), '+201012345678');
     expect(normalizePhoneDigits('01012345678'), '01012345678');
+    // نفس الرقم محلي ودولي مفتاح تكرار واحد
+    expect(normalizePhoneKey('+201012345678'), '01012345678');
+    expect(normalizePhoneKey('00201012345678'), '01012345678');
+    expect(normalizePhoneKey('+٢٠١٠١٢٣٤٥٦٧٨'), '01012345678');
+    expect(normalizePhoneKey('01012345678'), '01012345678');
+    expect(normalizePhoneKey('01112345678'), isNot('01012345678'));
     // تنبيه تكرار العميل بيقارن الاسم بالتطبيع: همزات وة/ه ومسافات
     expect(normalizeArabicSearch('احمد  ابراهيم'),
         normalizeArabicSearch('أحمد إبراهيم'));

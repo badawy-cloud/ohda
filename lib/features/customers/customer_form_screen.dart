@@ -61,11 +61,10 @@ class _State extends ConsumerState<CustomerFormScreen> {
     // «احمد» تنبّه على «أحمد» و«معدنيه» على «معدنية».
     if (widget.customer == null) {
       final n = normalizeArabicSearch(name.text);
-      final ph = normalizePhoneDigits(phone.text).replaceAll('+', '');
+      final ph = normalizePhoneKey(phone.text);
       final dup = c.customers.where((x) =>
           normalizeArabicSearch(x.name) == n ||
-          (ph.length >= 8 &&
-              normalizePhoneDigits(x.phone ?? '').replaceAll('+', '') == ph));
+          (ph.length >= 8 && normalizePhoneKey(x.phone ?? '') == ph));
       if (dup.isNotEmpty && mounted) {
         final go = await showDialog<bool>(
           context: context,

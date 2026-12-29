@@ -27,12 +27,11 @@ import '../../widgets.dart';
 /// زبون مكرر بنفس الرقم (بعد تطبيع الأرقام العربية) أو نفس الاسم.
 Customer? findDuplicateCustomer(
     List<Customer> customers, String name, String phone) {
-  final digits = normalizePhoneDigits(phone).replaceAll('+', '');
+  final digits = normalizePhoneKey(phone);
   final normName = normalizeArabicSearch(name);
   for (final cu in customers) {
     if (!cu.active) continue;
-    final cuDigits =
-        normalizePhoneDigits(cu.phone ?? '').replaceAll('+', '');
+    final cuDigits = normalizePhoneKey(cu.phone ?? '');
     if (digits.length >= 7 && cuDigits == digits) return cu;
     if (normName.isNotEmpty &&
         normalizeArabicSearch(cu.name) == normName &&

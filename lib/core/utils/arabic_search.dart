@@ -84,6 +84,19 @@ String normalizeInviteCode(String code) =>
 String normalizePhoneDigits(String phone) =>
     normalizeArabicDigits(phone).replaceAll(RegExp(r'[^0-9+]'), '');
 
+/// مفتاح مقارنة رقم التليفون لمنع تكرار العميل: نفس الرقم المصري
+/// مكتوب محلي (010…) أو دولي (+2010… أو 002010…) يبقى مفتاحًا
+/// واحدًا — من غيرها العميل نفسه يتسجل مرتين برقمين شكلهما مختلف.
+String normalizePhoneKey(String phone) {
+  var digits = normalizePhoneDigits(phone).replaceAll('+', '');
+  if (digits.startsWith('0020')) {
+    digits = '0${digits.substring(4)}';
+  } else if (digits.startsWith('20') && digits.length == 12) {
+    digits = '0${digits.substring(2)}';
+  }
+  return digits;
+}
+
 /// كود/باركود منتج مكتوب بأي لوحة مفاتيح: أرقام عربية/فارسية
 /// (W-١٠٠) وحروف صغيرة ومسافات تبقى صورة واحدة نظيفة (W-100) —
 /// من غيرها كان الكود العربي يعدّي من منع التكرار ويتخزن بصورة
