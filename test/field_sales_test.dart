@@ -5,6 +5,7 @@ import 'package:ohda/core/constants/app_constants.dart';
 import 'package:ohda/core/services/crash_reporting.dart';
 import 'package:ohda/core/services/notification_service.dart';
 import 'package:ohda/core/services/sync_service.dart';
+import 'package:ohda/core/utils/arabic_search.dart';
 import 'package:ohda/core/utils/money.dart';
 import 'package:ohda/data/local_db/app_database.dart';
 import 'package:ohda/data/models/catalog.dart';
@@ -30,6 +31,12 @@ void main() {
       expect(parsePiasters('abc'), isNull);
       expect(piastersToText(1250), '12.5');
       expect(piastersToText(1200), '12');
+    });
+
+    test('كود الدعوة بأرقام عربية/فارسية ومسافات يتنضّف', () {
+      expect(normalizeInviteCode('nour-٢٠٢٦'), 'NOUR-2026');
+      expect(normalizeInviteCode(' NOUR ۲۰۲۶ '), 'NOUR2026');
+      expect(normalizeInviteCode('NOUR-2026'), 'NOUR-2026');
     });
 
     test('دفع كاش/تحويل/آجل/جزئي', () {

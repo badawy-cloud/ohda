@@ -70,6 +70,12 @@ int? parseArabicInt(String value) =>
 double? parseArabicDouble(String value) =>
     double.tryParse(normalizeArabicDigits(value).replaceAll(',', '.'));
 
+/// كود دعوة كتبه المندوب بأي لوحة مفاتيح: أرقام عربية/فارسية
+/// (NOUR-٢٠٢٦) وحروف صغيرة ومسافات تبقى كودًا واحدًا نظيفًا —
+/// من غيرها السيرفر بيمسح الأرقام العربية فيترفض الكود الصح.
+String normalizeInviteCode(String code) =>
+    normalizeArabicDigits(code).replaceAll(' ', '').toUpperCase();
+
 /// أرقام تليفون صافية بأي لوحة مفاتيح (٠١٠… = 010…)، مع إبقاء +
 /// الدولية. للاتصال وواتساب ومقارنة التكرار — من غيرها الرقم العربي
 /// كان بيتمسح كله لأنه مش [0-9].

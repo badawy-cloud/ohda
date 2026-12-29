@@ -15,6 +15,7 @@ import 'core/services/crash_reporting.dart';
 import 'core/services/notification_service.dart';
 import 'core/services/sale_sound_service.dart';
 import 'core/services/sync_service.dart';
+import 'core/utils/arabic_search.dart';
 import 'data/local_db/app_database.dart';
 import 'data/models/catalog.dart';
 import 'data/models/customer.dart';
@@ -1797,7 +1798,7 @@ class AppController extends ChangeNotifier {
     }
     try {
       await _sb!.rpc('redeem_invite_code', params: {
-        'p_code': code.trim().toUpperCase(),
+        'p_code': normalizeInviteCode(code),
         'p_display_name': displayName,
         'p_client_created_at': DateTime.now().toUtc().toIso8601String(),
       });

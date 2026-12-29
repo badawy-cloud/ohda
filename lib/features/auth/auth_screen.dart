@@ -8,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../core/constants/app_constants.dart';
 import '../../core/services/providers.dart';
+import '../../core/utils/arabic_search.dart';
 import '../../core/utils/responsive.dart';
 import '../../shared_widgets/app_widgets.dart';
 import '../../update_ui.dart';
@@ -25,7 +26,7 @@ Future<void> savePendingInvite(String code) async {
   if (code.trim().isEmpty) {
     await prefs.remove(pendingInviteKey);
   } else {
-    await prefs.setString(pendingInviteKey, code.trim().toUpperCase());
+    await prefs.setString(pendingInviteKey, normalizeInviteCode(code));
   }
 }
 
