@@ -185,9 +185,14 @@ class Product {
         'active': active
       };
   String get displayCode => code ?? '—';
-  String get searchText => normalizeArabicSearch('$name ${code ?? ''}');
-  bool matches(String query) =>
-      arabicSearchMatches('$name ${code ?? ''}', query);
+  // البحث يشمل الباركود والتصنيف كمان، عشان المندوب يلاقي الصنف
+  // برقم الباركود أو اسم التصنيف في الفاتورة والعهدة والمنتجات،
+  // مش بس في شاشة التوصيل.
+  String get searchText =>
+      normalizeArabicSearch('$name ${code ?? ''} ${barcode ?? ''} '
+          '${category ?? ''}');
+  bool matches(String query) => arabicSearchMatches(
+      '$name ${code ?? ''} ${barcode ?? ''} ${category ?? ''}', query);
 
   Product copyWith(
           {String? name,

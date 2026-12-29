@@ -33,6 +33,18 @@ void main() {
     expect(arabicSearchMatches('محل النور المعدنية', 'معدنيه'), isTrue);
     expect(arabicSearchMatches('أحمد', 'محمد'), isFalse);
     expect(arabicSearchMatches('أي نص', '  '), isTrue);
+    // البحث بالباركود والتصنيف شغال في كل الشاشات
+    const coded = Product(
+        id: '3',
+        code: 'P-003',
+        name: 'شاور جل',
+        unit: 'قطعة',
+        barcode: '6223001234567',
+        category: 'شاور');
+    expect(coded.matches('6223001234567'), isTrue);
+    expect(coded.matches('٦٢٢٣٠٠١٢٣٤٥٦٧'), isTrue);
+    expect(coded.matches('شاور'), isTrue);
+    expect(coded.matches('بخور'), isFalse);
     // الكميات بالأرقام العربية تتقرأ زي الفلوس
     expect(parseArabicInt('٥٠٠'), 500);
     expect(parseArabicInt(' ١٢ '), 12);
