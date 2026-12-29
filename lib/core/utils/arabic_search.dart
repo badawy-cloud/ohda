@@ -68,6 +68,16 @@ String normalizeArabicDigits(String value) {
 int? parseArabicInt(String value) =>
     int.tryParse(normalizeArabicDigits(value));
 
+/// ترتيب العميل في خط السير: فاضي = صفر، ومكتوب غلط (٣أ أو 1.5)
+/// أو سالب = null — عشان ما يتحولش لصفر بصمت والعميل يطلع أول
+/// الخط وهو كان في آخره.
+int? parseRouteOrder(String value) {
+  if (value.trim().isEmpty) return 0;
+  final parsed = parseArabicInt(value);
+  if (parsed == null || parsed < 0) return null;
+  return parsed;
+}
+
 /// عدد عشري كتبه المستخدم بأي أرقام وفاصلة (٢٫٥ أو 2,5 = 2.5).
 double? parseArabicDouble(String value) =>
     double.tryParse(normalizeArabicDigits(value).replaceAll(',', '.'));

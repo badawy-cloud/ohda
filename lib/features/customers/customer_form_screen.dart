@@ -98,6 +98,12 @@ class _State extends ConsumerState<CustomerFormScreen> {
       showAppMsg(context, 'اكتب رصيد افتتاحي صحيح', error: true);
       return;
     }
+    final routeOrderValue = parseRouteOrder(routeOrder.text);
+    if (routeOrderValue == null) {
+      showAppMsg(context, 'اكتب ترتيب خط السير رقم صحيح أو سيبه فاضي',
+          error: true);
+      return;
+    }
     if (busy) return;
     setState(() => busy = true);
     final existing = widget.customer;
@@ -109,7 +115,7 @@ class _State extends ConsumerState<CustomerFormScreen> {
       whatsapp: whatsapp.text.trim().isEmpty ? null : whatsapp.text.trim(),
       address: address.text.trim().isEmpty ? null : address.text.trim(),
       currentDebtPiasters: existing?.currentDebtPiasters ?? 0,
-      routeOrder: parseArabicInt(routeOrder.text) ?? 0,
+      routeOrder: routeOrderValue,
       assignedRepId: repId,
       active: active,
       createdBy: existing?.createdBy,

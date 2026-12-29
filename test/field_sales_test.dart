@@ -70,6 +70,14 @@ void main() {
       expect(normalizeEmail('ahmed2026@gmail.com'), 'ahmed2026@gmail.com');
     });
 
+    test('ترتيب خط السير الغلط ما يبقاش صفر بصمت', () {
+      expect(parseRouteOrder(''), 0);
+      expect(parseRouteOrder('٥'), 5);
+      expect(parseRouteOrder('٣أ'), isNull);
+      expect(parseRouteOrder('1.5'), isNull);
+      expect(parseRouteOrder('-2'), isNull);
+    });
+
     test('دفع كاش/تحويل/آجل/جزئي', () {
       expect(
           PaymentTypes.derive(
