@@ -131,6 +131,20 @@ void main() {
     );
     expect(duplicate, contains('مستخدم'));
 
+    // نفس الكود/الباركود بأرقام عربية ما يعدّيش من منع التكرار.
+    final duplicateArabic = await c.updateProductDetails(
+      product: c.products[1],
+      name: c.products[1].name,
+      code: 'w-١٠٠',
+      barcode: '٦٢٢١٠٠',
+      baseUnit: 'قطعة',
+      active: true,
+      piecePricePiasters: 100,
+      dozenActive: false,
+      cartonActive: false,
+    );
+    expect(duplicateArabic, contains('مستخدم'));
+
     final conflict = await c.updateProductDetails(
       product: saved,
       name: saved.name,

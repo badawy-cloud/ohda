@@ -1946,11 +1946,12 @@ class AppController extends ChangeNotifier {
       return 'تعديل الأصناف للمدير أو السوبر أدمن بس';
     }
     final cleanName = name.trim();
-    final cleanCode = code.trim().toUpperCase();
+    final cleanCode = normalizeProductCode(code);
     final cleanCategory =
         category?.trim().isEmpty == true ? null : category?.trim();
-    final cleanBarcode =
-        barcode?.trim().isEmpty == true ? null : barcode?.trim();
+    final cleanBarcode = barcode == null || barcode.trim().isEmpty
+        ? null
+        : normalizeProductCode(barcode);
     final cleanBaseUnit = baseUnit.trim().isEmpty ? 'قطعة' : baseUnit.trim();
     if (cleanName.isEmpty) return 'اكتب اسم المنتج';
     if (cleanCode.isEmpty) return 'اكتب كود المنتج';
@@ -1979,8 +1980,9 @@ class AppController extends ChangeNotifier {
     }
     final duplicate = products.any((p) =>
         p.id != product.id &&
-        (p.code?.trim().toUpperCase() == cleanCode ||
-            (cleanBarcode != null && p.barcode == cleanBarcode)));
+        (normalizeProductCode(p.code ?? '') == cleanCode ||
+            (cleanBarcode != null &&
+                normalizeProductCode(p.barcode ?? '') == cleanBarcode)));
     if (duplicate) return 'الكود أو الباركود مستخدم لمنتج تاني';
 
     final oldProducts = products;

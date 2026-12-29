@@ -83,3 +83,10 @@ String normalizeInviteCode(String code) =>
 /// كان بيتمسح كله لأنه مش [0-9].
 String normalizePhoneDigits(String phone) =>
     normalizeArabicDigits(phone).replaceAll(RegExp(r'[^0-9+]'), '');
+
+/// كود/باركود منتج مكتوب بأي لوحة مفاتيح: أرقام عربية/فارسية
+/// (W-١٠٠) وحروف صغيرة ومسافات تبقى صورة واحدة نظيفة (W-100) —
+/// من غيرها كان الكود العربي يعدّي من منع التكرار ويتخزن بصورة
+/// تانية غير اللي البحث بيطابقها.
+String normalizeProductCode(String code) =>
+    normalizeArabicDigits(code).replaceAll(RegExp(r'\s+'), '').toUpperCase();
