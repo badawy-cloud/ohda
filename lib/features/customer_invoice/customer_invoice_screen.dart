@@ -286,7 +286,7 @@ class _State extends ConsumerState<CustomerInvoiceScreen> {
               OutlinedButton.icon(
                 onPressed: () async {
                   await launchUrl(Uri.parse(
-                      'sms:${normalizePhoneDigits(phone)}?body=${Uri.encodeComponent(text)}'));
+                      'sms:${LauncherService.dialNumber(phone)}?body=${Uri.encodeComponent(text)}'));
                   if (mounted) Navigator.pop(context);
                 },
                 icon: const Icon(Icons.mail_outline),

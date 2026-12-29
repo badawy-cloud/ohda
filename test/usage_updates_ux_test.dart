@@ -68,6 +68,11 @@ void main() {
     expect(LauncherService.whatsAppNumber('1012345678'), '201012345678');
     expect(LauncherService.whatsAppNumber('01012345678'), '201012345678');
     expect(LauncherService.whatsAppNumber('+201012345678'), '201012345678');
+    // الاتصال وSMS بنفس الرقم: من غير صفر يتصل محلي، والدولي يفضل دولي
+    expect(LauncherService.dialNumber('1012345678'), '01012345678');
+    expect(LauncherService.dialNumber('١٠١٢٣٤٥٦٧٨'), '01012345678');
+    expect(LauncherService.dialNumber('+201012345678'), '+201012345678');
+    expect(LauncherService.dialNumber('00201012345678'), '01012345678');
     // تنبيه تكرار العميل بيقارن الاسم بالتطبيع: همزات وة/ه ومسافات
     expect(normalizeArabicSearch('احمد  ابراهيم'),
         normalizeArabicSearch('أحمد إبراهيم'));

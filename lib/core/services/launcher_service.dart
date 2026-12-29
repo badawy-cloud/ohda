@@ -18,8 +18,16 @@ abstract final class LauncherService {
     return d;
   }
 
+  /// رقم الاتصال/SMS: الدولي بـ+ يفضل زي ما هو، والمصري اللي
+  /// اتكتب من غير صفر البداية (1012345678) يرجع محلي (010…)
+  /// بدل ما يتصل برقم ناقص.
+  static String dialNumber(String phone) {
+    final d = _digits(phone);
+    return d.startsWith('+') ? d : normalizePhoneKey(phone);
+  }
+
   static Future<bool> call(String phone) =>
-      launchUrl(Uri.parse('tel:${_digits(phone)}'));
+      launchUrl(Uri.parse('tel:${dialNumber(phone)}'));
 
   static Future<bool> whatsApp(String phone, {String? message}) {
     final text = message == null ? '' : '?text=${Uri.encodeComponent(message)}';
