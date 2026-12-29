@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'core/utils/arabic_search.dart';
 import 'shared_widgets/app_widgets.dart';
 import 'store.dart';
 import 'updates.dart';
@@ -603,22 +604,33 @@ class AdminReleasesSection extends StatelessWidget {
           }
         }
       }
+      // أرقام عربية/فارسية في البناء/الحجم تتقرأ صح، والمكتوب غلط
+      // يترفض بدل ما يبقى صفر أو «غير معروف» بصمت في إصدار منشور.
+      int? releaseInt(String text, String label) {
+        if (text.trim().isEmpty) return null;
+        final value = parseArabicInt(text);
+        if (value == null || value < 0) {
+          throw AppUpdateException('اكتب $label صح');
+        }
+        return value;
+      }
+
       final release = AppReleaseInfo(
         id: existing?.id,
         version: AppVersion.parse(
           version.text,
-          buildOverride: int.tryParse(build.text.trim()) ?? 0,
+          buildOverride: releaseInt(build.text, 'رقم البناء'),
         ),
         minSupportedVersion: minVersion.text.trim().isEmpty
             ? null
             : AppVersion.parse(
                 minVersion.text,
-                buildOverride: int.tryParse(minBuild.text.trim()) ?? 0,
+                buildOverride: releaseInt(minBuild.text, 'أقل بناء مدعوم'),
               ),
         forceUpdate: force,
         downloadUrl: url.text.trim(),
         sha256: sha.text.trim().toLowerCase(),
-        sizeBytes: int.tryParse(size.text.trim()),
+        sizeBytes: releaseInt(size.text, 'الحجم بالبايت'),
         notes: notes,
         published: published,
       );

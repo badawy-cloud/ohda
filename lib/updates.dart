@@ -4,6 +4,8 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'package:shorebird_code_push/shorebird_code_push.dart';
 
+import 'core/utils/arabic_search.dart';
+
 /// منطق التحديثات الداخلية والباتشات.
 ///
 /// مصدر الحقيقة الأول هو جدول `app_releases` في Supabase (قراءة عامة
@@ -41,7 +43,9 @@ class AppVersion implements Comparable<AppVersion> {
   });
 
   factory AppVersion.parse(String raw, {int? buildOverride}) {
-    final value = raw.trim().replaceFirst(RegExp(r'^[vV]'), '');
+    // رقم إصدار مكتوب بأرقام عربية/فارسية (٠.٤.٤+٩) يتقرأ زي العادي.
+    final value =
+        normalizeArabicDigits(raw).replaceFirst(RegExp(r'^[vV]'), '');
     if (value.isEmpty) {
       throw const AppUpdateException('رقم الإصدار فاضي');
     }

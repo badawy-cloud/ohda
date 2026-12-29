@@ -50,6 +50,9 @@ void main() {
     expect(parseArabicInt('٥٠٠'), 500);
     expect(parseArabicInt(' ١٢ '), 12);
     expect(parseArabicInt('abc'), isNull);
+    // رقم إصدار السوبر أدمن بأرقام عربية/فارسية يتقرأ زي العادي
+    expect(AppVersion.parse('٠.٤.٤+٩').full, '0.4.4+9');
+    expect(AppVersion.parse('۰.۴.۵').full, '0.4.5');
     expect(parseArabicDouble('٢٫٥'), 2.5);
     expect(parseArabicDouble('2,5'), 2.5);
     // التليفون بالأرقام العربية يفضل رقمًا للاتصال/واتساب والتكرار
