@@ -94,7 +94,7 @@ class _State extends ConsumerState<CustomersScreen> {
                   padding: const EdgeInsets.only(bottom: 12),
                   child: OutlinedButton.icon(
                     style: OutlinedButton.styleFrom(foregroundColor: Colors.red),
-                    icon: const Icon(Icons.delete_sweep_outlined),
+                    icon: const Icon(Icons.delete_outline),
                     label: const Text('مسح كل العملاء'),
                     onPressed: () async {
                       final ok = await _strongConfirm(

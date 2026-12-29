@@ -2470,7 +2470,7 @@ class AdminPage extends StatelessWidget {
         ])
           Card(
             child: ListTile(
-              leading: const Icon(Icons.delete_sweep_outlined, color: Colors.red),
+              leading: const Icon(Icons.delete_outline, color: Colors.red),
               title: Text(label),
               subtitle: Text(desc),
               trailing: OutlinedButton(
