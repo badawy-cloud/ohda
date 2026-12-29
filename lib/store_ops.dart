@@ -232,6 +232,9 @@ extension OhdaOps on AppController {
                 ? l.copyWith(status: LoadStatus.pending)
                 : l)
             .toList();
+        // الرفض ممكن يكون عشان التحميل اتلغى على السيرفر، فنجيب
+        // الحالة الحقيقية بدل ما يفضل ظاهر «بانتظار التأكيد».
+        unawaited(_loadFromSupabase());
       case SyncOpTypes.customer:
         customers = customers
             .map((c) => c.id == op.payload['customer_id']

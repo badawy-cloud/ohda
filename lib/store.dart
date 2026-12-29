@@ -2251,6 +2251,20 @@ class AppController extends ChangeNotifier {
   }
 
   Future<String?> confirmLoad(LoadOrder load) async {
+    // الحالة الحالية من القائمة، مش نسخة قديمة مع الشاشة: تحميل اتلغى
+    // أو اتأكد خلاص ما يرجعش يتأكد تاني ولا يدخل العهدة محليًا.
+    final current = loads.where((l) => l.id == load.id).firstOrNull;
+    if (current == null) {
+      return 'التحميل ده مش موجود خلاص — حدّث الصفحة وحاول تاني';
+    }
+    if (current.status == LoadStatus.confirmed) return null;
+    if (current.status == LoadStatus.cancelled) {
+      return 'التحميل ده اتلغى، فمش هيتأكد استلامه';
+    }
+    if (me == null || current.repId != me!.userId) {
+      return 'تأكيد الاستلام للمندوب صاحب التحميل بس';
+    }
+    if (isSuspended) return 'الحساب موقوف — العمليات مرفوضة';
     if (demoMode) {
       loads = loads
           .map((l) => l.id == load.id
@@ -2265,19 +2279,25 @@ class AppController extends ChangeNotifier {
     if (closingSubmittedToday(me!.userId)) {
       return 'اليوم اتقفل خلاص — لازم المدير يرجّع التقفيل الأول';
     }
-    loads = loads
-        .map((l) => l.id == load.id
-            ? l.copyWith(
-                status: LoadStatus.confirmed, confirmedAt: DateTime.now())
-            : l)
-        .toList();
-    notifyListeners(); // Optimistic + offline-first عبر الطابور
-    sync.enqueueNow(
-      type: SyncOpTypes.custodyConfirm,
-      payload: {'business_id': business?.id, 'load_id': load.id},
-    );
-    _cacheSnapshot();
-    notifyListeners();
+    if (!beginAction('load-confirm-${load.id}', 'تأكيد استلام عهدة')) {
+      return 'جارٍ التأكيد… استنى لحظة';
+    }
+    try {
+      loads = loads
+          .map((l) => l.id == load.id
+              ? l.copyWith(
+                  status: LoadStatus.confirmed, confirmedAt: DateTime.now())
+              : l)
+          .toList();
+      notifyListeners(); // Optimistic + offline-first عبر الطابور
+      sync.enqueueNow(
+        type: SyncOpTypes.custodyConfirm,
+        payload: {'business_id': business?.id, 'load_id': load.id},
+      );
+      _cacheSnapshot();
+    } finally {
+      endAction('load-confirm-${load.id}');
+    }
     return null;
   }
 
