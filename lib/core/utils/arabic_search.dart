@@ -78,6 +78,13 @@ double? parseArabicDouble(String value) =>
 String normalizeInviteCode(String code) =>
     normalizeArabicDigits(code).replaceAll(' ', '').toUpperCase();
 
+/// إيميل مكتوب بأي لوحة مفاتيح: أرقام عربية/فارسية
+/// (ahmed٢٠٢٦@gmail.com) وحروف كبيرة ومسافات من النسخ تبقى
+/// الصورة اللي الحساب متسجل بيها — من غيرها الدخول يترفض
+/// ودعوة المدير/المندوب تتخزن لإيميل عمره ما هيطابق الحساب.
+String normalizeEmail(String email) =>
+    normalizeArabicDigits(email).replaceAll(RegExp(r'\s+'), '').toLowerCase();
+
 /// أرقام تليفون صافية بأي لوحة مفاتيح (٠١٠… = 010…)، مع إبقاء +
 /// الدولية. للاتصال وواتساب ومقارنة التكرار — من غيرها الرقم العربي
 /// كان بيتمسح كله لأنه مش [0-9].

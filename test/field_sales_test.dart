@@ -39,6 +39,13 @@ void main() {
       expect(normalizeInviteCode('NOUR-2026'), 'NOUR-2026');
     });
 
+    test('الإيميل بأرقام عربية/فارسية وحروف كبيرة ومسافات يتنضّف', () {
+      expect(normalizeEmail('Ahmed٢٠٢٦@Gmail.com'), 'ahmed2026@gmail.com');
+      expect(normalizeEmail(' ahmed۲۰۲۶ @gmail.com '),
+          'ahmed2026@gmail.com');
+      expect(normalizeEmail('ahmed2026@gmail.com'), 'ahmed2026@gmail.com');
+    });
+
     test('دفع كاش/تحويل/آجل/جزئي', () {
       expect(
           PaymentTypes.derive(

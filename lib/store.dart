@@ -1154,7 +1154,7 @@ class AppController extends ChangeNotifier {
   Future<String?> signIn(String email, String password) async {
     try {
       await _sb!.auth
-          .signInWithPassword(email: email.trim(), password: password);
+          .signInWithPassword(email: normalizeEmail(email), password: password);
       signedIn = true;
       currentEmail = _sb!.auth.currentUser?.email;
       await _loadFromSupabase();
@@ -1168,7 +1168,7 @@ class AppController extends ChangeNotifier {
   Future<String?> signUp(String email, String password) async {
     try {
       final res = await _sb!.auth.signUp(
-        email: email.trim(),
+        email: normalizeEmail(email),
         password: password,
         emailRedirectTo: kIsWeb ? null : oauthRedirect,
       );
@@ -1186,10 +1186,10 @@ class AppController extends ChangeNotifier {
   }
 
   Future<String?> resetPassword(String email) async {
-    if (email.trim().isEmpty) return 'اكتب الإيميل الأول';
+    if (normalizeEmail(email).isEmpty) return 'اكتب الإيميل الأول';
     try {
       await _sb!.auth.resetPasswordForEmail(
-        email.trim(),
+        normalizeEmail(email),
         redirectTo: kIsWeb ? null : oauthRedirect,
       );
       return null;
@@ -1591,13 +1591,14 @@ class AppController extends ChangeNotifier {
       'manager_set_rep_active', {'p_user_id': userId, 'p_active': active});
   Future<String?> adminAddManager(String email, String? businessId) =>
       _adminRpc('admin_add_manager',
-          {'p_email': email.trim(), 'p_business_id': businessId});
+          {'p_email': normalizeEmail(email), 'p_business_id': businessId});
   Future<String?> adminCancelManagerGrant(String id) =>
       _adminRpc('admin_cancel_manager_grant', {'p_grant_id': id});
   Future<String?> adminAddSuperAdminEmail(String email) =>
-      _adminRpc('admin_add_super_admin_email', {'p_email': email.trim()});
+      _adminRpc('admin_add_super_admin_email',
+          {'p_email': normalizeEmail(email)});
   Future<String?> managerAddRep(String email) => _adminRpc('manager_add_rep',
-      {'p_business_id': business?.id, 'p_email': email.trim()});
+      {'p_business_id': business?.id, 'p_email': normalizeEmail(email)});
   Future<String?> managerCancelRepInvite(String id) =>
       _adminRpc('manager_cancel_rep_invite', {'p_invite_id': id});
 
