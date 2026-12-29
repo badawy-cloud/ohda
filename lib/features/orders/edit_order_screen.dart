@@ -131,13 +131,26 @@ class _State extends ConsumerState<EditOrderScreen> {
   Future<void> _save() async {
     final c = ref.read(appControllerProvider);
     if (busy) return;
+    // مبلغ آجل قديم مكتوب غلط ما يبقاش صفر بصمت ويمسح تحصيلًا موجودًا.
+    final oldParsed = parseOptionalPiasters(oldAmount.text);
+    if (!oldParsed.valid) {
+      showAppMsg(context,
+          'اكتب تحصيل الآجل القديم صح أو سيبه فاضي لو مفيش تحصيل',
+          error: true);
+      return;
+    }
+    if (payment == PaymentTypes.partial &&
+        parsePiasters(partialAmount.text) == null) {
+      showAppMsg(context, 'اكتب المبلغ الجزئي المدفوع صح', error: true);
+      return;
+    }
     setState(() => busy = true);
     final err = await c.editCustomerOrder(
       order: widget.order,
       items: items.where((i) => i.quantity > 0).toList(),
       paymentChannel: channel,
       paidPiasters: paid,
-      oldDebtCollectionPiasters: parsePiasters(oldAmount.text) ?? 0,
+      oldDebtCollectionPiasters: oldParsed.piasters ?? 0,
       note: note.text.trim().isEmpty ? null : note.text.trim(),
     );
     if (!mounted) return;

@@ -76,6 +76,13 @@ class _State extends ConsumerState<OrderSummaryScreen> {
   }
 
   Future<void> _confirm() async {
+    if (!parseOldDebtCollection(oldAmount.text, collecting: collectOld)
+        .valid) {
+      showAppMsg(context,
+          'اكتب مبلغ تحصيل الآجل القديم صح أو اقفل تحصيل الآجل',
+          error: true);
+      return;
+    }
     if (collectOld && oldCollection > widget.customer.currentDebtPiasters) {
       showAppMsg(context,
           'تحصيل الآجل القديم أكبر من الدين الحالي ${fmtMoney2(widget.customer.currentDebtPiasters)}',

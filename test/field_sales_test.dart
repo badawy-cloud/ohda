@@ -37,6 +37,15 @@ void main() {
       expect(parseOptionalPiasters(' ١٢٫٥٠ '), (valid: true, piasters: 1250));
       expect(parseOptionalPiasters('12.345').valid, isFalse);
       expect(parseOptionalPiasters('abc').valid, isFalse);
+      // تحصيل آجل قديم مفعّل: فاضي/غلط مش صالح بدل صفر بصمت،
+      // ومش مفعّل صفر دايمًا مهما كان المكتوب.
+      expect(parseOldDebtCollection('', collecting: true).valid, isFalse);
+      expect(
+          parseOldDebtCollection('12.345', collecting: true).valid, isFalse);
+      expect(parseOldDebtCollection('٥٠', collecting: true),
+          (valid: true, piasters: 5000));
+      expect(parseOldDebtCollection('12.345', collecting: false),
+          (valid: true, piasters: 0));
     });
 
     test('كود الدعوة بأرقام عربية/فارسية ومسافات يتنضّف', () {

@@ -201,8 +201,15 @@ class _State extends ConsumerState<CustomerInvoiceScreen> {
           error: true);
       return;
     }
-    final oldCollection =
-        collectOld ? (parsePiasters(oldAmount.text) ?? 0) : 0;
+    final oldParsed =
+        parseOldDebtCollection(oldAmount.text, collecting: collectOld);
+    if (!oldParsed.valid) {
+      showMsg(context,
+          'اكتب مبلغ تحصيل الآجل القديم صح أو اقفل تحصيل الآجل',
+          error: true);
+      return;
+    }
+    final oldCollection = oldParsed.piasters;
     if (oldCollection > customer.currentDebtPiasters) {
       showMsg(context,
           'تحصيل الآجل القديم أكبر من الدين الحالي ${fmtMoney(customer.currentDebtPiasters)}',

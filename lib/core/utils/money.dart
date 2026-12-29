@@ -56,6 +56,20 @@ int? parsePiasters(String input) {
   return (valid: value != null, piasters: value);
 }
 
+/// تحصيل آجل قديم مع فاتورة: لو التحصيل مش مفعّل قيمته صفر،
+/// ولو مفعّل لازم المبلغ يكون مكتوبًا صح — فاضي أو مكتوب غلط
+/// (12.345) مش صالح، عشان ما يتحولش لصفر بصمت والفاتورة تتحفظ
+/// من غير التحصيل اللي المندوب قصده.
+({bool valid, int piasters}) parseOldDebtCollection(String input,
+    {required bool collecting}) {
+  if (!collecting) return (valid: true, piasters: 0);
+  final parsed = parseOptionalPiasters(input);
+  if (!parsed.valid || parsed.piasters == null) {
+    return (valid: false, piasters: 0);
+  }
+  return (valid: true, piasters: parsed.piasters!);
+}
+
 /// عرض قروش كنص جنيهات: 1250 → "12.50"، و1200 → "12".
 String piastersToText(int piasters) {
   final sign = piasters < 0 ? '-' : '';
