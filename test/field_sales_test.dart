@@ -24,6 +24,7 @@ void main() {
       expect(parsePiasters('12.5'), 1250);
       expect(parsePiasters('12,50'), 1250);
       expect(parsePiasters('١٢٫٥٠'), 1250);
+      expect(parsePiasters('۱۲٫۵۰'), 1250);
       expect(parsePiasters('12.345'), isNull);
       expect(parsePiasters('-1'), isNull);
       expect(parsePiasters('abc'), isNull);

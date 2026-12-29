@@ -20,8 +20,10 @@ int? parsePiasters(String input) {
   var s = input.trim();
   if (s.isEmpty) return null;
   const arabicDigits = '٠١٢٣٤٥٦٧٨٩';
+  const persianDigits = '۰۱۲۳۴۵۶۷۸۹';
   for (var i = 0; i < arabicDigits.length; i++) {
     s = s.replaceAll(arabicDigits[i], '$i');
+    s = s.replaceAll(persianDigits[i], '$i');
   }
   s = s.replaceAll('٫', '.').replaceAll('٬', '').replaceAll(' ', '');
   // فاصلة عشرية عربية/مصرية: 12,50 → 12.50 (لو مفيش نقطة أصلًا)
