@@ -89,6 +89,30 @@ class _State extends ConsumerState<CustomersScreen> {
                 onSelected: (v) => setState(() => filter = v),
               ),
               SectionHeader(title: 'خط السير (${customers.length})'),
+              if (c.isManagerOnly && customers.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(foregroundColor: Colors.red),
+                    icon: const Icon(Icons.delete_sweep_outlined),
+                    label: const Text('مسح كل العملاء'),
+                    onPressed: () async {
+                      final ok = await _strongConfirm(
+                          context,
+                          'مسح كل العملاء؟',
+                          'هتمسح كل عملاء النشاط وسجلاتهم وديونهم نهائي ومفيش رجوع.',
+                          'امسح الكل');
+                      if (!ok || !context.mounted) return;
+                      final err = await ref
+                          .read(appControllerProvider)
+                          .managerDeleteAllCustomers();
+                      if (context.mounted) {
+                        showAppMsg(context, err ?? 'اتمسح كل العملاء',
+                            error: err != null);
+                      }
+                    },
+                  ),
+                ),
               if (customers.isNotEmpty) ...[
                 Wrap(spacing: 8, runSpacing: 8, children: [
                   Chip(
@@ -249,6 +273,25 @@ class CustomerTile extends ConsumerWidget {
               Column(
                 children: [
                   CustomerContactButtons(customer: customer),
+                  IconButton(
+                    tooltip: 'مسح العميل',
+                    icon: const Icon(Icons.delete_outline, color: Colors.red),
+                    onPressed: () async {
+                      final ok = await _strongConfirm(
+                          context,
+                          'مسح ${customer.name}؟',
+                          'هيتمسح العميل وسجلاته وديونه نهائي ومفيش رجوع.',
+                          'امسح');
+                      if (!ok || !context.mounted) return;
+                      final err = await ref
+                          .read(appControllerProvider)
+                          .deleteCustomer(customer.id);
+                      if (context.mounted) {
+                        showAppMsg(context, err ?? 'اتمسح العميل',
+                            error: err != null);
+                      }
+                    },
+                  ),
                   if (c.isRepRole)
                     FilledButton.tonalIcon(
                       onPressed: () => Navigator.push(context,
@@ -266,4 +309,39 @@ class CustomerTile extends ConsumerWidget {
       ),
     );
   }
+}
+
+Future<bool> _strongConfirm(BuildContext context, String title, String body,
+    String word) async {
+  final ctrl = TextEditingController();
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => StatefulBuilder(
+      builder: (ctx, setLocal) => AlertDialog(
+        title: Text(title),
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          Text(body),
+          const SizedBox(height: 12),
+          TextField(
+            controller: ctrl,
+            onChanged: (_) => setLocal(() {}),
+            decoration: InputDecoration(labelText: 'اكتب «$word» للتأكيد'),
+          ),
+        ]),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('رجوع')),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: Colors.red),
+            onPressed: ctrl.text.trim() == word
+                ? () => Navigator.pop(ctx, true)
+                : null,
+            child: const Text('امسح نهائي'),
+          ),
+        ],
+      ),
+    ),
+  );
+  return ok == true;
 }

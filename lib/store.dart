@@ -1592,6 +1592,69 @@ class AppController extends ChangeNotifier {
   Future<String?> adminAddManager(String email, String? businessId) =>
       _adminRpc('admin_add_manager',
           {'p_email': normalizeEmail(email), 'p_business_id': businessId});
+  Future<String?> deleteCustomer(String customerId) async {
+    if (business == null) return 'مفيش نشاط مختار';
+    if (demoMode || _sb == null) {
+      customers = customers.where((e) => e.id != customerId).toList();
+      notifyListeners();
+      return null;
+    }
+    try {
+      await _sb!.rpc('delete_customer', params: {
+        'p_business_id': business!.id,
+        'p_customer_id': customerId,
+      });
+      customers = customers.where((e) => e.id != customerId).toList();
+      notifyListeners();
+      await _loadFromSupabase();
+      return null;
+    } on PostgrestException catch (e) {
+      return e.message;
+    } catch (e) {
+      return '$e';
+    }
+  }
+
+  Future<String?> managerDeleteAllCustomers() async {
+    if (!isManagerOnly) return 'مسح كل العملاء للمدير بس';
+    if (business == null) return 'مفيش نشاط مختار';
+    if (demoMode || _sb == null) {
+      customers = [];
+      notifyListeners();
+      return null;
+    }
+    try {
+      await _sb!.rpc('manager_delete_all_customers',
+          params: {'p_business_id': business!.id});
+      customers = [];
+      notifyListeners();
+      await _loadFromSupabase();
+      return null;
+    } on PostgrestException catch (e) {
+      return e.message;
+    } catch (e) {
+      return '$e';
+    }
+  }
+
+  Future<String?> superResetCategory(String category) async {
+    if (!isSuperAdmin) return 'التصفير للسوبر أدمن بس';
+    if (business == null) return 'مفيش نشاط مختار';
+    if (demoMode || _sb == null) return null;
+    try {
+      await _sb!.rpc('super_reset_category', params: {
+        'p_business_id': business!.id,
+        'p_category': category,
+      });
+      await _loadFromSupabase();
+      return null;
+    } on PostgrestException catch (e) {
+      return e.message;
+    } catch (e) {
+      return '$e';
+    }
+  }
+
   Future<String?> adminCancelManagerGrant(String id) =>
       _adminRpc('admin_cancel_manager_grant', {'p_grant_id': id});
   Future<String?> adminAddSuperAdminEmail(String email) =>

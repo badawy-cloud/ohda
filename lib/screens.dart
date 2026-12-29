@@ -2393,6 +2393,78 @@ class AdminPage extends StatelessWidget {
                   ? 'جارٍ التأكيد'
                   : 'سوبر أدمن'),
             )),
+        const SectionTitle('تصفير النشاط الحالي'),
+        const Card(
+          child: ListTile(
+            leading: Icon(Icons.warning_amber_outlined, color: Colors.red),
+            title: Text('كل قسم بزر لوحده'),
+            subtitle: Text(
+                'مفيش زر بيصفر كله مع بعضه. كل تصفير نهائي ومفيش رجوع، وبيتأكد بكتابة كلمة التأكيد.'),
+          ),
+        ),
+        for (final (cat, label, desc) in const [
+          ('customers', 'تصفير العملاء', 'مسح كل العملاء وسجلاتهم وديونهم'),
+          ('records', 'تصفير السجلات والفواتير', 'مسح الطلبات والفواتير والتقفيلات والحركات'),
+          ('custody', 'تصفير العهدة والتحميلات', 'مسح تحميلات العربيات وتنبيهات المخزون'),
+          ('debts', 'تصفير الديون', 'مسح دفتر الديون وتصفير آجل كل عميل'),
+          ('expenses', 'تصفير المصاريف', 'مسح كل مصاريف المناديب'),
+        ])
+          Card(
+            child: ListTile(
+              leading: const Icon(Icons.delete_sweep_outlined, color: Colors.red),
+              title: Text(label),
+              subtitle: Text(desc),
+              trailing: OutlinedButton(
+                style: OutlinedButton.styleFrom(foregroundColor: Colors.red),
+                onPressed: c.business == null
+                    ? null
+                    : () async {
+                        final ctrl = TextEditingController();
+                        final ok = await showDialog<bool>(
+                          context: context,
+                          builder: (ctx) => StatefulBuilder(
+                            builder: (ctx, setLocal) => AlertDialog(
+                              title: Text('$label؟'),
+                              content: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Text('$desc نهائي ومفيش رجوع.'),
+                                    const SizedBox(height: 12),
+                                    TextField(
+                                      controller: ctrl,
+                                      onChanged: (_) => setLocal(() {}),
+                                      decoration: const InputDecoration(
+                                          labelText: 'اكتب «صفر» للتأكيد'),
+                                    ),
+                                  ]),
+                              actions: [
+                                TextButton(
+                                    onPressed: () =>
+                                        Navigator.pop(ctx, false),
+                                    child: const Text('رجوع')),
+                                FilledButton(
+                                  style: FilledButton.styleFrom(
+                                      backgroundColor: Colors.red),
+                                  onPressed: ctrl.text.trim() == 'صفر'
+                                      ? () => Navigator.pop(ctx, true)
+                                      : null,
+                                  child: const Text('صفّر نهائي'),
+                                ),
+                              ],
+                            ),
+                          ),
+                        );
+                        if (ok != true || !context.mounted) return;
+                        final err = await c.superResetCategory(cat);
+                        if (context.mounted) {
+                          showMsg(context, err ?? 'اتصفّر القسم',
+                              error: err != null);
+                        }
+                      },
+                child: const Text('تصفير'),
+              ),
+            ),
+          ),
         const SectionTitle('النشاطات'),
         if (businesses.isEmpty)
           const EmptyState(
