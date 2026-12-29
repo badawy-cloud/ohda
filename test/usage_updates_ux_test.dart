@@ -55,6 +55,15 @@ void main() {
     expect(AppVersion.parse('۰.۴.۵').full, '0.4.5');
     expect(parseArabicDouble('٢٫٥'), 2.5);
     expect(parseArabicDouble('2,5'), 2.5);
+    expect(parseArabicDouble('.5'), 0.5);
+    expect(parseArabicDouble('-2'), -2);
+    // صيغ بتوقع حساب إجمالي الفاتورة لو عدّت كـ Infinity/NaN
+    expect(parseArabicDouble('Infinity'), isNull);
+    expect(parseArabicDouble('NaN'), isNull);
+    expect(parseArabicDouble('1e999'), isNull);
+    expect(parseArabicDouble('1e3'), isNull);
+    expect(parseArabicDouble('9' * 400), isNull);
+    expect(parseArabicDouble('2.5.5'), isNull);
     // التليفون بالأرقام العربية يفضل رقمًا للاتصال/واتساب والتكرار
     expect(normalizePhoneDigits('٠١٠١ ٢٣٤-٥٦٧٨'), '01012345678');
     expect(normalizePhoneDigits('+٢٠١٠١٢٣٤٥٦٧٨'), '+201012345678');

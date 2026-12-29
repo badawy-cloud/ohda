@@ -79,8 +79,17 @@ int? parseRouteOrder(String value) {
 }
 
 /// عدد عشري كتبه المستخدم بأي أرقام وفاصلة (٢٫٥ أو 2,5 = 2.5).
-double? parseArabicDouble(String value) =>
-    double.tryParse(normalizeArabicDigits(value).replaceAll(',', '.'));
+/// الصيغ العلمية وInfinity/NaN والكمية الملصوقة الطويلة جدًا
+/// مرفوضة: double.tryParse بيقبلها ويرجع Infinity، وحساب إجمالي
+/// سطر فاتورة المحل (q * p).round() بيرمي وبيوقع الشاشة.
+double? parseArabicDouble(String value) {
+  final s = normalizeArabicDigits(value).replaceAll(',', '.');
+  final match = RegExp(r'^-?(\d+)(?:\.\d+)?$|^-?\.\d+$').firstMatch(s);
+  if (match == null) return null;
+  if ((match.group(1)?.length ?? 0) > 12) return null;
+  final parsed = double.tryParse(s);
+  return parsed != null && parsed.isFinite ? parsed : null;
+}
 
 /// كود دعوة كتبه المندوب بأي لوحة مفاتيح: أرقام عربية/فارسية
 /// (NOUR-٢٠٢٦) وحروف صغيرة ومسافات تبقى كودًا واحدًا نظيفًا —
