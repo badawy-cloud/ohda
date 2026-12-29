@@ -46,6 +46,15 @@ void main() {
           (valid: true, piasters: 5000));
       expect(parseOldDebtCollection('12.345', collecting: false),
           (valid: true, piasters: 0));
+      // دفع جزئي عند التسليم: فاضي/غلط/صفر/الإجمالي كله مش صالح
+      // بدل صفر بصمت يخلي كل الطلب آجل.
+      expect(parsePartialPayment('', totalPiasters: 10000).valid, isFalse);
+      expect(
+          parsePartialPayment('12.345', totalPiasters: 10000).valid, isFalse);
+      expect(parsePartialPayment('0', totalPiasters: 10000).valid, isFalse);
+      expect(parsePartialPayment('100', totalPiasters: 10000).valid, isFalse);
+      expect(parsePartialPayment('٤٠', totalPiasters: 10000),
+          (valid: true, piasters: 4000));
     });
 
     test('كود الدعوة بأرقام عربية/فارسية ومسافات يتنضّف', () {

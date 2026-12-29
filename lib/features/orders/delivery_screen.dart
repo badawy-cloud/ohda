@@ -257,6 +257,15 @@ class _State extends ConsumerState<DeliveryDetailScreen> {
                                 error: true);
                             return;
                           }
+                          if (payment == PaymentTypes.partial &&
+                              !parsePartialPayment(partial.text,
+                                      totalPiasters: order.totalPiasters)
+                                  .valid) {
+                            showAppMsg(context,
+                                'اكتب المبلغ المحصّل صح — الجزئي لازم يكون جزء من الإجمالي والباقي آجل',
+                                error: true);
+                            return;
+                          }
                           if (busy) return;
                           setState(() => busy = true);
                           final err = await c.deliverDeliveryOrder(

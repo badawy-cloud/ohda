@@ -70,6 +70,19 @@ int? parsePiasters(String input) {
   return (valid: true, piasters: parsed.piasters!);
 }
 
+/// دفع جزئي عند تسليم طلب توصيل: لازم المبلغ يكون مكتوبًا صح
+/// وأكبر من صفر وأقل من الإجمالي — فاضي أو مكتوب غلط (12.345)
+/// مش صالح، عشان ما يتحولش لصفر بصمت وكل الطلب يبقى آجل على
+/// العميل والمندوب قاصد يحصّل جزء منه.
+({bool valid, int piasters}) parsePartialPayment(String input,
+    {required int totalPiasters}) {
+  final parsed = parsePiasters(input);
+  if (parsed == null || parsed <= 0 || parsed >= totalPiasters) {
+    return (valid: false, piasters: 0);
+  }
+  return (valid: true, piasters: parsed);
+}
+
 /// عرض قروش كنص جنيهات: 1250 → "12.50"، و1200 → "12".
 String piastersToText(int piasters) {
   final sign = piasters < 0 ? '-' : '';
