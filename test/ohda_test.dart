@@ -41,6 +41,37 @@ void main() {
     expect(c.balance('demo-rep', 'p1'), 664);
   });
 
+  test('تسوية النقصان تنقص الرصيد وما تنزلش تحت الصفر', () async {
+    SharedPreferences.setMockInitialValues({});
+    final c = AppController();
+    await c.enterDemoForTest(Role.supplier);
+    final water = c.productById('p1')!;
+    expect(c.balance('demo-rep', 'p1'), 672);
+    final ok = await c.recordMovement(
+      repId: 'demo-rep',
+      product: water,
+      type: MovementType.adjustment,
+      quantity: -12,
+    );
+    expect(ok, isNull);
+    expect(c.balance('demo-rep', 'p1'), 660);
+    final tooMuch = await c.recordMovement(
+      repId: 'demo-rep',
+      product: water,
+      type: MovementType.adjustment,
+      quantity: -9999,
+    );
+    expect(tooMuch, isNotNull);
+    expect(c.balance('demo-rep', 'p1'), 660);
+    final zero = await c.recordMovement(
+      repId: 'demo-rep',
+      product: water,
+      type: MovementType.adjustment,
+      quantity: 0,
+    );
+    expect(zero, isNotNull);
+  });
+
   test('تأكيد التحميل المعلّق يضيفه للعهدة', () async {
     SharedPreferences.setMockInitialValues({});
     final c = AppController();

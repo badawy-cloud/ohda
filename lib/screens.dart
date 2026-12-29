@@ -907,6 +907,7 @@ class _RecordMovementPageState extends State<RecordMovementPage> {
   MovementType type = MovementType.customerReturn;
   Product? product;
   double qty = 1;
+  bool adjustmentDecrease = false;
   String payment = 'cash';
   final customer = TextEditingController();
   final note = TextEditingController();
@@ -986,6 +987,24 @@ class _RecordMovementPageState extends State<RecordMovementPage> {
                     value: qty, onChanged: (v) => setState(() => qty = v)),
               ],
             ),
+            if (type == MovementType.adjustment) ...[
+              const SizedBox(height: 12),
+              SegmentedButton<bool>(
+                segments: const [
+                  ButtonSegment(
+                      value: false,
+                      label: Text('زيادة في العربية'),
+                      icon: Icon(Icons.add)),
+                  ButtonSegment(
+                      value: true,
+                      label: Text('نقصان من العربية'),
+                      icon: Icon(Icons.remove)),
+                ],
+                selected: {adjustmentDecrease},
+                onSelectionChanged: (s) =>
+                    setState(() => adjustmentDecrease = s.first),
+              ),
+            ],
             if (type == MovementType.sale) ...[
               const SizedBox(height: 12),
               SegmentedButton<String>(
@@ -1032,7 +1051,10 @@ class _RecordMovementPageState extends State<RecordMovementPage> {
                   repId: repId,
                   product: product!,
                   type: type,
-                  quantity: qty,
+                  quantity: type == MovementType.adjustment &&
+                          adjustmentDecrease
+                      ? -qty
+                      : qty,
                   paymentType: null,
                   customerName: customer.text.trim().isEmpty
                       ? null

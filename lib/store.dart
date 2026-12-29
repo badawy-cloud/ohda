@@ -2336,7 +2336,10 @@ class AppController extends ChangeNotifier {
     if (type == MovementType.adjustment && !isManager && !demoMode) {
       return 'تسوية المخزون للمدير بس';
     }
-    if (type != MovementType.collection && quantity <= 0) {
+    // التسوية موقّعة زي السيرفر: + زيادة و− نقصان، وصفر مرفوض.
+    if (type == MovementType.adjustment
+        ? quantity == 0
+        : type != MovementType.collection && quantity <= 0) {
       return 'الكمية لازم تكون أكبر من صفر';
     }
     if (quantity != quantity.roundToDouble() &&
@@ -2345,11 +2348,12 @@ class AppController extends ChangeNotifier {
     }
     final needsStock = type == MovementType.sale ||
         type == MovementType.supplierReturn ||
-        type == MovementType.damaged;
+        type == MovementType.damaged ||
+        (type == MovementType.adjustment && quantity < 0);
     if (needsStock) {
       final available = availablePieces(repId, product.id);
-      if (quantity > available) {
-        return 'المتاح في العربية $available قطعة بس، ما ينفعش تسجل ${fmtQty(quantity)}';
+      if (quantity.abs() > available) {
+        return 'المتاح في العربية $available قطعة بس، ما ينفعش تسجل ${fmtQty(quantity.abs())}';
       }
     }
     final opId = SyncService.newClientOpId();
