@@ -43,6 +43,7 @@ void main() {
     expect(find.text('مسح كل العملاء'), findsOneWidget);
     expect(find.byTooltip('مسح العميل'), findsWidgets);
 
+    await tester.pumpWidget(const SizedBox());
     final r = await demo(Role.rep);
     await tester.pumpWidget(wrap(r, const CustomersScreen()));
     await tester.pump(const Duration(milliseconds: 300));
