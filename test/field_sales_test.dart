@@ -78,6 +78,16 @@ void main() {
       expect(parseRouteOrder('-2'), isNull);
     });
 
+    test('قطع/دستات الكرتونة الغلط ما تتجاهلش بصمت', () {
+      expect(parseCartonCounts('٣٦', '').pieces, 36);
+      expect(parseCartonCounts('', '٢٫٥').dozens, 2.5);
+      expect(parseCartonCounts('', '').valid, isTrue);
+      expect(parseCartonCounts('٣٦أ', '3').valid, isFalse);
+      expect(parseCartonCounts('36', 'تلاتة').valid, isFalse);
+      expect(parseCartonCounts('0', '').valid, isFalse);
+      expect(parseCartonCounts('', '-2').valid, isFalse);
+    });
+
     test('دفع كاش/تحويل/آجل/جزئي', () {
       expect(
           PaymentTypes.derive(

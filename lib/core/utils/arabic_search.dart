@@ -91,6 +91,20 @@ double? parseArabicDouble(String value) {
   return parsed != null && parsed.isFinite ? parsed : null;
 }
 
+/// قطع/دستات الكرتونة في تعديل المنتج: الخانة الفاضية اختيارية
+/// (التانية تكفي)، لكن المكتوبة غلط (٣٦أ) أو صفر/سالبة مش صالحة —
+/// عشان ما تتجاهلش بصمت والكرتونة تتحفظ بعدد غير اللي المدير قصده.
+({bool valid, int? pieces, double? dozens}) parseCartonCounts(
+    String piecesText, String dozensText) {
+  final pieces =
+      piecesText.trim().isEmpty ? null : parseArabicInt(piecesText);
+  final dozens =
+      dozensText.trim().isEmpty ? null : parseArabicDouble(dozensText);
+  final valid = (piecesText.trim().isEmpty || (pieces != null && pieces > 0)) &&
+      (dozensText.trim().isEmpty || (dozens != null && dozens > 0));
+  return (valid: valid, pieces: pieces, dozens: dozens);
+}
+
 /// كود دعوة كتبه المندوب بأي لوحة مفاتيح: أرقام عربية/فارسية
 /// (NOUR-٢٠٢٦) وحروف صغيرة ومسافات تبقى كودًا واحدًا نظيفًا —
 /// من غيرها السيرفر بيمسح الأرقام العربية فيترفض الكود الصح.

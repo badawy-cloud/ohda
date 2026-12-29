@@ -115,9 +115,10 @@ class _ProductEditSheetState extends ConsumerState<ProductEditSheet> {
     final cartonPrice = _cartonPrice.text.trim().isEmpty
         ? null
         : parsePiasters(_cartonPrice.text);
-    final pieces = parseArabicInt(_piecesPerCarton.text);
-    final dozens =
-        parseArabicDouble(_dozensPerCarton.text);
+    final carton =
+        parseCartonCounts(_piecesPerCarton.text, _dozensPerCarton.text);
+    final pieces = carton.pieces;
+    final dozens = carton.dozens;
     String? error;
     if (_name.text.trim().isEmpty) {
       error = 'اكتب اسم المنتج';
@@ -129,6 +130,8 @@ class _ProductEditSheetState extends ConsumerState<ProductEditSheet> {
       error = 'اكتب سعر الدستة صح';
     } else if (_cartonActive && cartonPrice == null) {
       error = 'اكتب سعر الكرتونة صح';
+    } else if (_cartonActive && !carton.valid) {
+      error = 'اكتب قطع/دستات الكرتونة صح';
     } else if (_cartonActive && pieces == null && dozens == null) {
       error = 'حدد القطع أو الدستات في الكرتونة';
     } else if (_cartonActive &&
