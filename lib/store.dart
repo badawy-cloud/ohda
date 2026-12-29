@@ -1418,8 +1418,9 @@ class AppController extends ChangeNotifier {
       ];
       closings = [
         ...closings.where((c) =>
-            c.clientOpId != null &&
-            pendingIds.contains(c.clientOpId) &&
+            ((c.clientOpId != null && pendingIds.contains(c.clientOpId)) ||
+                // إقفالات اتعملت قبل الإصلاح: id نفسه هو opId.
+                pendingIds.contains(c.id)) &&
             !nextClosings.any((n) => n.clientOpId == c.clientOpId)),
         ...nextClosings,
       ];
@@ -2748,7 +2749,10 @@ class AppController extends ChangeNotifier {
           date: today,
           status: ClosingStatus.submitted,
           totals: totals,
-          note: note),
+          note: note,
+          // من غيره الإقفال المحلي بيضيع عند أول تحديث قبل المزامنة،
+          // ورفض السيرفر ما بيفكش قفل اليوم عن المندوب.
+          clientOpId: opId),
       ...closings.where((c) => !(c.repId == repId && sameDay(c.date, today))),
     ];
     if (demoMode) {

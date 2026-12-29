@@ -162,7 +162,8 @@ extension OhdaOps on AppController {
         unawaited(_loadFromSupabase());
       case SyncOpTypes.closing:
         closings = closings
-            .map((cl) => cl.clientOpId == op.clientOpId
+            .map((cl) => cl.clientOpId == op.clientOpId ||
+                    cl.id == op.clientOpId
                 ? cl.copyWith(
                     status: ClosingStatus.returned, reviewNote: message)
                 : cl)

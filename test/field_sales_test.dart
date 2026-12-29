@@ -380,6 +380,10 @@ void main() {
           (totals['cash_piasters'] as int) - 25000);
       expect(await c.submitClosing(null), isNull);
       expect(c.closingSubmittedToday('demo-rep'), isTrue);
+      // الإقفال المحلي لازم يرتبط بعملية المزامنة، وإلا بيضيع عند
+      // التحديث قبل المزامنة ورفض السيرفر ما بيفكش قفل اليوم.
+      expect(c.closings.first.clientOpId, isNotNull);
+      expect(c.closings.first.clientOpId, c.closings.first.id);
       final customer = c.customerById('c1')!;
       expect(
           await c.collectCustomerDebt(customer: customer, amountPiasters: 100),
