@@ -541,6 +541,9 @@ class AppController extends ChangeNotifier {
             token: token,
             platform: Platform.isAndroid ? 'android' : 'ios',
             appVersion: currentAppVersion.full));
+    // كل تحميل/دخول: اطلب الإذن وسجّل التوكن من جديد، عشان جهاز
+    // رفض الإذن أول مرة أو توكنه اتغير ما يفضلش من غير إشعارات.
+    unawaited(NotificationService.instance.ensurePermissionAndRegister());
   }
 
   Future<void> toggleTheme() async {

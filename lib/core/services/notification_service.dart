@@ -158,6 +158,31 @@ class NotificationService {
     }
   }
 
+  /// طلب الإذن صراحة + إعادة جلب التوكن وتسجيله. يُنادى بعد الدخول
+  /// ومن زر التجربة في «المزيد» — الإذن المرفوض مرة ما يفضلش صامت.
+  Future<bool> ensurePermissionAndRegister() async {
+    await _initLocal();
+    if (kIsWeb) return false;
+    try {
+      final settings = await FirebaseMessaging.instance
+          .requestPermission(alert: true, badge: true, sound: true);
+      final android = _local.resolvePlatformSpecificImplementation<
+          AndroidFlutterLocalNotificationsPlugin>();
+      final localGranted = await android?.requestNotificationsPermission();
+      // ignore: deprecated_member_use
+      _token = await FirebaseMessaging.instance.getToken();
+      _fcmReady = _token != null;
+      await _register();
+      return _token != null &&
+          (settings.authorizationStatus == AuthorizationStatus.authorized ||
+              settings.authorizationStatus == AuthorizationStatus.provisional ||
+              localGranted == true);
+    } catch (e, st) {
+      await Crash.recordError(e, st, reason: 'fcm_ensure_permission');
+      return false;
+    }
+  }
+
   /// ربط تسجيل التوكن (RPC register_device_token) بعد تسجيل الدخول.
   void setRegistrar(DeviceTokenRegistrar registrar) {
     _registrar = registrar;

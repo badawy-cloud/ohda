@@ -406,6 +406,26 @@ class _MoreScreen extends ConsumerWidget {
             UpdateSettingsPage(c: c),
           ),
           const SizedBox(height: 10),
+          Card(
+            child: ListTile(
+              leading: const Icon(Icons.notifications_active_outlined),
+              title: const Text('الإشعارات'),
+              subtitle: const Text('فعّلها وجرّب وصول تنبيه بصوت دلوقتي'),
+              trailing: const Icon(Icons.chevron_left),
+              onTap: () async {
+                final ok = await NotificationService.instance
+                    .ensurePermissionAndRegister();
+                await NotificationService.instance.showLocal(
+                  type: 'delivery',
+                  title: 'تجربة إشعارات عهدة',
+                  body: ok
+                      ? 'الإشعارات شغالة على الجهاز ده ✅'
+                      : 'لسه مش مفعّلة — اسمح بالإشعارات من إعدادات التطبيق',
+                );
+              },
+            ),
+          ),
+          const SizedBox(height: 10),
           const _SaleSoundTile(),
           const SizedBox(height: 10),
           Card(
