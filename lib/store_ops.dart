@@ -727,6 +727,15 @@ extension OhdaOps on AppController {
   }) async {
     if (_repOpBlocked != null) return _repOpBlocked;
     if (items.isEmpty) return 'اختار صنف واحد على الأقل';
+    // العميل الحالي من القائمة، مش نسخة الشاشة: عميل اتمسح أو اتوقف
+    // بعد فتح الشاشة ما يتعملوش طلب، وحد تحصيل الدين القديم من
+    // الدين الحالي مش القديم (تحصيل حصل في النص يقلّله).
+    final currentCustomer = customerById(customer.id);
+    if (currentCustomer == null) {
+      return 'العميل مش موجود دلوقتي، حدّث الصفحة وحاول تاني';
+    }
+    if (!currentCustomer.active) return 'العميل موقوف، ما ينفعش طلب جديد';
+    customer = currentCustomer;
     final total = items.fold(0, (s, i) => s + i.lineTotalPiasters);
     if (paidPiasters < 0 || oldDebtCollectionPiasters < 0) {
       return 'المبالغ ما ينفعش تكون سالبة';
@@ -1202,8 +1211,17 @@ extension OhdaOps on AppController {
         return 'الصنف ${item.productName} مكرر بنفس الوحدة في الطلب';
       }
     }
+    // الحالة الحالية من القوائم، مش نسخة الشاشة: مندوب اتشال من
+    // النشاط ما يعدّيش، وعميل اتمسح/اتوقف/اتغيّر إسناده بعد فتح
+    // الشاشة ما يتعملوش توصيل لمندوب غير صاحبه الحالي.
+    final currentCustomer = customerById(customer.id);
+    if (currentCustomer == null) {
+      return 'العميل مش موجود دلوقتي، حدّث الصفحة وحاول تاني';
+    }
+    if (!currentCustomer.active) return 'العميل موقوف، ما ينفعش توصيل جديد';
+    customer = currentCustomer;
     final rep = members.where((m) => m.userId == repId).firstOrNull;
-    if (rep != null && (rep.role != Role.rep || !rep.active)) {
+    if (rep == null || rep.role != Role.rep || !rep.active) {
       return 'المندوب المختار مش مندوب نشط في النشاط';
     }
     if (customer.assignedRepId != null && customer.assignedRepId != repId) {

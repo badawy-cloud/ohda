@@ -351,6 +351,56 @@ void main() {
       expect(c.customerById('c3')!.currentDebtPiasters, debtAfterCancel);
     });
 
+    test('نسخة قديمة: إنشاء طلب وتوصيل بالحالة الحالية للعميل والمندوب',
+        () async {
+      final c = await demo(Role.rep);
+      final stale = c.customerById('c1')!;
+      const item = OrderItem(
+        productId: 'p1',
+        productUnitId: 'u3',
+        unitName: 'قطعة',
+        quantity: 1,
+        piecesPerUnit: 1,
+        unitPricePiasters: 500,
+      );
+      // الدين قلّ بعد فتح الشاشة: تحصيل قديم بحد النسخة القديمة يترفض.
+      await c.collectCustomerDebt(customer: stale, amountPiasters: 80000);
+      expect(
+          await c.submitCustomerOrder(
+              customer: stale,
+              items: [item],
+              paymentChannel: PaymentTypes.cash,
+              paidPiasters: 500,
+              oldDebtCollectionPiasters: 80000),
+          isNotNull);
+      // عميل اتمسح من القائمة ما يتعملوش طلب.
+      c.customers = c.customers.where((e) => e.id != 'c1').toList();
+      expect(
+          await c.submitCustomerOrder(
+              customer: stale,
+              items: [item],
+              paymentChannel: PaymentTypes.cash,
+              paidPiasters: 500),
+          isNotNull);
+
+      final manager = await demo(Role.supplier);
+      final staleCustomer = manager.customerById('c4')!;
+      // مندوب مش موجود في النشاط ما يعدّيش.
+      expect(
+          await manager.createDeliveryOrder(
+              customer: staleCustomer, repId: 'ghost-rep', items: [item]),
+          isNotNull);
+      // إسناد العميل اتغيّر بعد فتح الشاشة: التوصيل لصاحبه الحالي بس.
+      manager.customers = manager.customers
+          .map((e) =>
+              e.id == 'c4' ? e.copyWith(assignedRepId: 'demo-rep') : e)
+          .toList();
+      expect(
+          await manager.createDeliveryOrder(
+              customer: staleCustomer, repId: 'demo-rep2', items: [item]),
+          isNotNull);
+    });
+
     test('توصيل منفصل لا يخصم عهدة وملغي لا يسلّم وإسناد عميل', () async {
       final manager = await demo(Role.supplier);
       final unassigned = const Customer(
