@@ -118,4 +118,63 @@ void main() {
         isNotNull);
     c.dispose();
   });
+
+  test('shop invoice rejects stale customer/rep/date/items mismatch',
+      () async {
+    SharedPreferences.setMockInitialValues({});
+    final c = AppController(database: AppDatabase.memory());
+    await c.enterDemoForTest(Role.rep);
+    final mine = c.customers.firstWhere((cu) => cu.belongsTo(c.me!.userId));
+    final other = c.customers.firstWhere((cu) => !cu.belongsTo(c.me!.userId));
+    final before = c.invoices.length;
+    const items = [
+      {
+        'description': 'بضاعة',
+        'quantity': 1,
+        'unit_price_piasters': 5000,
+        'line_total_piasters': 5000
+      },
+    ];
+    // عميل اتمسح / مش في خط سير المندوب / تاريخ بكرة / مجموع
+    // البنود غير الإجمالي: كلها كانت بتتعمل محليًا والسيرفر
+    // يرفضها في المزامنة.
+    expect(
+        await c.submitInvoice(
+            repId: c.me!.userId,
+            date: cairoNow(),
+            shopName: 'محل',
+            customerId: 'deleted-customer',
+            manualItems: items,
+            totalPiasters: 5000),
+        isNotNull);
+    expect(
+        await c.submitInvoice(
+            repId: c.me!.userId,
+            date: cairoNow(),
+            shopName: other.name,
+            customerId: other.id,
+            manualItems: items,
+            totalPiasters: 5000),
+        isNotNull);
+    expect(
+        await c.submitInvoice(
+            repId: c.me!.userId,
+            date: cairoNow().add(const Duration(days: 1)),
+            shopName: mine.name,
+            customerId: mine.id,
+            manualItems: items,
+            totalPiasters: 5000),
+        isNotNull);
+    expect(
+        await c.submitInvoice(
+            repId: c.me!.userId,
+            date: cairoNow(),
+            shopName: mine.name,
+            customerId: mine.id,
+            manualItems: items,
+            totalPiasters: 4000),
+        isNotNull);
+    expect(c.invoices.length, before);
+    c.dispose();
+  });
 }

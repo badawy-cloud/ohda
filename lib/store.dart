@@ -2635,6 +2635,58 @@ class AppController extends ChangeNotifier {
         (note == null || note.trim().isEmpty)) {
       return 'اكتب بنود الفاتورة أو صوّرها وحط قيمتها';
     }
+    // الحالة الحالية من القوائم، مش نسخة الشاشة: عميل اتمسح/اتوقف/
+    // اتغيّر إسناده أو مندوب اتوقف بعد فتح الشاشة كان بيتعمل له
+    // فاتورة محلية تظهر وتتسوى، وبعدين السيرفر يرفضها في المزامنة
+    // (submit_shop_invoice) فيضيع أثرها والدين اللي اتبنى عليها.
+    // وتاريخ بكرة (منتقي التاريخ بيسمح بيه) وبنود مجموعها غير
+    // الإجمالي كانوا بيترفضوا في المزامنة بنفس الطريقة.
+    if (!isManager && repId != me?.userId) {
+      return 'فاتورة المحل للمندوب صاحبها أو المدير بس';
+    }
+    final rep = members.where((m) => m.userId == repId).firstOrNull;
+    if (rep == null || rep.role != Role.rep || !rep.active) {
+      return 'المندوب المختار مش مندوب نشط في النشاط';
+    }
+    final customer = customers.where((cu) => cu.id == customerId).firstOrNull;
+    if (customer == null) {
+      return 'العميل مش موجود دلوقتي، حدّث الصفحة وحاول تاني';
+    }
+    if (!customer.active) return 'العميل موقوف، ما ينفعش فاتورة محل جديدة';
+    if (!isManager && !customer.belongsTo(repId)) {
+      return 'العميل مش في خط سير المندوب ده';
+    }
+    final today = cairoNow();
+    final dayOnly = DateTime(date.year, date.month, date.day);
+    if (dayOnly.isAfter(DateTime(today.year, today.month, today.day)) ||
+        dayOnly.isBefore(DateTime(2020))) {
+      return 'تاريخ فاتورة المحل غير صحيح';
+    }
+    if (manualItems.length > 100) return 'بنود فاتورة المحل كتير زيادة';
+    var itemsTotal = 0;
+    for (final item in manualItems) {
+      final description = (item['description'] as String? ?? '').trim();
+      final quantity = (item['quantity'] as num?)?.toDouble();
+      final unitPrice = (item['unit_price_piasters'] as num?)?.toInt();
+      if (description.isEmpty ||
+          quantity == null ||
+          !quantity.isFinite ||
+          quantity <= 0 ||
+          quantity > 1000000 ||
+          unitPrice == null ||
+          unitPrice < 0) {
+        return 'كل بند محتاج وصف وكمية وسعر صح';
+      }
+      final lineTotal = (quantity * unitPrice).round();
+      final statedLineTotal = (item['line_total_piasters'] as num?)?.toInt();
+      if (statedLineTotal != null && statedLineTotal != lineTotal) {
+        return 'مجموع البنود لازم يساوي قيمة فاتورة المحل';
+      }
+      itemsTotal += lineTotal;
+    }
+    if (manualItems.isNotEmpty && itemsTotal != totalPiasters) {
+      return 'مجموع البنود لازم يساوي قيمة فاتورة المحل';
+    }
     if (closings.any((c) =>
         c.repId == repId &&
         sameDay(c.date, date) &&
@@ -2645,7 +2697,7 @@ class AppController extends ChangeNotifier {
     final inv = Invoice(
       id: opId,
       repId: repId,
-      shopName: shopName.trim(),
+      shopName: customer.name,
       customerId: customerId,
       manualItems: manualItems,
       settlementStatus: 'unsettled',
