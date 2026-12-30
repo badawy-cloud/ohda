@@ -421,4 +421,20 @@ void main() {
     expect(alerts.first.status, 'acknowledged');
     expect(alerts.first.quantityLeftPieces, 2);
   });
+
+  test('إنشاء نشاط وانضمام بكود يترفضوا محليًا لو البيانات ناقصة', () async {
+    SharedPreferences.setMockInitialValues({});
+    final c = AppController();
+    // من غير تسجيل دخول/اتصال: التحقق المحلي يسبق أي نداء سيرفر،
+    // فالرسالة واضحة بدل خطأ خام أو كراش على _sb الفاضي.
+    expect(await c.createBusiness('  ', 'يوسف'), contains('اسم النشاط'));
+    expect(await c.createBusiness('نشاطي', ' '), contains('اسمك'));
+    expect(await c.createBusiness('ن' * 121, 'يوسف'), contains('طويل'));
+    expect(await c.createBusiness('نشاطي', 'ي' * 81), contains('طويل'));
+    expect(await c.joinBusiness('', 'يوسف'), contains('كود الدعوة'));
+    expect(await c.joinBusiness('AB-12', 'يوسف'), contains('كود الدعوة'));
+    // كود كامل الشكل يعدّي التحقق المحلي ويقف عند تسجيل الدخول.
+    expect(await c.joinBusiness('abcd-1234', 'يوسف'), contains('سجّل دخول'));
+    expect(await c.createBusiness('نشاطي', 'يوسف'), contains('سجّل دخول'));
+  });
 }

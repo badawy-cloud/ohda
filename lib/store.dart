@@ -1849,18 +1849,31 @@ class AppController extends ChangeNotifier {
 
   // ---------- عمليات ----------
   Future<String?> createBusiness(String name, String displayName) async {
+    // تحقق محلي قبل السيرفر: اسم نشاط/اسم شخص فاضي أو طويل كان
+    // بيروح للسيرفر ويرجع رسالة خطأ خام مش مفهومة للمستخدم.
+    final cleanName = name.trim();
+    final cleanDisplay = displayName.trim();
+    if (cleanName.isEmpty) return 'اكتب اسم النشاط';
+    if (cleanName.length > 120) {
+      return 'اسم النشاط طويل زيادة (120 حرف بالكتير)';
+    }
+    if (cleanDisplay.isEmpty) return 'اكتب اسمك';
+    if (cleanDisplay.length > 80) return 'اسمك طويل زيادة (80 حرف بالكتير)';
+    if (_sb == null) return 'سجّل دخول الأول';
     if (!beginAction('create-business', 'إنشاء النشاط')) {
       return 'جارٍ التأكيد… استنى لحظة';
     }
     try {
       await _sb!.rpc('create_business',
-          params: {'p_name': name, 'p_display_name': displayName});
+          params: {'p_name': cleanName, 'p_display_name': cleanDisplay});
       await _loadFromSupabase();
       return business == null
           ? 'اتعمل النشاط بس البيانات ما ظهرتش، اسحب للتحديث'
           : null;
-    } catch (e) {
-      return 'ما قدرناش نعمل النشاط: $e';
+    } on PostgrestException catch (e) {
+      return e.message;
+    } catch (_) {
+      return 'ما قدرناش نعمل النشاط، راجع الاتصال وحاول تاني';
     } finally {
       endAction('create-business');
     }
@@ -1868,13 +1881,20 @@ class AppController extends ChangeNotifier {
 
   /// استبدال كود دعوة مرة واحدة صالح 48 ساعة.
   Future<String?> joinBusiness(String code, String displayName) async {
+    // كود فاضي أو ناقص يترفض هنا برسالة واضحة بدل ما يروح
+    // للسيرفر ويرجع «غير صحيح» من غير ما يعرف إنه ناقص أصلًا.
+    final cleanCode = normalizeInviteCode(code);
+    if (cleanCode.replaceAll(RegExp(r'[^A-Za-z0-9]'), '').length < 8) {
+      return 'اكتب كود الدعوة كامل زي ما المدير بعتهولك';
+    }
+    if (_sb == null) return 'سجّل دخول الأول';
     if (!beginAction('join-business', 'الانضمام للنشاط')) {
       return 'جارٍ التأكيد… استنى لحظة';
     }
     try {
       await _sb!.rpc('redeem_invite_code', params: {
-        'p_code': normalizeInviteCode(code),
-        'p_display_name': displayName,
+        'p_code': cleanCode,
+        'p_display_name': displayName.trim(),
         'p_client_created_at': DateTime.now().toUtc().toIso8601String(),
       });
       await _loadFromSupabase();
