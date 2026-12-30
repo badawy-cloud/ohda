@@ -1260,6 +1260,31 @@ extension OhdaOps on AppController {
       if (!seenLines.add('${item.productId}|${item.productUnitId}')) {
         return 'الصنف ${item.productName} مكرر بنفس الوحدة في الطلب';
       }
+      // البند ضد الكتالوج الحالي، مش نسخة الشاشة: السيرفر يرفض
+      // صنفًا/وحدة اتوقفوا أو اتمسحوا ومعامل تحويل اتغيّر، وبلا سعر
+      // خاص يسعّر من الوحدة الحالية — فبند قديم كان بيظهر للمندوب
+      // بإجمالي وبعدين المزامنة ترفضه أو تغيّر إجماليه. السعر الخاص
+      // بالطلب مستثنى: السيرفر يثبّته كما هو مهما اتغيّر الأساسي.
+      final product = productById(item.productId);
+      if (product == null) {
+        return 'صنف من الطلب مش موجود دلوقتي، حدّث الصفحة واختاره تاني';
+      }
+      if (!product.active) return 'الصنف ${product.name} موقوف، ما يتباعش';
+      final unit = item.productUnitId == null
+          ? null
+          : productUnits.where((u) => u.id == item.productUnitId).firstOrNull;
+      if (unit == null || unit.productId != product.id || !unit.active) {
+        return 'وحدة ${product.name} مش متاحة دلوقتي، حدّث الصفحة واختارها تاني';
+      }
+      if (item.piecesPerUnit != unit.piecesPerUnit ||
+          item.quantity * unit.piecesPerUnit > 2147483647) {
+        return 'وحدة ${product.name} اتغيّرت، حدّث الصفحة واختار الكمية تاني';
+      }
+      if (item.customUnitPricePiasters == null &&
+          item.unitPricePiasters != unit.pricePiasters) {
+        return 'سعر ${product.name} اتغيّر وبقى ${fmtMoney(unit.pricePiasters)} '
+            'لـ${unit.unitName} — حدّث الصفحة واختاره تاني بالسعر الحالي';
+      }
     }
     // الحالة الحالية من القوائم، مش نسخة الشاشة: مندوب اتشال من
     // النشاط ما يعدّيش، وعميل اتمسح/اتوقف/اتغيّر إسناده بعد فتح

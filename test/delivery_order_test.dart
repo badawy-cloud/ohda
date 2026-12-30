@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ohda/core/services/providers.dart';
 import 'package:ohda/core/theme/app_theme.dart';
 import 'package:ohda/data/local_db/app_database.dart';
+import 'package:ohda/data/models/catalog.dart';
 import 'package:ohda/data/models/orders.dart';
 import 'package:ohda/features/orders/create_delivery_screen.dart';
 import 'package:ohda/models.dart';
@@ -145,6 +146,73 @@ void main() {
               repId: 'demo-rep',
               items: [item]),
           isNotNull);
+    });
+
+    test('توصيل ببند قديم: سعر اتغيّر أو صنف موقوف ما يتسجلش', () async {
+      final manager = await demo(Role.supplier);
+      final customer = manager.customerById('c1')!;
+      const plain = OrderItem(
+        productId: 'p1',
+        productUnitId: 'u1',
+        productName: 'مياه معدنية ٦٠٠ مل',
+        unitName: 'كرتونة',
+        quantity: 1,
+        piecesPerUnit: 24,
+        unitPricePiasters: 9500,
+        baseUnitPricePiasters: 9500,
+      );
+      final before = manager.deliveryOrders.length;
+      // الأساسي اتغيّر بعد اختيار البند وبلا سعر خاص: السيرفر
+      // هيسعّر بالجديد، فالتسجيل المحلي بالقديم إجماليه غلط.
+      manager.productUnits = manager.productUnits
+          .map((u) => u.id == 'u1'
+              ? ProductUnit(
+                  id: u.id,
+                  productId: u.productId,
+                  unitName: u.unitName,
+                  piecesPerUnit: u.piecesPerUnit,
+                  pricePiasters: 9900)
+              : u)
+          .toList();
+      expect(
+          await manager.createDeliveryOrder(
+              customer: customer, repId: 'demo-rep', items: [plain]),
+          isNotNull);
+      // السعر الخاص بالطلب يثبت كما هو رغم تغيّر الأساسي.
+      expect(
+          await manager.createDeliveryOrder(
+              customer: customer,
+              repId: 'demo-rep',
+              items: [
+                plain.copyWith(
+                    unitPricePiasters: 8000, customUnitPricePiasters: 8000)
+              ]),
+          isNull);
+      // صنف اتوقف بعد فتح الشاشة ما يتعملوش توصيل.
+      manager.products = manager.products
+          .map((p) => p.id == 'p1'
+              ? Product(
+                  id: p.id,
+                  name: p.name,
+                  unit: p.unit,
+                  code: p.code,
+                  category: p.category,
+                  barcode: p.barcode,
+                  baseUnit: p.baseUnit,
+                  salePricePiasters: p.salePricePiasters,
+                  active: false)
+              : p)
+          .toList();
+      expect(
+          await manager.createDeliveryOrder(
+              customer: customer,
+              repId: 'demo-rep',
+              items: [
+                plain.copyWith(
+                    unitPricePiasters: 9900, baseUnitPricePiasters: 9900)
+              ]),
+          isNotNull);
+      expect(manager.deliveryOrders.length, before + 1);
     });
   });
 
