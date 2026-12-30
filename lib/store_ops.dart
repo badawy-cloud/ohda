@@ -12,6 +12,13 @@ extension OhdaOps on AppController {
     sync.setExecutor((op) async {
       if (demoMode) return;
       final sb = _sb;
+      // حارس أخير: عملية صاحب تاني ما تتنفذش تحت الجلسة دي أبدًا.
+      final owner = op.payload[SyncService.ownerKey]?.toString();
+      if (owner != null &&
+          owner.isNotEmpty &&
+          owner != sb?.auth.currentUser?.id) {
+        throw StateError('العملية دي بتاعة حساب تاني — مستنية صاحبه يرجع');
+      }
       if (sb == null || business == null) {
         throw StateError('لسه مش مربوط بنشاط');
       }

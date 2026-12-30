@@ -108,11 +108,54 @@ class SyncService extends ChangeNotifier {
   final Map<String, Future<void>> _persisting = {};
   final Map<String, Future<void>> _persistingImages = {};
 
+  /// صاحب الجلسة الحالية على الجهاز. العملية المعلّقة بتتختم بصاحبها
+  /// وقت إنشائها، ومبتتنفذش ولا تظهر إلا لما صاحبها نفسه يرجع يسجل
+  /// دخول — قبل كده خروج مندوب ودخول غيره على نفس التليفون كان
+  /// بيبعت عمليات الأول تحت حساب التاني (بيع/تحصيل/تقفيل باسمه أو
+  /// رفض يضيّعها)، رغم إن نافذة الخروج بتقول إنها محفوظة لحد رجوعه.
+  /// العمليات القديمة من غير ختم (قبل التحديث ده) بتفضل قابلة
+  /// للمزامنة لأي جلسة مسجلة، زي ما كانت، عشان ما تضيعش.
+  static const ownerKey = '_owner_user_id';
+  bool _ownerGate = false;
+  String? _currentOwnerId;
+
+  void setCurrentOwner(String? userId) {
+    final changed = !_ownerGate || _currentOwnerId != userId;
+    _ownerGate = true;
+    _currentOwnerId = userId;
+    if (!changed) return;
+    _publish();
+    if (userId != null) {
+      unawaited(flush());
+      unawaited(flushImages());
+    }
+  }
+
+  bool _isMine(SyncOp op) {
+    if (!_ownerGate) return true;
+    final owner = op.payload[ownerKey]?.toString();
+    if (owner == null || owner.isEmpty) return _currentOwnerId != null;
+    return owner == _currentOwnerId;
+  }
+
+  bool _imageIsMine(ImageOp image) {
+    if (!_ownerGate) return true;
+    if (_currentOwnerId == null) return false;
+    final linked = [..._queue, ..._rejected, ..._recentSynced]
+        .where((o) => o.clientOpId == image.linkedOpId)
+        .firstOrNull;
+    return linked == null || _isMine(linked);
+  }
+
   SyncState get state => _state;
-  List<SyncOp> get pending => List.unmodifiable(_queue);
-  List<SyncOp> get rejected => List.unmodifiable(_rejected);
-  List<SyncOp> get recentSynced => List.unmodifiable(_recentSynced);
-  List<ImageOp> get pendingImages => List.unmodifiable(_images);
+  List<SyncOp> get pending =>
+      List.unmodifiable(_queue.where(_isMine));
+  List<SyncOp> get rejected =>
+      List.unmodifiable(_rejected.where(_isMine));
+  List<SyncOp> get recentSynced =>
+      List.unmodifiable(_recentSynced.where(_isMine));
+  List<ImageOp> get pendingImages =>
+      List.unmodifiable(_images.where(_imageIsMine));
   bool get isOnline => _state.online;
 
   static String newClientOpId() => const Uuid().v4();
@@ -192,9 +235,9 @@ class SyncService extends ChangeNotifier {
 
   void _publish() {
     _state = _state.copyWith(
-      pendingCount: _queue.length,
-      rejectedCount: _rejected.length,
-      pendingImages: _images.length,
+      pendingCount: _queue.where(_isMine).length,
+      rejectedCount: _rejected.where(_isMine).length,
+      pendingImages: _images.where(_imageIsMine).length,
     );
     if (!_disposed) notifyListeners();
   }
@@ -213,7 +256,13 @@ class SyncService extends ChangeNotifier {
     final op = SyncOp(
       clientOpId: id,
       type: type,
-      payload: payload,
+      payload: {
+        ...payload,
+        if (_ownerGate &&
+            _currentOwnerId != null &&
+            payload[ownerKey] == null)
+          ownerKey: _currentOwnerId,
+      },
       createdAt: DateTime.now(),
       seq: _nextSeq++,
     );
@@ -312,8 +361,11 @@ class SyncService extends ChangeNotifier {
     _state = _state.copyWith(syncing: true);
     if (!_disposed) notifyListeners();
     try {
-      while (_queue.isNotEmpty) {
-        final op = _queue.first;
+      while (true) {
+        // عمليات صاحب تاني على نفس الجهاز تستنى رجوعه، وعمليات
+        // صاحب الجلسة الحالية تكمل بترتيبها من غير ما تتقفل وراها.
+        final op = _queue.where(_isMine).firstOrNull;
+        if (op == null) break;
         try {
           // لا نرسل قبل ما العملية تتسجل محليًا، عشان إعادة الفتح
           // ما تضيّعش عملية اتبعتت ولسه ما اتحفظتش.
@@ -445,14 +497,17 @@ class SyncService extends ChangeNotifier {
     if (_disposed || _flushingImages || _imageExecutor == null) return;
     _flushingImages = true;
     try {
-      while (_images.isNotEmpty) {
-        var op = _images.first;
+      while (true) {
+        // صورة فاتورة/مصروف صاحب تاني تستنى رجوعه زي عمليتها.
+        final first = _images.where(_imageIsMine).firstOrNull;
+        if (first == null) break;
+        var op = first;
         try {
           await _persistingImages[op.id];
           op = _images.firstWhere((e) => e.id == op.id, orElse: () => op);
           if (op.localPath.isEmpty) break;
           await _imageExecutor!(op);
-          _images.removeAt(0);
+          _images.removeWhere((e) => e.id == op.id);
           await _db.deleteImageOp(op.id);
           try {
             await File(op.localPath).delete();
@@ -460,7 +515,7 @@ class SyncService extends ChangeNotifier {
           Crash.breadcrumb('image_upload_ok', data: {'kind': op.kind});
           _publish();
         } on SyncRejectedException catch (e, st) {
-          _images.removeAt(0);
+          _images.removeWhere((e2) => e2.id == op.id);
           await _db.upsertImageOp(op.copyWith(
               status: SyncStatus.rejected,
               attempts: op.attempts + 1,
@@ -474,7 +529,8 @@ class SyncService extends ChangeNotifier {
         } catch (e, st) {
           final updated =
               op.copyWith(attempts: op.attempts + 1, lastError: '$e');
-          _images[0] = updated;
+          final i = _images.indexWhere((e2) => e2.id == op.id);
+          if (i >= 0) _images[i] = updated;
           await _db.upsertImageOp(updated);
           await Crash.recordError(e, st, reason: 'image_transient');
           break;

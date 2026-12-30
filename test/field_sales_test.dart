@@ -229,6 +229,56 @@ void main() {
       expect(sync.pending, isEmpty);
     });
 
+    test('عملية مندوب ما تتنفذش ولا تظهر تحت حساب مندوب تاني', () async {
+      final db = AppDatabase.memory();
+      addTearDown(db.close);
+      final seen = <String>[];
+      var offline = true;
+      final sync = SyncService(
+        db: db,
+        notifyOnReject: false,
+        connectivityStream: const Stream.empty(),
+        executor: (op) async {
+          if (offline) throw StateError('offline');
+          seen.add(op.clientOpId);
+        },
+      );
+      addTearDown(sync.dispose);
+      await sync.start();
+      // المندوب الأول يعمل عملية أوفلاين وبعدين يخرج.
+      sync.setCurrentOwner('rep-1');
+      await sync.enqueue(
+          type: 'order', payload: const {}, clientOpId: 'op-rep1');
+      await sync.flush();
+      sync.setCurrentOwner(null);
+      offline = false;
+      await sync.flush();
+      expect(seen, isEmpty);
+      expect(sync.pending, isEmpty);
+      expect(sync.state.pendingCount, 0);
+      // مندوب تاني يدخل على نفس الجهاز: عمليته هو بس اللي تمشي،
+      // وعملية الأول تفضل محفوظة ومش ظاهرة له.
+      sync.setCurrentOwner('rep-2');
+      await sync.enqueue(
+          type: 'order', payload: const {}, clientOpId: 'op-rep2');
+      for (var i = 0; i < 50 && seen.isEmpty; i++) {
+        await sync.flush();
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      }
+      expect(seen, ['op-rep2']);
+      expect(sync.pending, isEmpty);
+      expect((await db.loadSyncOps()).map((o) => o.clientOpId), ['op-rep1']);
+      // الأول يرجع: عمليته تتزامن تحت حسابه هو.
+      sync.setCurrentOwner('rep-1');
+      expect(sync.pending.map((o) => o.clientOpId), ['op-rep1']);
+      for (var i = 0; i < 50 && sync.pending.isNotEmpty; i++) {
+        await sync.flush();
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      }
+      expect(seen, ['op-rep2', 'op-rep1']);
+      expect(sync.pending, isEmpty);
+    });
+
     test('كاش جلسة/لقطة في drift', () async {
       final db = AppDatabase.memory();
       addTearDown(db.close);

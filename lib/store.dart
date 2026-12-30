@@ -487,6 +487,7 @@ class AppController extends ChangeNotifier {
         _sb = Supabase.instance.client;
         signedIn = _sb!.auth.currentSession != null;
         currentEmail = _sb!.auth.currentUser?.email;
+        sync.setCurrentOwner(_sb!.auth.currentUser?.id);
         if (signedIn) {
           // جلسة محفوظة أوفلاين: الكاش يفتح التطبيق قبل وصول السيرفر
           await _restoreCache();
@@ -495,6 +496,7 @@ class AppController extends ChangeNotifier {
         _authSub = _sb!.auth.onAuthStateChange.listen((state) async {
           signedIn = state.session != null;
           currentEmail = state.session?.user.email;
+          if (!demoMode) sync.setCurrentOwner(state.session?.user.id);
           if (signedIn) {
             await _loadFromSupabase();
           } else {
@@ -859,6 +861,7 @@ class AppController extends ChangeNotifier {
   Future<void> _enterDemo(Role? role) async {
     demoMode = true;
     signedIn = true;
+    sync.setCurrentOwner('demo');
     final prefs = await SharedPreferences.getInstance();
     final raw = prefs.getString('ohda_demo_v1');
     if (raw != null) {
@@ -1222,6 +1225,9 @@ class AppController extends ChangeNotifier {
           await RpcGateway(_sb!).unregisterDeviceToken(token);
         } catch (_) {}
       }
+      // العمليات المعلّقة تفضل محفوظة لصاحبها، ما تتنفذش تحت
+      // أي حساب يدخل بعده على نفس الجهاز.
+      sync.setCurrentOwner(null);
       if (!demoMode) await _sb?.auth.signOut();
       _channel?.unsubscribe();
       _channel = null;

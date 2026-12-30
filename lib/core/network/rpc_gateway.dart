@@ -219,7 +219,9 @@ class RpcGateway {
           });
         case SyncOpTypes.movement:
           await sb.rpc('record_movement', params: {
-            ...Map<String, dynamic>.from(p),
+            // ختم صاحب العملية محلي بس، ما يروحش للسيرفر.
+            ...Map<String, dynamic>.from(p)
+              ..remove(SyncService.ownerKey),
             'p_client_created_at': clientTime,
           });
         default:
