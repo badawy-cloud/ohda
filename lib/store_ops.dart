@@ -1139,6 +1139,18 @@ extension OhdaOps on AppController {
     if (!isRepRole && !demoMode) return 'تسجيل الزيارة للمندوب بس';
     if (_repOpBlocked != null) return _repOpBlocked;
     if (reason.trim().isEmpty) return 'اختار سبب عدم الشراء';
+    if (reason.trim().length > 500) return 'سبب عدم الشراء طويل زيادة';
+    // العميل الحالي من القائمة، مش نسخة الشاشة: عميل اتمسح أو
+    // اتنقل لمندوب تاني بعد فتح الشاشة كان بيتسجل محليًا وبعدين
+    // السيرفر يرفضه عند المزامنة (record_no_purchase).
+    final current = customerById(customer.id);
+    if (current == null) {
+      return 'العميل مش موجود دلوقتي، حدّث الصفحة وحاول تاني';
+    }
+    if (current.assignedRepId != me!.userId) {
+      return 'العميل ده مش مسند ليك دلوقتي';
+    }
+    customer = current;
     final opId = SyncService.newClientOpId();
     routeVisits = [
       RouteVisit(
@@ -1381,6 +1393,9 @@ extension OhdaOps on AppController {
   }) async {
     if (!isRepRole && !demoMode) return 'مصاريف العربية للمندوب بس';
     if (_repOpBlocked != null) return _repOpBlocked;
+    if (!ExpenseCategories.labels.containsKey(category)) {
+      return 'اختار نوع المصروف صح';
+    }
     if (amountPiasters <= 0) return 'اكتب مبلغ المصروف';
     final opId = SyncService.newClientOpId();
     final today = cairoNow();
@@ -1451,12 +1466,25 @@ extension OhdaOps on AppController {
     required int quantityLeftPieces,
     String? note,
   }) async {
+    if (!isRepRole && !demoMode) return 'تنبيه النقص للمندوب بس';
     if (_repOpBlocked != null) return _repOpBlocked;
+    if (quantityLeftPieces < 0 || quantityLeftPieces > 1000000) {
+      return 'الكمية المتبقية لازم تكون صفر أو أكتر';
+    }
+    // الصنف الحالي من القائمة، مش نسخة الشاشة: صنف اتمسح بعد فتح
+    // الشاشة كان بيتسجل تنبيهه محليًا والسيرفر يرفضه عند المزامنة.
+    final current = productById(product.id);
+    if (current == null) {
+      return 'الصنف مش موجود دلوقتي، حدّث الصفحة وحاول تاني';
+    }
+    product = current;
     final opId = SyncService.newClientOpId();
+    // السيرفر بيحدّث التنبيه المفتوح أو اللي المدير شافه
+    // (acknowledged) بدل ما يعمل واحد جديد، فالمحلي يعمل زيه.
     final existingOpen = stockAlerts.where((a) =>
         a.repId == me!.userId &&
         a.productId == product.id &&
-        a.status == 'open');
+        (a.status == 'open' || a.status == 'acknowledged'));
     final alert = StockAlert(
       id: existingOpen.isNotEmpty ? existingOpen.first.id : 'local-$opId',
       repId: me!.userId,
@@ -1465,6 +1493,7 @@ extension OhdaOps on AppController {
       unitName: 'قطعة',
       quantityLeftPieces: quantityLeftPieces,
       note: note,
+      status: existingOpen.isNotEmpty ? existingOpen.first.status : 'open',
       clientOpId: opId,
       createdAt: DateTime.now(),
       pendingSync: !demoMode,

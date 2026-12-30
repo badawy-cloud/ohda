@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ohda/data/models/operations.dart';
 import 'package:ohda/models.dart';
 import 'package:ohda/store.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -369,5 +370,55 @@ void main() {
     expect(await c.setStockAlertStatus(alert, 'resolved'), isNull);
     expect(await c.setStockAlertStatus(alert, 'open'), isNotNull);
     expect(c.stockAlerts.first.status, 'resolved');
+  });
+
+  test('زيارة ومصروف وتنبيه نقص ما يتسجلوش ببيانات قديمة أو غلط', () async {
+    SharedPreferences.setMockInitialValues({});
+    final c = AppController();
+    await c.enterDemoForTest(Role.rep);
+    // عميل مسند لمندوب تاني (c4) زيارته تترفض زي السيرفر.
+    final other = c.customerById('c4')!;
+    expect(
+        await c.recordNoPurchase(customer: other, reason: 'المحل مقفول'),
+        isNotNull);
+    // وعميله هو بتتسجل عادي.
+    final mine = c.customerById('c1')!;
+    expect(
+        await c.recordNoPurchase(customer: mine, reason: 'المحل مقفول'),
+        isNull);
+    // نوع مصروف مش معروف يترفض، والصح يعدّي.
+    expect(
+        await c.submitExpense(category: 'coffee', amountPiasters: 1000),
+        isNotNull);
+    expect(await c.submitExpense(category: 'fuel', amountPiasters: 1000),
+        isNull);
+    // كمية متبقية سالبة تترفض، وصنف مش موجود يترفض.
+    final water = c.productById('p1')!;
+    expect(
+        await c.createStockAlert(product: water, quantityLeftPieces: -1),
+        isNotNull);
+    expect(
+        await c.createStockAlert(
+            product: const Product(id: 'gone', name: 'راح', unit: 'قطعة'),
+            quantityLeftPieces: 0),
+        isNotNull);
+    // تنبيه المدير شافه (acknowledged) بيتحدّث مش بيتعمل واحد جديد.
+    c.stockAlerts = [
+      StockAlert(
+          id: 'ack1',
+          repId: 'demo-rep',
+          productId: 'p1',
+          productName: water.name,
+          quantityLeftPieces: 5,
+          status: 'acknowledged',
+          createdAt: DateTime.now()),
+      ...c.stockAlerts.where((a) => a.productId != 'p1'),
+    ];
+    expect(await c.createStockAlert(product: water, quantityLeftPieces: 2),
+        isNull);
+    final alerts = c.stockAlerts.where((a) => a.productId == 'p1').toList();
+    expect(alerts.length, 1);
+    expect(alerts.first.status, 'acknowledged');
+    expect(alerts.first.quantityLeftPieces, 2);
   });
 }
