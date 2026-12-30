@@ -191,6 +191,17 @@ void main() {
     await tester.tap(find.byIcon(Icons.arrow_back).last);
     await settle(tester);
 
+    // مدخل مرتجع/تالف للمندوب من الرئيسية يفتح تسجيل الحركة.
+    await tester.ensureVisible(find.text('مرتجع / تالف'));
+    await settle(tester);
+    await tester.tap(find.text('مرتجع / تالف'));
+    await settle(tester);
+    expect(find.text('تسجيل حركة'), findsOneWidget);
+    expect(find.text('مرتجع من عميل'), findsOneWidget);
+    expect(find.text('تالف'), findsOneWidget);
+    await tester.tap(find.byIcon(Icons.arrow_back).last);
+    await settle(tester);
+
     await tester.tap(find.text('المزيد').last);
     await settle(tester);
     expect(find.text('إدارة النشاط'), findsNothing);

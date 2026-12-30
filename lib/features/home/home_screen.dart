@@ -13,6 +13,7 @@ import '../../core/services/providers.dart';
 import '../../core/utils/formatters.dart';
 import '../../core/utils/responsive.dart';
 import '../../models.dart' show LoadStatus;
+import '../../screens.dart' show RecordMovementPage;
 import '../../shared_widgets/app_widgets.dart';
 import '../expenses/expenses_screen.dart';
 import '../orders/create_delivery_screen.dart';
@@ -161,19 +162,39 @@ class HomeScreen extends ConsumerWidget {
             ).staggerIn(2),
             if (c.isRepRole) ...[
               const SizedBox(height: 12),
-              SizedBox(
-                height: 54,
-                child: OutlinedButton.icon(
-                  onPressed: () => Navigator.push(
-                    context,
-                    sharedAxisRoute(Scaffold(
-                      appBar: AppBar(title: const Text('المصاريف')),
-                      body: const ExpensesScreen(),
-                    )),
+              Row(
+                children: [
+                  Expanded(
+                    child: SizedBox(
+                      height: 54,
+                      child: OutlinedButton.icon(
+                        onPressed: () => Navigator.push(
+                          context,
+                          sharedAxisRoute(Scaffold(
+                            appBar: AppBar(title: const Text('المصاريف')),
+                            body: const ExpensesScreen(),
+                          )),
+                        ),
+                        icon: const Icon(Icons.receipt_long_outlined),
+                        label: const Text('تسجيل مصروف'),
+                      ),
+                    ),
                   ),
-                  icon: const Icon(Icons.receipt_long_outlined),
-                  label: const Text('تسجيل مصروف'),
-                ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: SizedBox(
+                      height: 54,
+                      child: OutlinedButton.icon(
+                        onPressed: () => Navigator.push(
+                          context,
+                          sharedAxisRoute(RecordMovementPage(c: c)),
+                        ),
+                        icon: const Icon(Icons.swap_horiz_outlined),
+                        label: const Text('مرتجع / تالف'),
+                      ),
+                    ),
+                  ),
+                ],
               ).staggerIn(3),
             ],
           ],
