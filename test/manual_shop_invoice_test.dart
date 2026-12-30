@@ -59,6 +59,39 @@ void main() {
     expect(again, isNotNull, reason: 'التسوية مرة واحدة بس');
     expect(c.customerById(customer.id)!.currentDebtPiasters, debtBefore + 20000,
         reason: 'الدين لا يتضاعف');
+
+    // نفس النسخة القديمة قبل التسوية (ضغطة مزدوجة/شاشة قديمة):
+    // ما تتسوش تاني ولا الدين يزيد مرة تانية.
+    final staleAgain = await c.settleInvoice(inv, 10000, 'cash');
+    expect(staleAgain, isNotNull, reason: 'النسخة القديمة ما تسوّيش تاني');
+    expect(c.customerById(customer.id)!.currentDebtPiasters, debtBefore + 20000,
+        reason: 'الدين لا يتضاعف بالنسخة القديمة');
+
+    // فاتورة اتلغت بعد ما الشاشة خدت نسختها: التسوية بالنسخة
+    // القديمة مرفوضة والدين ما يتغيرش.
+    expect(
+        await c.submitInvoice(
+          repId: c.me!.userId,
+          date: cairoNow(),
+          shopName: customer.name,
+          customerId: customer.id,
+          manualItems: const [
+            {
+              'description': 'بضاعة ملغاة',
+              'quantity': 1,
+              'unit_price_piasters': 5000,
+              'line_total_piasters': 5000
+            },
+          ],
+          totalPiasters: 5000,
+        ),
+        isNull);
+    final toCancel = c.invoices.first;
+    expect(await c.cancelInvoice(toCancel, 'غلط'), isNull);
+    expect(await c.settleInvoice(toCancel, 0, 'cash'), isNotNull,
+        reason: 'الملغاة ما تتسوش بنسخة قديمة');
+    expect(c.customerById(customer.id)!.currentDebtPiasters, debtBefore + 20000,
+        reason: 'تسوية الملغاة ما تزودش الدين');
     c.dispose();
   });
 

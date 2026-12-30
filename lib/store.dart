@@ -2598,7 +2598,15 @@ class AppController extends ChangeNotifier {
   /// تسوية فاتورة محل مرة واحدة: كاش/تحويل/آجل/جزئي.
   /// لا تخصم من عهدة العربية؛ الباقي يزيد دين العميل محليًا فورًا.
   Future<String?> settleInvoice(
-      Invoice inv, int paidPiasters, String paidMethod) async {
+      Invoice invoice, int paidPiasters, String paidMethod) async {
+    // الحالة الحالية من القائمة، مش نسخة قديمة مع الشاشة: تسوية
+    // تانية بنفس النسخة القديمة كانت بتزوّد دين العميل تاني
+    // وبتبعت عملية مزامنة مكررة، وفاتورة اتلغت بعد فتح الشاشة
+    // كانت بتتسوى رغم إلغائها.
+    final inv = invoices.where((i) => i.id == invoice.id).firstOrNull;
+    if (inv == null) {
+      return 'فاتورة المحل دي مش موجودة خلاص — حدّث الصفحة وحاول تاني';
+    }
     if (isSuspended) return 'الحساب موقوف — العمليات مرفوضة';
     if (!inv.isUnsettled) return 'فاتورة المحل اتسوت قبل كده';
     if (inv.status == InvoiceStatus.cancelled ||
