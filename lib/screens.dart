@@ -840,7 +840,10 @@ class MovementTile extends StatelessWidget {
     final reversed = c.isReversed(m);
     final canReverse = !reversed &&
         m.type != MovementType.reversal &&
-        (c.isSupplier || m.repId == c.me!.userId);
+        m.orderId == null &&
+        !m.pendingSync &&
+        (c.isSupplier ||
+            (m.repId == c.me!.userId && m.type != MovementType.adjustment));
     return Card(
       child: ListTile(
         leading: CircleAvatar(
@@ -1051,10 +1054,10 @@ class _RecordMovementPageState extends State<RecordMovementPage> {
                   repId: repId,
                   product: product!,
                   type: type,
-                  quantity: type == MovementType.adjustment &&
-                          adjustmentDecrease
-                      ? -qty
-                      : qty,
+                  quantity:
+                      type == MovementType.adjustment && adjustmentDecrease
+                          ? -qty
+                          : qty,
                   paymentType: null,
                   customerName: customer.text.trim().isEmpty
                       ? null
@@ -2164,8 +2167,8 @@ class _DailyPageState extends State<DailyPage> {
                 onPressed: () => Navigator.push(
                     context,
                     MaterialPageRoute(
-                        builder: (_) =>
-                            ShopInvoiceEditorPage(c: c, repId: rid, date: day))),
+                        builder: (_) => ShopInvoiceEditorPage(
+                            c: c, repId: rid, date: day))),
                 icon: const Icon(Icons.receipt_outlined),
                 label: const Text('فاتورة'),
               )),
@@ -2485,8 +2488,16 @@ class AdminPage extends StatelessWidget {
         ),
         for (final (cat, label, desc) in const [
           ('customers', 'تصفير العملاء', 'مسح كل العملاء وسجلاتهم وديونهم'),
-          ('records', 'تصفير السجلات والفواتير', 'مسح الطلبات والفواتير والتقفيلات والحركات'),
-          ('custody', 'تصفير العهدة والتحميلات', 'مسح تحميلات العربيات وتنبيهات المخزون'),
+          (
+            'records',
+            'تصفير السجلات والفواتير',
+            'مسح الطلبات والفواتير والتقفيلات والحركات'
+          ),
+          (
+            'custody',
+            'تصفير العهدة والتحميلات',
+            'مسح تحميلات العربيات وتنبيهات المخزون'
+          ),
           ('debts', 'تصفير الديون', 'مسح دفتر الديون وتصفير آجل كل عميل'),
           ('expenses', 'تصفير المصاريف', 'مسح كل مصاريف المناديب'),
         ])
@@ -2520,8 +2531,7 @@ class AdminPage extends StatelessWidget {
                                   ]),
                               actions: [
                                 TextButton(
-                                    onPressed: () =>
-                                        Navigator.pop(ctx, false),
+                                    onPressed: () => Navigator.pop(ctx, false),
                                     child: const Text('رجوع')),
                                 FilledButton(
                                   style: FilledButton.styleFrom(
@@ -3249,8 +3259,7 @@ class _AddInvoicePageState extends State<AddInvoicePage> {
                   if (r.filled)
                     {
                       'description': r.desc.text.trim(),
-                      'quantity':
-                          parseArabicDouble(r.qty.text) ?? 1,
+                      'quantity': parseArabicDouble(r.qty.text) ?? 1,
                       'unit_price_piasters': parsePiasters(r.price.text) ?? 0,
                       'line_total_piasters': r.lineTotal,
                     },

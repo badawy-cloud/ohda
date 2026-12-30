@@ -145,6 +145,58 @@ void main() {
     expect(c.isReversed(sale), isTrue);
   });
 
+  test('إلغاء الحركة يرفض النسخة القديمة والحالات الممنوعة محليًا', () async {
+    SharedPreferences.setMockInitialValues({});
+    final c = AppController();
+    await c.enterDemoForTest(Role.rep);
+    Movement mv(String id, MovementType type,
+            {String repId = 'demo-rep',
+            int quantity = 10,
+            String? orderId,
+            bool pendingSync = false}) =>
+        Movement(
+            id: id,
+            repId: repId,
+            productId: 'p1',
+            type: type,
+            quantity: quantity,
+            orderId: orderId,
+            pendingSync: pendingSync,
+            createdAt: DateTime.now());
+    final extra = [
+      mv('x-reversal', MovementType.reversal),
+      mv('x-order', MovementType.sale, orderId: 'o1'),
+      mv('x-pending', MovementType.sale, pendingSync: true),
+      mv('x-adjustment', MovementType.adjustment),
+      mv('x-other', MovementType.sale, repId: 'demo-rep2'),
+      // مرتجع عميل اتباع بعده: إلغاؤه دلوقتي يخلي الرصيد بالسالب.
+      mv('x-return', MovementType.customerReturn, quantity: 100000),
+      mv('x-big-sale', MovementType.sale, quantity: 100500),
+    ];
+    c.movements = [...extra, ...c.movements];
+    final before = c.movements.length;
+    for (final m in extra.where((m) => m.id != 'x-big-sale')) {
+      expect(await c.reverseMovement(m, null), isNotNull, reason: m.id);
+    }
+    // حركة مش موجودة في القائمة الحالية (اتمسحت/اتصفّرت بعد فتح الشاشة).
+    expect(await c.reverseMovement(mv('x-gone', MovementType.sale), null),
+        isNotNull);
+    expect(c.movements.length, before);
+    // يوم الحركة مقفول بتقفيل مبعوت: الإلغاء مرفوض لحد إرجاع المدير.
+    final sale = c.movements.firstWhere((m) => m.id == 'm1');
+    c.closings = [
+      DayClosing(
+          id: 'cl1',
+          repId: 'demo-rep',
+          date: sale.createdAt,
+          status: ClosingStatus.submitted,
+          totals: const {}),
+      ...c.closings,
+    ];
+    expect(await c.reverseMovement(sale, null), isNotNull);
+    expect(c.isReversed(sale), isFalse);
+  });
+
   test('السوبر أدمن التجريبي يرقّي وينزّل ويوقف', () async {
     SharedPreferences.setMockInitialValues({});
     final c = AppController();

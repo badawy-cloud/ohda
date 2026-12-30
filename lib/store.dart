@@ -2444,8 +2444,37 @@ class AppController extends ChangeNotifier {
     return null;
   }
 
-  Future<String?> reverseMovement(Movement m, String? note) async {
+  Future<String?> reverseMovement(Movement stale, String? note) async {
+    // الشاشة ممكن تكون شايفة نسخة قديمة: نعيد قراءة الحركة الحالية
+    // ونطبّق نفس قواعد السيرفر محليًا قبل أي تغيير متفائل.
+    final m = movements.where((x) => x.id == stale.id).firstOrNull;
+    if (m == null) return 'الحركة دي مش موجودة — حدّث السجل الأول';
     if (isReversed(m)) return 'الحركة دي ملغاة أصلًا';
+    if (m.type == MovementType.reversal) {
+      return 'حركة العكس نفسها ما ينفعش تتلغي';
+    }
+    if (m.orderId != null) {
+      return 'حركة الطلب بتتلغي من إلغاء الطلب نفسه';
+    }
+    if (m.pendingSync) return 'استنى الحركة تتزامن الأول وبعدين الغيها';
+    if (isSuspended) return 'الحساب موقوف — العمليات مرفوضة';
+    final ownRep = m.repId == me?.userId;
+    if (!isSupplier && !(ownRep && m.type != MovementType.adjustment)) {
+      return 'إلغاء الحركة دي للمدير أو صاحبها بس';
+    }
+    final dayClosed = closings.any((c) =>
+        c.repId == m.repId &&
+        sameDay(c.date, m.createdAt) &&
+        c.status != ClosingStatus.returned);
+    if (dayClosed) {
+      return 'اليوم ده اتقفل خلاص — لازم المدير يرجّع التقفيل الأول';
+    }
+    final reversalQty = -m.type.balanceSign * m.quantity;
+    if (m.productId.isNotEmpty &&
+        reversalQty < 0 &&
+        balance(m.repId, m.productId) + reversalQty < 0) {
+      return 'الإلغاء هيخلي رصيد العربية بالسالب';
+    }
     if (demoMode) {
       movements = [
         Movement(
@@ -2453,7 +2482,7 @@ class AppController extends ChangeNotifier {
             repId: m.repId,
             productId: m.productId,
             type: MovementType.reversal,
-            quantity: -m.type.balanceSign * m.quantity,
+            quantity: reversalQty,
             unitPricePiasters: m.unitPricePiasters,
             note: note,
             reversesId: m.id,
@@ -2474,7 +2503,7 @@ class AppController extends ChangeNotifier {
             repId: m.repId,
             productId: m.productId,
             type: MovementType.reversal,
-            quantity: -m.type.balanceSign * m.quantity,
+            quantity: reversalQty,
             unitPricePiasters: m.unitPricePiasters,
             note: note,
             reversesId: m.id,
