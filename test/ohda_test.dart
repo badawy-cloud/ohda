@@ -94,9 +94,8 @@ void main() {
     final pending = c.pendingLoadsFor('demo-rep').first;
     // المدير لغاه بعد ما الشاشة اتفتحت: النسخة القديمة لسه pending.
     c.loads = c.loads
-        .map((l) => l.id == pending.id
-            ? l.copyWith(status: LoadStatus.cancelled)
-            : l)
+        .map((l) =>
+            l.id == pending.id ? l.copyWith(status: LoadStatus.cancelled) : l)
         .toList();
     expect(await c.confirmLoad(pending), isNotNull);
     expect(c.loads.firstWhere((l) => l.id == pending.id).status,
@@ -114,6 +113,26 @@ void main() {
     expect(await c.confirmLoad(other), isNotNull);
     expect(c.loads.firstWhere((l) => l.id == 'other-load').status,
         LoadStatus.pending);
+  });
+
+  test('التحميل المؤكد ما يتلغيش بنسخة قديمة والملغي إلغاؤه نجاح', () async {
+    SharedPreferences.setMockInitialValues({});
+    final c = AppController();
+    await c.enterDemoForTest(Role.rep);
+    final pending = c.pendingLoadsFor('demo-rep').first;
+    await c.confirmLoad(pending);
+    expect(c.balance('demo-rep', 'p5'), 360);
+    // شاشة المدير لسه شايفة النسخة المعلّقة ودوست إلغاء.
+    expect(await c.cancelLoad(pending), isNotNull);
+    expect(c.loads.firstWhere((l) => l.id == pending.id).status,
+        LoadStatus.confirmed);
+    expect(c.balance('demo-rep', 'p5'), 360);
+    // الملغي أصلًا: إلغاؤه تاني نجاح من غير تغيير.
+    c.loads = c.loads
+        .map((l) =>
+            l.id == pending.id ? l.copyWith(status: LoadStatus.cancelled) : l)
+        .toList();
+    expect(await c.cancelLoad(pending), isNull);
   });
 
   test('إلغاء حركة بحركة عكسية يرجّع الرصيد', () async {

@@ -162,11 +162,11 @@ extension OhdaOps on AppController {
         unawaited(_loadFromSupabase());
       case SyncOpTypes.closing:
         closings = closings
-            .map((cl) => cl.clientOpId == op.clientOpId ||
-                    cl.id == op.clientOpId
-                ? cl.copyWith(
-                    status: ClosingStatus.returned, reviewNote: message)
-                : cl)
+            .map((cl) =>
+                cl.clientOpId == op.clientOpId || cl.id == op.clientOpId
+                    ? cl.copyWith(
+                        status: ClosingStatus.returned, reviewNote: message)
+                    : cl)
             .toList();
       case SyncOpTypes.movement:
         movements = movements
@@ -1240,7 +1240,12 @@ extension OhdaOps on AppController {
 
   Future<String?> cancelDeliveryOrder(DeliveryOrder order) async {
     if (!isManager) return 'إلغاء التوصيل للمدير أو السوبر بس';
-    if (!order.isOpen) return 'الطلب مش مفتوح أصلًا';
+    // الحالة الحالية من القائمة، مش نسخة قديمة مع الشاشة: طلب اتسلّم
+    // خلاص ما يرجعش ملغي محليًا، والملغي أصلًا إلغاؤه تاني نجاح.
+    final current = deliveryOrders.where((d) => d.id == order.id).firstOrNull;
+    if (current == null) return 'الطلب ده مش موجود خلاص — حدّث الصفحة';
+    if (current.isCancelled) return null;
+    if (!current.isOpen) return 'الطلب اتسلّم خلاص — ما يتلغيش';
     if (demoMode) {
       deliveryOrders = deliveryOrders
           .map((d) => d.id == order.id ? d.copyWith(status: 'cancelled') : d)
@@ -1276,20 +1281,25 @@ extension OhdaOps on AppController {
     required int paidPiasters,
     String? note,
   }) async {
-    if (!demoMode && (!isRepRole || order.repId != me?.userId)) {
+    // الحالة الحالية من القائمة، مش نسخة قديمة مع الشاشة: تسليم تاني
+    // بنفس النسخة ما يزوّدش دين العميل مرة تانية ولا يبعت عملية مكررة،
+    // وطلب اتلغى بعد فتح الشاشة ما يتسلّمش.
+    final current = deliveryOrders.where((d) => d.id == order.id).firstOrNull;
+    if (current == null) return 'الطلب ده مش موجود خلاص — حدّث الصفحة';
+    if (!demoMode && (!isRepRole || current.repId != me?.userId)) {
       return 'تسليم الطلب للمندوب المعيّن له بس';
     }
     if (_repOpBlocked != null) return _repOpBlocked;
-    if (order.isCancelled) {
+    if (current.isCancelled) {
       return 'طلب التوصيل ده اتلغى من المدير — ما يتسلّمش';
     }
-    if (!order.isOpen) return 'الطلب ده اتسلّم أصلًا';
+    if (!current.isOpen) return 'الطلب ده اتسلّم أصلًا';
     if (paidPiasters < 0) return 'المبلغ ما ينفعش يكون سالب';
-    if (paidPiasters > order.totalPiasters) {
-      return 'المدفوع لا يزيد عن إجمالي الطلب ${fmtMoney(order.totalPiasters)}';
+    if (paidPiasters > current.totalPiasters) {
+      return 'المدفوع لا يزيد عن إجمالي الطلب ${fmtMoney(current.totalPiasters)}';
     }
     final paymentType = PaymentTypes.derive(
-        totalPiasters: order.totalPiasters,
+        totalPiasters: current.totalPiasters,
         paidPiasters: paidPiasters,
         channel: paymentChannel);
     final opId = SyncService.newClientOpId();
@@ -1307,20 +1317,20 @@ extension OhdaOps on AppController {
               )
             : d)
         .toList();
-    _applyDebtDelta(order.customerId, order.totalPiasters - paidPiasters);
+    _applyDebtDelta(current.customerId, current.totalPiasters - paidPiasters);
     refreshUi(); // Optimistic: المحلي ظهر قبل كتابة الطابور
     sync.enqueueNow(
       type: SyncOpTypes.delivery,
       clientOpId: opId,
       payload: {
         'business_id': business?.id,
-        'delivery_order_id': order.id,
-        'customer_id': order.customerId,
-        'customer_name': order.customerName,
+        'delivery_order_id': current.id,
+        'customer_id': current.customerId,
+        'customer_name': current.customerName,
         'payment_type': paymentType,
         'paid_piasters': paidPiasters,
         'paid_method': paidPiasters > 0 ? paymentChannel : null,
-        'total_piasters': order.totalPiasters,
+        'total_piasters': current.totalPiasters,
         'note': note,
       },
     );

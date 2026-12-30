@@ -40,8 +40,7 @@ void main() {
       // تحصيل آجل قديم مفعّل: فاضي/غلط مش صالح بدل صفر بصمت،
       // ومش مفعّل صفر دايمًا مهما كان المكتوب.
       expect(parseOldDebtCollection('', collecting: true).valid, isFalse);
-      expect(
-          parseOldDebtCollection('12.345', collecting: true).valid, isFalse);
+      expect(parseOldDebtCollection('12.345', collecting: true).valid, isFalse);
       expect(parseOldDebtCollection('٥٠', collecting: true),
           (valid: true, piasters: 5000));
       expect(parseOldDebtCollection('12.345', collecting: false),
@@ -65,8 +64,7 @@ void main() {
 
     test('الإيميل بأرقام عربية/فارسية وحروف كبيرة ومسافات يتنضّف', () {
       expect(normalizeEmail('Ahmed٢٠٢٦@Gmail.com'), 'ahmed2026@gmail.com');
-      expect(normalizeEmail(' ahmed۲۰۲۶ @gmail.com '),
-          'ahmed2026@gmail.com');
+      expect(normalizeEmail(' ahmed۲۰۲۶ @gmail.com '), 'ahmed2026@gmail.com');
       expect(normalizeEmail('ahmed2026@gmail.com'), 'ahmed2026@gmail.com');
     });
 
@@ -351,6 +349,25 @@ void main() {
               paymentChannel: PaymentTypes.cash,
               paidPiasters: 0),
           isNotNull);
+      // تسليم تاني بنفس النسخة القديمة ما يزوّدش دين العميل مرة تانية.
+      final debtBefore =
+          rep.customerById(delivery.customerId)!.currentDebtPiasters;
+      expect(
+          await rep.deliverDeliveryOrder(
+              order: delivery,
+              paymentChannel: PaymentTypes.cash,
+              paidPiasters: 0),
+          isNotNull);
+      expect(rep.customerById(delivery.customerId)!.currentDebtPiasters,
+          debtBefore);
+      // وطلب اتسلّم ما يتلغيش من المدير بنسخة قديمة.
+      manager.deliveryOrders = manager.deliveryOrders
+          .map((d) => d.id == delivery.id ? d.copyWith(status: 'delivered') : d)
+          .toList();
+      expect(await manager.cancelDeliveryOrder(delivery), isNotNull);
+      expect(
+          manager.deliveryOrders.firstWhere((d) => d.id == delivery.id).status,
+          'delivered');
     });
 
     test('رصيد افتتاحي أي حد وتعديل دين بعد الإنشاء مدير/سوبر فقط', () async {

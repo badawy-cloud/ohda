@@ -1669,9 +1669,8 @@ class AppController extends ChangeNotifier {
 
   Future<String?> adminCancelManagerGrant(String id) =>
       _adminRpc('admin_cancel_manager_grant', {'p_grant_id': id});
-  Future<String?> adminAddSuperAdminEmail(String email) =>
-      _adminRpc('admin_add_super_admin_email',
-          {'p_email': normalizeEmail(email)});
+  Future<String?> adminAddSuperAdminEmail(String email) => _adminRpc(
+      'admin_add_super_admin_email', {'p_email': normalizeEmail(email)});
   Future<String?> managerAddRep(String email) => _adminRpc('manager_add_rep',
       {'p_business_id': business?.id, 'p_email': normalizeEmail(email)});
   Future<String?> managerCancelRepInvite(String id) =>
@@ -2310,6 +2309,17 @@ class AppController extends ChangeNotifier {
   }
 
   Future<String?> cancelLoad(LoadOrder load) async {
+    // الحالة الحالية من القائمة، مش نسخة قديمة مع الشاشة: تحميل
+    // المندوب أكّد استلامه خلاص ما يتلغيش محليًا ولا تختفي عهدته،
+    // والملغي أصلًا إلغاؤه تاني نجاح من غير ما يتبعت للسيرفر.
+    final current = loads.where((l) => l.id == load.id).firstOrNull;
+    if (current == null) {
+      return 'التحميل ده مش موجود خلاص — حدّث الصفحة وحاول تاني';
+    }
+    if (current.status == LoadStatus.cancelled) return null;
+    if (current.status == LoadStatus.confirmed) {
+      return 'المندوب أكّد استلام التحميل ده خلاص — ما يتلغيش';
+    }
     if (demoMode) {
       loads = loads
           .map((l) =>
