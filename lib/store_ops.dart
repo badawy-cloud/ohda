@@ -846,6 +846,12 @@ extension OhdaOps on AppController {
     String? note,
   }) async {
     if (_suspendedError != null) return _suspendedError;
+    // الشاشة ممكن تكون ماسكة نسخة قديمة (اتلغت/اتعدلت بعد ما فتحت):
+    // التعديل يشتغل على الحالة الحالية بس، عشان الدين ما يتطبقش مرتين
+    // وطلب ملغي ما يرجعش للحياة.
+    final currentOrder = orders.where((o) => o.id == order.id).firstOrNull;
+    if (currentOrder == null) return 'الطلب ده مش موجود دلوقتي — حدّث وحاول تاني';
+    order = currentOrder;
     if (!canEditOrder(order)) {
       return isManager
           ? 'الفاتورة دي ما ينفعش تتعدل'
@@ -959,6 +965,11 @@ extension OhdaOps on AppController {
   Future<String?> _cancelCustomerOrderInner(CustomerOrder order,
       {String? note}) async {
     if (_repOpBlocked != null) return _repOpBlocked;
+    // نسخة الشاشة ممكن تكون قبل إلغاء/تعديل حصل بعدها: الإلغاء على
+    // الحالة الحالية بس، عشان خصم الدين ما يتكررش.
+    final currentOrder = orders.where((o) => o.id == order.id).firstOrNull;
+    if (currentOrder == null) return 'الطلب ده مش موجود دلوقتي — حدّث وحاول تاني';
+    order = currentOrder;
     if (order.isCancelled) return 'الطلب ملغي أصلًا';
     if (!sameDay(order.createdAt, cairoNow())) {
       return 'الإلغاء في نفس اليوم بس';
@@ -1050,6 +1061,11 @@ extension OhdaOps on AppController {
     if (!isRepRole && !demoMode) return 'التحصيل للمندوب المسؤول عن العميل بس';
     if (_repOpBlocked != null) return _repOpBlocked;
     if (amountPiasters <= 0) return 'اكتب مبلغ التحصيل';
+    // حد الدين من الحالة الحالية مش نسخة الشاشة، عشان تحصيل حصل
+    // بعد فتح الشاشة ما يخليش تحصيل تاني يعدّي الدين.
+    final currentCustomer = customerById(customer.id);
+    if (currentCustomer == null) return 'العميل ده مش موجود دلوقتي — حدّث وحاول تاني';
+    customer = currentCustomer;
     if (amountPiasters > customer.currentDebtPiasters) {
       return 'التحصيل أكبر من الدين الحالي '
           '${fmtMoney(customer.currentDebtPiasters)}';

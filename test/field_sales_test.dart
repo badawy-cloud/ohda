@@ -307,6 +307,50 @@ void main() {
       expect(c.orders.first.isCancelled, isFalse);
     });
 
+    test('نسخة قديمة: إلغاء وتعديل وتحصيل ما يتكرروش', () async {
+      final c = await demo(Role.rep);
+      final staleCustomer = c.customerById('c3')!;
+      const item = OrderItem(
+        productId: 'p1',
+        productUnitId: 'u3',
+        unitName: 'قطعة',
+        quantity: 1,
+        piecesPerUnit: 1,
+        unitPricePiasters: 500,
+      );
+      await c.submitCustomerOrder(
+          customer: staleCustomer,
+          items: [item],
+          paymentChannel: PaymentTypes.cash,
+          paidPiasters: 0);
+      final staleOrder = c.orders.first;
+      final customerWithOrder = c.customerById('c3')!;
+      final debtWithOrder = customerWithOrder.currentDebtPiasters;
+      // إلغاء ناجح، وبعده نفس النسخة القديمة ما تلغيش تاني ولا
+      // تعدّل الطلب الملغي وترجّعه.
+      expect(await c.cancelCustomerOrder(staleOrder), isNull);
+      final debtAfterCancel = c.customerById('c3')!.currentDebtPiasters;
+      expect(debtAfterCancel, debtWithOrder - 500);
+      expect(await c.cancelCustomerOrder(staleOrder), isNotNull);
+      expect(
+          await c.editCustomerOrder(
+              order: staleOrder,
+              items: [item],
+              paymentChannel: PaymentTypes.cash,
+              paidPiasters: 500,
+              note: 'سبب'),
+          isNotNull);
+      expect(c.orders.first.isCancelled, isTrue);
+      expect(c.customerById('c3')!.currentDebtPiasters, debtAfterCancel);
+      // تحصيل بحد نسخة قديمة قبل ما الدين يقل ما يعدّيش الدين الحالي.
+      expect(
+          await c.collectCustomerDebt(
+              customer: customerWithOrder,
+              amountPiasters: debtWithOrder),
+          isNotNull);
+      expect(c.customerById('c3')!.currentDebtPiasters, debtAfterCancel);
+    });
+
     test('توصيل منفصل لا يخصم عهدة وملغي لا يسلّم وإسناد عميل', () async {
       final manager = await demo(Role.supplier);
       final unassigned = const Customer(
