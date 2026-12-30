@@ -401,6 +401,76 @@ void main() {
           isNotNull);
     });
 
+    test('نسخة قديمة: بيع بسعر اتغيّر أو صنف موقوف ما يتسجلش', () async {
+      final c = await demo(Role.rep);
+      final customer = c.customerById('c3')!;
+      const item = OrderItem(
+        productId: 'p1',
+        productUnitId: 'u3',
+        productName: 'مياه',
+        unitName: 'قطعة',
+        quantity: 1,
+        piecesPerUnit: 1,
+        unitPricePiasters: 500,
+      );
+      final ordersBefore = c.orders.length;
+      final debtBefore = customer.currentDebtPiasters;
+      // السعر اتغيّر بعد اختيار البند: السيرفر يسعّر بنفسه، فالتسجيل
+      // المحلي بالسعر القديم كان هيطلع إجمالي ومدفوع غير الحقيقي.
+      c.productUnits = c.productUnits
+          .map((u) => u.id == 'u3'
+              ? ProductUnit(
+                  id: u.id,
+                  productId: u.productId,
+                  unitName: u.unitName,
+                  piecesPerUnit: u.piecesPerUnit,
+                  pricePiasters: 600)
+              : u)
+          .toList();
+      expect(
+          await c.submitCustomerOrder(
+              customer: customer,
+              items: [item],
+              paymentChannel: PaymentTypes.cash,
+              paidPiasters: 500),
+          isNotNull);
+      // صنف اتوقف بعد فتح الشاشة.
+      c.productUnits = c.productUnits
+          .map((u) => u.id == 'u3'
+              ? ProductUnit(
+                  id: u.id,
+                  productId: u.productId,
+                  unitName: u.unitName,
+                  piecesPerUnit: u.piecesPerUnit,
+                  pricePiasters: 500)
+              : u)
+          .toList();
+      c.products = c.products
+          .map((p) => p.id == 'p1' ? p.copyWith(active: false) : p)
+          .toList();
+      expect(
+          await c.submitCustomerOrder(
+              customer: customer,
+              items: [item],
+              paymentChannel: PaymentTypes.cash,
+              paidPiasters: 500),
+          isNotNull);
+      expect(c.orders.length, ordersBefore);
+      expect(c.customerById('c3')!.currentDebtPiasters, debtBefore);
+      // البيع الصح بالسعر الحالي لسه بيعدي.
+      c.products = c.products
+          .map((p) => p.id == 'p1' ? p.copyWith(active: true) : p)
+          .toList();
+      expect(
+          await c.submitCustomerOrder(
+              customer: customer,
+              items: [item],
+              paymentChannel: PaymentTypes.cash,
+              paidPiasters: 500),
+          isNull);
+      expect(c.orders.length, ordersBefore + 1);
+    });
+
     test('تحميل عربية: مندوب موقوف أو صنف موقوف ما يتحمّلش', () async {
       final manager = await demo(Role.supplier);
       const loadItem = LoadItem(

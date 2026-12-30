@@ -714,6 +714,40 @@ extension OhdaOps on AppController {
 
   // ---------- عمليات المندوب (offline-first عبر الطابور) ----------
 
+  /// بنود البيع ضد الكتالوج الحالي، مش نسخة الشاشة: السيرفر يسعّر
+  /// بنفسه من الوحدة الحالية ولا يقبل سعرًا من التطبيق، فصنف اتغيّر
+  /// سعره أو معامل تحويله أو اتوقف بعد اختيار البند كان بيتسجل
+  /// محليًا بإجمالي ومدفوع ودين على السعر القديم، وبعدين المزامنة
+  /// ترفضه أو يطلع إجماليه مختلف عن اللي اتقبض. الرفض هنا قبل
+  /// التسجيل المحلي يخلي المندوب يختار الصنف تاني بالسعر الحالي.
+  String? _validateOrderItems(List<OrderItem> items) {
+    if (items.length > 200) return 'أصناف الطلب كتير زيادة (200 بالكتير)';
+    for (final item in items) {
+      final product = productById(item.productId);
+      if (product == null) {
+        return 'صنف من الطلب مش موجود دلوقتي، حدّث الصفحة واختاره تاني';
+      }
+      if (!product.active) return 'الصنف ${product.name} موقوف، ما يتباعش';
+      if (item.quantity <= 0 || item.quantity > 1000000000) {
+        return 'كمية ${product.name} لازم تكون أكبر من صفر';
+      }
+      final unit = item.productUnitId == null
+          ? null
+          : productUnits.where((u) => u.id == item.productUnitId).firstOrNull;
+      if (unit == null || unit.productId != product.id || !unit.active) {
+        return 'وحدة ${product.name} مش متاحة دلوقتي، حدّث الصفحة واختارها تاني';
+      }
+      if (item.piecesPerUnit != unit.piecesPerUnit) {
+        return 'وحدة ${product.name} اتغيّرت، حدّث الصفحة واختار الكمية تاني';
+      }
+      if (item.unitPricePiasters != unit.pricePiasters) {
+        return 'سعر ${product.name} اتغيّر وبقى ${fmtMoney(unit.pricePiasters)} '
+            'لـ${unit.unitName} — حدّث الصفحة واختاره تاني بالسعر الحالي';
+      }
+    }
+    return null;
+  }
+
   /// طلب عميل: يتحقق من عهدة العربية بالقطعة، يطبّق محليًا فورًا،
   /// ويُحفظ في الطابور. المدفوع من إجمالي الطلب فقط، وتحصيل الدين
   /// القديم منفصل ولا يتجاوز الدين. لا خصومات.
@@ -736,6 +770,8 @@ extension OhdaOps on AppController {
     }
     if (!currentCustomer.active) return 'العميل موقوف، ما ينفعش طلب جديد';
     customer = currentCustomer;
+    final itemsError = _validateOrderItems(items);
+    if (itemsError != null) return itemsError;
     final total = items.fold(0, (s, i) => s + i.lineTotalPiasters);
     if (paidPiasters < 0 || oldDebtCollectionPiasters < 0) {
       return 'المبالغ ما ينفعش تكون سالبة';
@@ -870,6 +906,8 @@ extension OhdaOps on AppController {
       return 'اكتب سبب تعديل الفاتورة (إلزامي)';
     }
     if (items.isEmpty) return 'اختار صنف واحد على الأقل';
+    final itemsError = _validateOrderItems(items);
+    if (itemsError != null) return itemsError;
     final total = items.fold(0, (sum, i) => sum + i.lineTotalPiasters);
     if (paidPiasters < 0 || oldDebtCollectionPiasters < 0) {
       return 'المبالغ ما ينفعش تكون سالبة';
