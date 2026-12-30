@@ -483,14 +483,23 @@ String fmtTime(DateTime d) {
 bool sameDay(DateTime a, DateTime b) =>
     a.year == b.year && a.month == b.month && a.day == b.day;
 
-/// وقت القاهرة الآن (UTC+2 شتاءً، UTC+3 صيفًا — تقريب عملي لحد اليوم).
-DateTime cairoNow() {
-  final utc = DateTime.now().toUtc();
+/// وقت القاهرة (UTC+2 شتاءً، UTC+3 صيفًا — تقريب عملي لحد اليوم)
+/// كلحظة معيّنة على ساعة حائط القاهرة.
+DateTime cairoWall(DateTime t) {
+  final utc = t.toUtc();
   final dst = (utc.month > 4 && utc.month < 10) ||
       (utc.month == 4 && utc.day >= 24) ||
       (utc.month == 10 && utc.day <= 29);
   return utc.add(Duration(hours: dst ? 3 : 2));
 }
+
+DateTime cairoNow() => cairoWall(DateTime.now());
+
+/// نفس يوم العمل (القاهرة) للحظتين حقيقيتين، مهما كانت منطقة
+/// الجهاز: مقارنة createdAt المحلي بـ cairoNow() كانت بترفض
+/// إلغاء طلب اتعمل من دقائق بين 12 و2 صباحًا على جهاز مش قاهري.
+bool sameCairoDay(DateTime a, DateTime b) =>
+    sameDay(cairoWall(a), cairoWall(b));
 
 enum InvoiceStatus { pending, approved, rejected, cancelled }
 

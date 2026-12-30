@@ -1609,8 +1609,44 @@ class AppController extends ChangeNotifier {
         {'p_email': normalizeEmail(email), 'p_business_id': businessId});
   }
 
+  /// عملية معلّقة في طابور المزامنة تخص العميل ده (بيع/تحصيل/فاتورة
+  /// محل/تسوية/توصيل/إنشاء العميل نفسه). حذف العميل قبل ما تزامن
+  /// كان بيخلي العملية تترفض عند المزامنة والفلوس/الدين يضيعوا،
+  /// أو العميل يرجع يظهر بعد حذفه لو إنشاؤه لسه في الطابور.
+  bool _hasPendingForCustomer(String customerId) {
+    final invoiceIds = invoices
+        .where((i) => i.customerId == customerId)
+        .expand((i) => [i.id, i.clientOpId])
+        .toSet();
+    final orderIds =
+        orders.where((o) => o.customerId == customerId).map((o) => o.id).toSet();
+    final deliveryIds = deliveryOrders
+        .where((d) => d.customerId == customerId)
+        .map((d) => d.id)
+        .toSet();
+    return sync.pending.any((op) =>
+        op.payload['customer_id']?.toString() == customerId ||
+        invoiceIds.contains(op.payload['invoice_id']?.toString()) ||
+        invoiceIds.contains(op.payload['invoice_client_op_id']?.toString()) ||
+        orderIds.contains(op.payload['order_id']?.toString()) ||
+        deliveryIds.contains(op.payload['delivery_order_id']?.toString()));
+  }
+
   Future<String?> deleteCustomer(String customerId) async {
     if (business == null) return 'مفيش نشاط مختار';
+    final current = customers.where((e) => e.id == customerId).firstOrNull;
+    if (current == null) {
+      return 'العميل ده مش موجود خلاص — حدّث الصفحة وحاول تاني';
+    }
+    // نفس قاعدة السيرفر محليًا: المدير/السوبر أي عميل، المندوب
+    // المسند له بس — بدل ما الحذف يروح ويرجع مرفوض برسالة خام.
+    if (!isManager &&
+        !(isRepRole && current.assignedRepId == me?.userId)) {
+      return 'مفيش صلاحية تمسح العميل ده';
+    }
+    if (current.pendingSync || _hasPendingForCustomer(customerId)) {
+      return 'فيه عمليات للعميل ده لسه ما اتزامنتش — استنى المزامنة تخلص وبعدين امسحه';
+    }
     if (demoMode || _sb == null) {
       customers = customers.where((e) => e.id != customerId).toList();
       notifyListeners();
@@ -1635,6 +1671,14 @@ class AppController extends ChangeNotifier {
   Future<String?> managerDeleteAllCustomers() async {
     if (!isManagerOnly) return 'مسح كل العملاء للمدير بس';
     if (business == null) return 'مفيش نشاط مختار';
+    // مسح الكل وفيه عمليات عملاء معلّقة كان بيضيّعها عند المزامنة
+    // أو يرجّع عملاء اتمسحوا لو إنشاؤهم لسه في الطابور.
+    if (customers.any((e) => e.pendingSync) ||
+        sync.pending.any((op) =>
+            op.payload['customer_id'] != null ||
+            op.payload['invoice_id'] != null)) {
+      return 'فيه عمليات عملاء لسه ما اتزامنتش — استنى المزامنة تخلص وبعدين امسح';
+    }
     if (demoMode || _sb == null) {
       customers = [];
       notifyListeners();
@@ -1657,6 +1701,15 @@ class AppController extends ChangeNotifier {
   Future<String?> superResetCategory(String category) async {
     if (!isSuperAdmin) return 'التصفير للسوبر أدمن بس';
     if (business == null) return 'مفيش نشاط مختار';
+    if (!const {'customers', 'records', 'custody', 'debts', 'expenses'}
+        .contains(category)) {
+      return 'قسم تصفير مش معروف';
+    }
+    // أي عملية معلّقة هتتزامن بعد التصفير وترجّع جزء من اللي
+    // اتصفّر (فاتورة/مصروف/تحميل/دين) أو تترفض وتضيع.
+    if (sync.pending.isNotEmpty) {
+      return 'فيه عمليات لسه ما اتزامنتش — استنى المزامنة تخلص وبعدين صفّر';
+    }
     if (demoMode || _sb == null) return null;
     try {
       await _sb!.rpc('super_reset_category', params: {

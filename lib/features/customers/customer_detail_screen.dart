@@ -189,7 +189,7 @@ class CustomerDetailScreen extends ConsumerWidget {
                                     sharedAxisRoute(EditOrderScreen(order: o))),
                               ),
                             if (!o.isCancelled &&
-                                sameDay(o.createdAt, cairoNow()) &&
+                                sameCairoDay(o.createdAt, DateTime.now()) &&
                                 !c.closingSubmittedToday(o.repId))
                               BusyIconButton(
                                 busy: c.isBusy('order-cancel-${o.id}'),

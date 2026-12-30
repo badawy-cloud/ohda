@@ -581,9 +581,9 @@ extension OhdaOps on AppController {
 
   bool visitedToday(String customerId) =>
       routeVisits.any((v) =>
-          v.customerId == customerId && sameDay(v.createdAt, cairoNow())) ||
+          v.customerId == customerId && sameCairoDay(v.createdAt, DateTime.now())) ||
       orders.any((o) =>
-          o.customerId == customerId && sameDay(o.createdAt, cairoNow()));
+          o.customerId == customerId && sameCairoDay(o.createdAt, DateTime.now()));
 
   bool closingSubmittedToday(String repId) => closings.any((c) =>
       c.repId == repId &&
@@ -597,7 +597,7 @@ extension OhdaOps on AppController {
     var cashCollected = 0, transferCollected = 0;
     var ordersCount = 0, visitsCount = 0;
     for (final o in orders) {
-      if (!sameDay(o.createdAt, today) || o.isCancelled) continue;
+      if (!sameCairoDay(o.createdAt, DateTime.now()) || o.isCancelled) continue;
       if (!isManager && o.repId != repId) continue;
       ordersCount++;
       sales += o.totalPiasters;
@@ -610,7 +610,8 @@ extension OhdaOps on AppController {
       debtAdded += o.debtAddedPiasters;
     }
     for (final d in deliveryOrders) {
-      if (d.deliveredAt == null || !sameDay(d.deliveredAt!, today)) continue;
+      if (d.deliveredAt == null ||
+          !sameCairoDay(d.deliveredAt!, DateTime.now())) continue;
       if (!isManager && d.repId != repId) continue;
       sales += d.totalPiasters;
       collected += d.paidPiasters;
@@ -640,7 +641,7 @@ extension OhdaOps on AppController {
         .toSet();
     for (final m in movements) {
       if (m.type != MovementType.collection ||
-          !sameDay(m.createdAt, today) ||
+          !sameCairoDay(m.createdAt, DateTime.now()) ||
           m.reversesId != null ||
           m.orderId != null ||
           m.deliveryOrderId != null ||
@@ -663,7 +664,8 @@ extension OhdaOps on AppController {
       if (e.status != 'rejected') expensesTotal += e.amountPiasters;
     }
     for (final v in routeVisits) {
-      if (sameDay(v.createdAt, today) && (isManager || v.repId == repId)) {
+      if (sameCairoDay(v.createdAt, DateTime.now()) &&
+          (isManager || v.repId == repId)) {
         visitsCount++;
       }
     }
@@ -1020,7 +1022,7 @@ extension OhdaOps on AppController {
       return 'الطلب ده مش موجود دلوقتي — حدّث وحاول تاني';
     order = currentOrder;
     if (order.isCancelled) return 'الطلب ملغي أصلًا';
-    if (!sameDay(order.createdAt, cairoNow())) {
+    if (!sameCairoDay(order.createdAt, DateTime.now())) {
       return 'الإلغاء في نفس اليوم بس';
     }
     if (closingSubmittedToday(order.repId)) {

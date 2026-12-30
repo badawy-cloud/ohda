@@ -74,4 +74,37 @@ void main() {
     }
     expect(find.text('تصفير كل حاجه'), findsNothing);
   });
+
+  test('delete/reset blocked while sync queue has pending ops', () async {
+    final m = await demo(Role.supplier);
+    final customer = m.customers.first;
+    m.sync.enqueueNow(
+      type: 'collection',
+      payload: {'customer_id': customer.id},
+    );
+    expect(await m.deleteCustomer(customer.id), contains('ما اتزامنتش'));
+    expect(m.customers.any((e) => e.id == customer.id), isTrue);
+    expect(await m.managerDeleteAllCustomers(), contains('ما اتزامنتش'));
+    expect(m.customers, isNotEmpty);
+
+    m.isSuperAdmin = true;
+    expect(await m.superResetCategory('expenses'), contains('ما اتزامنتش'));
+    expect(await m.superResetCategory('bogus'), contains('مش معروف'));
+  });
+
+  test('sameCairoDay uses Cairo day boundary for instants', () {
+    // 23:30 UTC = 01:30 صباحًا في القاهرة اليوم اللي بعده.
+    final lateUtc = DateTime.utc(2026, 12, 30, 23, 30);
+    expect(sameCairoDay(lateUtc, DateTime.utc(2026, 12, 31, 10)), isTrue);
+    expect(sameCairoDay(lateUtc, DateTime.utc(2026, 12, 30, 10)), isFalse);
+  });
+
+  test('rep cannot delete another rep customer or missing one', () async {
+    final r = await demo(Role.rep);
+    final other = r.customers.first.copyWith(assignedRepId: 'someone-else');
+    r.customers = [other, ...r.customers.skip(1)];
+    expect(await r.deleteCustomer(other.id), contains('مفيش صلاحية'));
+    expect(r.customers.any((e) => e.id == other.id), isTrue);
+    expect(await r.deleteCustomer('missing-id'), contains('مش موجود'));
+  });
 }

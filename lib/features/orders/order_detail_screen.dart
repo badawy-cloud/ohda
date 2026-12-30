@@ -9,7 +9,7 @@ import '../../core/constants/app_constants.dart';
 import '../../core/services/providers.dart';
 import '../../core/utils/formatters.dart';
 import '../../core/utils/responsive.dart';
-import '../../models.dart' show sameDay, cairoNow;
+import '../../models.dart' show sameCairoDay;
 import '../../shared_widgets/app_widgets.dart';
 import 'edit_order_screen.dart';
 
@@ -162,7 +162,7 @@ class OrderDetailScreen extends ConsumerWidget {
                 ),
               if (!order.isCancelled &&
                   (c.isManager || order.repId == c.me?.userId) &&
-                  sameDay(order.createdAt, cairoNow()) &&
+                  sameCairoDay(order.createdAt, DateTime.now()) &&
                   !c.closingSubmittedToday(order.repId))
                 BusyOutlinedButton(
                   busy: c.isBusy('order-cancel-${order.id}'),
