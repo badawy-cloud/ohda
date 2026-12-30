@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:ohda/models.dart';
 import 'package:ohda/store.dart';
 import 'package:ohda/update_installer.dart';
 import 'package:ohda/updates.dart';
@@ -252,6 +253,53 @@ void main() {
       await expectLater(future, throwsA(isA<AppUpdateException>()));
       await controller.close();
     });
+  });
+
+  test('حفظ إصدار: حد أدنى أكبر من الإصدار أو إصدار محذوف يترفض',
+      () async {
+    SharedPreferences.setMockInitialValues({});
+    final c = AppController();
+    await c.enterDemoForTest(Role.supplier);
+    AppReleaseInfo rel({
+      String? id,
+      AppVersion version = const AppVersion(0, 5, 0, build: 10),
+      AppVersion? min,
+      int? size,
+    }) =>
+        AppReleaseInfo(
+          id: id,
+          version: version,
+          minSupportedVersion: min,
+          downloadUrl: 'https://example.com/ohda.apk',
+          sha256: 'a' * 64,
+          sizeBytes: size,
+        );
+    // حد أدنى أكبر من الإصدار نفسه = تحديث إجباري ما بيخلصش.
+    expect(
+        await c.adminSaveAppRelease(
+            rel(min: const AppVersion(0, 6, 0, build: 11))),
+        isNotNull);
+    expect(await c.adminSaveAppRelease(rel(size: 0)), isNotNull);
+    expect(
+        await c.adminSaveAppRelease(
+            rel(version: const AppVersion(0, 0, 0, build: 10))),
+        isNotNull);
+    // تعديل إصدار مش موجود في القائمة (اتحذف بعد فتح الشاشة).
+    expect(await c.adminSaveAppRelease(rel(id: 'gone')), isNotNull);
+    // السليم يتحفظ، وتعديله لرقم إصدار تاني موجود يترفض.
+    expect(await c.adminSaveAppRelease(rel(id: null)), isNull);
+    c.appReleases = [
+      rel(id: 'r1'),
+      rel(id: 'r2', version: const AppVersion(0, 5, 1, build: 11)),
+    ];
+    expect(
+        await c.adminSaveAppRelease(
+            rel(id: 'r2', version: const AppVersion(0, 5, 0, build: 10))),
+        isNotNull);
+    expect(
+        await c.adminSaveAppRelease(
+            rel(id: 'r2', version: const AppVersion(0, 5, 1, build: 11))),
+        isNull);
   });
 
   test('حالة الباتش غير متاحة في بناء اختبار غير Shorebird', () async {

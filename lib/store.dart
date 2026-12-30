@@ -1720,6 +1720,36 @@ class AppController extends ChangeNotifier {
     if (release.version.build <= 0) {
       return 'رقم البناء لازم يكون أكبر من صفر';
     }
+    if (release.version.major == 0 &&
+        release.version.minor == 0 &&
+        release.version.patch == 0) {
+      return 'رقم الإصدار لازم يكون أكبر من 0.0.0';
+    }
+    // أقل إصدار مدعوم أكبر من الإصدار نفسه يدخّل كل المستخدمين في
+    // تحديث إجباري ما بيخلصش: حتى بعد تثبيت الإصدار ده يفضلوا أقل
+    // من الحد الأدنى، فيتطلب منهم نفس التحديث تاني.
+    if (release.minSupportedVersion != null &&
+        release.minSupportedVersion! > release.version) {
+      return 'أقل إصدار مدعوم ما ينفعش يكون أكبر من الإصدار نفسه';
+    }
+    if (release.sizeBytes != null && release.sizeBytes! <= 0) {
+      return 'حجم الملف لازم يكون أكبر من صفر';
+    }
+    // تعديل إصدار اتحذف بعد فتح الشاشة كان بيبان ناجح محليًا
+    // (تحديث صفر صفوف في السيرفر ما بيغلطش) وبعدين يختفي عند
+    // التحديث، وتعديل إصدار لرقم إصدار تاني موجود كان بيصطدم
+    // بقيد التفرد في السيرفر بعد ما يبان ناجح.
+    if (release.id != null && release.id!.isNotEmpty) {
+      if (!appReleases.any((r) => r.id == release.id)) {
+        return 'الإصدار ده مش موجود خلاص — حدّث الصفحة وحاول تاني';
+      }
+      if (appReleases.any((r) =>
+          r.id != release.id &&
+          r.version.version == release.version.version &&
+          r.version.build == release.version.build)) {
+        return 'فيه إصدار تاني بنفس الرقم والبناء خلاص';
+      }
+    }
     if (release.published &&
         release.downloadUrl
             .contains('github.com/badawy-cloud/ohda/releases/')) {
