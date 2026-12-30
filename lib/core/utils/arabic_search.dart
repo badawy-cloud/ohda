@@ -126,6 +126,13 @@ String normalizeInviteCode(String code) =>
 String normalizeEmail(String email) =>
     normalizeArabicDigits(email).replaceAll(RegExp(r'\s+'), '').toLowerCase();
 
+/// نفس قاعدة السيرفر (ohda_normalize_email): إيميل ناقص @ أو نقطة
+/// الدومين يترفض محليًا برسالة عربية واضحة، بدل ما تظهر دعوة
+/// «جارٍ التأكيد» متفائلة وبعدين تتراجع، أو يرجع خطأ إنجليزي
+/// من تسجيل الدخول.
+bool isValidEmail(String email) =>
+    RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(normalizeEmail(email));
+
 /// أرقام تليفون صافية بأي لوحة مفاتيح (٠١٠… = 010…)، مع إبقاء +
 /// الدولية. للاتصال وواتساب ومقارنة التكرار — من غيرها الرقم العربي
 /// كان بيتمسح كله لأنه مش [0-9].

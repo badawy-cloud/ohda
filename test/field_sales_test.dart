@@ -66,6 +66,12 @@ void main() {
       expect(normalizeEmail('Ahmed٢٠٢٦@Gmail.com'), 'ahmed2026@gmail.com');
       expect(normalizeEmail(' ahmed۲۰۲۶ @gmail.com '), 'ahmed2026@gmail.com');
       expect(normalizeEmail('ahmed2026@gmail.com'), 'ahmed2026@gmail.com');
+      // إيميل ناقص يترفض محليًا قبل دعوة متفائلة/خطأ إنجليزي.
+      expect(isValidEmail('ahmed٢٠٢٦@gmail.com'), isTrue);
+      expect(isValidEmail('ahmed@gmail'), isFalse);
+      expect(isValidEmail('ahmedgmail.com'), isFalse);
+      expect(isValidEmail(''), isFalse);
+      expect(isValidEmail('@gmail.com'), isFalse);
     });
 
     test('ترتيب خط السير الغلط ما يبقاش صفر بصمت', () {

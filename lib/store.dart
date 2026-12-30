@@ -1163,6 +1163,7 @@ class AppController extends ChangeNotifier {
   }
 
   Future<String?> signIn(String email, String password) async {
+    if (!isValidEmail(email)) return 'اكتب إيميل صحيح';
     try {
       await _sb!.auth
           .signInWithPassword(email: normalizeEmail(email), password: password);
@@ -1177,6 +1178,7 @@ class AppController extends ChangeNotifier {
   }
 
   Future<String?> signUp(String email, String password) async {
+    if (!isValidEmail(email)) return 'اكتب إيميل صحيح';
     try {
       final res = await _sb!.auth.signUp(
         email: normalizeEmail(email),
@@ -1197,7 +1199,7 @@ class AppController extends ChangeNotifier {
   }
 
   Future<String?> resetPassword(String email) async {
-    if (normalizeEmail(email).isEmpty) return 'اكتب الإيميل الأول';
+    if (!isValidEmail(email)) return 'اكتب إيميل صحيح الأول';
     try {
       await _sb!.auth.resetPasswordForEmail(
         normalizeEmail(email),
@@ -1601,9 +1603,11 @@ class AppController extends ChangeNotifier {
       'admin_set_super_admin', {'p_user_id': userId, 'p_grant': grant});
   Future<String?> managerSetRepActive(String userId, bool active) => _adminRpc(
       'manager_set_rep_active', {'p_user_id': userId, 'p_active': active});
-  Future<String?> adminAddManager(String email, String? businessId) =>
-      _adminRpc('admin_add_manager',
-          {'p_email': normalizeEmail(email), 'p_business_id': businessId});
+  Future<String?> adminAddManager(String email, String? businessId) async {
+    if (!isValidEmail(email)) return 'اكتب إيميل صحيح';
+    return _adminRpc('admin_add_manager',
+        {'p_email': normalizeEmail(email), 'p_business_id': businessId});
+  }
   Future<String?> deleteCustomer(String customerId) async {
     if (business == null) return 'مفيش نشاط مختار';
     if (demoMode || _sb == null) {
@@ -1669,10 +1673,17 @@ class AppController extends ChangeNotifier {
 
   Future<String?> adminCancelManagerGrant(String id) =>
       _adminRpc('admin_cancel_manager_grant', {'p_grant_id': id});
-  Future<String?> adminAddSuperAdminEmail(String email) => _adminRpc(
-      'admin_add_super_admin_email', {'p_email': normalizeEmail(email)});
-  Future<String?> managerAddRep(String email) => _adminRpc('manager_add_rep',
-      {'p_business_id': business?.id, 'p_email': normalizeEmail(email)});
+  Future<String?> adminAddSuperAdminEmail(String email) async {
+    if (!isValidEmail(email)) return 'اكتب إيميل صحيح';
+    return _adminRpc(
+        'admin_add_super_admin_email', {'p_email': normalizeEmail(email)});
+  }
+
+  Future<String?> managerAddRep(String email) async {
+    if (!isValidEmail(email)) return 'اكتب إيميل صحيح';
+    return _adminRpc('manager_add_rep',
+        {'p_business_id': business?.id, 'p_email': normalizeEmail(email)});
+  }
   Future<String?> managerCancelRepInvite(String id) =>
       _adminRpc('manager_cancel_rep_invite', {'p_invite_id': id});
 
