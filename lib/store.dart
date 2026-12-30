@@ -2426,6 +2426,39 @@ class AppController extends ChangeNotifier {
         type != MovementType.collection) {
       return 'المخزون بالقطعة — اكتب عدد قطع صحيح';
     }
+    // كمية لا نهائية (1e999) كانت تعدّي فحص العدد الصحيح وتكسر
+    // round()، والضخمة تترفض عند السيرفر بعد ما تظهر محليًا.
+    if (!quantity.isFinite || quantity.abs() > 2147483647) {
+      return 'الكمية كبيرة زيادة عن الحد المسموح';
+    }
+    // المنتج الحالي من القائمة، مش نسخة الشاشة: السيرفر بيرفض أي
+    // سعر غير سعر القطعة المعتمد الحالي، فنسخة قديمة بسعر اتغيّر
+    // بعد فتح الشاشة كانت تظهر محليًا وتترفض في المزامنة، ومنتج
+    // اتمسح ما يتسجلش عليه حركة أصلًا.
+    final currentProduct = productById(product.id);
+    if (currentProduct == null) {
+      return 'الصنف مش موجود دلوقتي، حدّث الصفحة وحاول تاني';
+    }
+    product = currentProduct;
+    // مرتجع العميل عند السيرفر ما يزيدش عن اللي اتباع من الصنف
+    // للمندوب ده (بيع − مرتجع سابق). من غير الفحص ده المندوب
+    // يزوّد عهدته محليًا وبعدين الحركة تترفض في المزامنة. السجل
+    // المحلي آخر 500 حركة، فالفحص بس لما يكون كامل عشان ما
+    // نرفضش مرتجع بيع قديم بره النافذة — السيرفر حارسه وقتها.
+    if (type == MovementType.customerReturn &&
+        !isManager &&
+        movements.length < 500) {
+      var soldNet = 0;
+      for (final m in movements) {
+        if (m.repId != repId || m.productId != product.id) continue;
+        if (m.note?.contains('[اترفضت:') ?? false) continue;
+        if (m.type == MovementType.sale) soldNet += m.quantity;
+        if (m.type == MovementType.customerReturn) soldNet -= m.quantity;
+      }
+      if (quantity > (soldNet > 0 ? soldNet : 0)) {
+        return 'مرتجع العميل أكبر من اللي اتباع من الصنف ده (${soldNet > 0 ? soldNet : 0} قطعة)';
+      }
+    }
     final needsStock = type == MovementType.sale ||
         type == MovementType.supplierReturn ||
         type == MovementType.damaged ||

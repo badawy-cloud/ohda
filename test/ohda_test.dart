@@ -72,6 +72,53 @@ void main() {
     expect(zero, isNotNull);
   });
 
+  test('حركة المرتجع: سعر حالي وحد البيع وكمية معقولة', () async {
+    SharedPreferences.setMockInitialValues({});
+    final c = AppController();
+    await c.enterDemoForTest(Role.rep);
+    final water = c.productById('p1')!;
+    // بيع p1 للمندوب 288: مرتجع أكبر منه يترفض محليًا زي السيرفر.
+    final tooMuch = await c.recordMovement(
+      repId: 'demo-rep',
+      product: water,
+      type: MovementType.customerReturn,
+      quantity: 289,
+    );
+    expect(tooMuch, isNotNull);
+    expect(c.balance('demo-rep', 'p1'), 672);
+    // نسخة شاشة قديمة بسعر مختلف: الحركة تتسجل بسعر المنتج الحالي.
+    final stale = water.copyWith(salePricePiasters: 1);
+    final ok = await c.recordMovement(
+      repId: 'demo-rep',
+      product: stale,
+      type: MovementType.customerReturn,
+      quantity: 10,
+    );
+    expect(ok, isNull);
+    expect(c.movements.first.unitPricePiasters, water.salePricePiasters);
+    expect(c.balance('demo-rep', 'p1'), 682);
+    // منتج اتمسح بعد فتح الشاشة ما يتسجلش عليه حركة.
+    final gone = Product(id: 'gone', name: water.name, unit: water.unit);
+    expect(
+        await c.recordMovement(
+          repId: 'demo-rep',
+          product: gone,
+          type: MovementType.damaged,
+          quantity: 1,
+        ),
+        isNotNull);
+    // كمية لا نهائية تترفض من غير ما تكسر round().
+    expect(
+        await c.recordMovement(
+          repId: 'demo-rep',
+          product: water,
+          type: MovementType.damaged,
+          quantity: double.infinity,
+        ),
+        isNotNull);
+    expect(c.balance('demo-rep', 'p1'), 682);
+  });
+
   test('تأكيد التحميل المعلّق يضيفه للعهدة', () async {
     SharedPreferences.setMockInitialValues({});
     final c = AppController();
