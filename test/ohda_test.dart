@@ -210,8 +210,20 @@ void main() {
     expect(c.invoices.first.status, InvoiceStatus.approved);
     final rejectErr = await c.reviewInvoice(list.first, false, null);
     expect(rejectErr, isNotNull);
-    await c.cancelInvoice(list.first, 'غلط في الإدخال');
+    // المعتمدة ما تترفضش بعد اعتمادها، والمسوّاة ما تتلغيش
+    // بالنسخة القديمة اللي مع الشاشة (دينها اتسجل خلاص).
+    expect(await c.reviewInvoice(list.first, false, 'سبب'), isNotNull);
+    expect(c.invoices.first.status, InvoiceStatus.approved);
+    expect(await c.cancelInvoice(list.first, 'غلط في الإدخال'), isNotNull);
+    expect(c.invoicesForDay('demo-rep', today).length, 3);
+    // إلغاء فاتورة لسه ما اتسوتش شغال، وتكراره ما يعملش حاجة.
+    final unsettled =
+        c.invoicesForDay('demo-rep', today).firstWhere((i) => i.id == 'inv2');
+    expect(await c.cancelInvoice(unsettled, 'غلط في الإدخال'), isNull);
+    expect(await c.cancelInvoice(unsettled, 'غلط في الإدخال'), isNull);
     expect(c.invoicesForDay('demo-rep', today).length, 2);
+    // الملغاة ما تتعتمدش بعد إلغائها.
+    expect(await c.reviewInvoice(unsettled, true, null), isNotNull);
   });
 
   test('إقفال اليومية يجمع أرقام النهارده', () async {

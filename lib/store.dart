@@ -2662,9 +2662,28 @@ class AppController extends ChangeNotifier {
     return null;
   }
 
-  Future<String?> reviewInvoice(Invoice inv, bool approve, String? note) async {
+  Future<String?> reviewInvoice(
+      Invoice invoice, bool approve, String? note) async {
     if (!approve && (note == null || note.trim().isEmpty)) {
       return 'اكتب سبب الرفض';
+    }
+    // الحالة الحالية من القائمة، مش نسخة قديمة مع الشاشة: فاتورة
+    // اتلغت أو اتعتمدت بعد فتح الشاشة كانت بتتقلب محليًا لعكس
+    // حالتها لحد ما السيرفر يرفض ويرجعها.
+    final inv = invoices.where((i) => i.id == invoice.id).firstOrNull;
+    if (inv == null) {
+      return 'فاتورة المحل دي مش موجودة خلاص — حدّث الصفحة وحاول تاني';
+    }
+    if (inv.status == InvoiceStatus.approved && approve) return null;
+    if (inv.status == InvoiceStatus.rejected && !approve) return null;
+    if (inv.status == InvoiceStatus.cancelled) {
+      return 'فاتورة المحل دي ملغية ومينفعش تتراجع';
+    }
+    if (inv.status == InvoiceStatus.approved) {
+      return 'فاتورة المحل معتمدة خلاص — إلغاؤها بسبب مسجل بس';
+    }
+    if (inv.status != InvoiceStatus.pending) {
+      return 'فاتورة المحل دي مش مستنية مراجعة';
     }
     if (demoMode) {
       invoices = invoices
@@ -2708,7 +2727,22 @@ class AppController extends ChangeNotifier {
     );
   }
 
-  Future<String?> cancelInvoice(Invoice inv, String? reason) async {
+  Future<String?> cancelInvoice(Invoice invoice, String? reason) async {
+    // الحالة الحالية من القائمة، مش نسخة قديمة مع الشاشة: فاتورة
+    // اتسوت بعد فتح الشاشة كانت بتتلغي محليًا وتختفي من اليوم
+    // رغم إن دينها اتسجل، والسيرفر أصلًا بيرفض إلغاء المسوّاة.
+    final inv = invoices.where((i) => i.id == invoice.id).firstOrNull;
+    if (inv == null) {
+      return 'فاتورة المحل دي مش موجودة خلاص — حدّث الصفحة وحاول تاني';
+    }
+    if (inv.status == InvoiceStatus.cancelled) return null;
+    if (inv.isSettled) {
+      return 'فاتورة المحل اتسوت خلاص ومينفعش تتلغي';
+    }
+    if (inv.status == InvoiceStatus.approved &&
+        (reason == null || reason.trim().isEmpty)) {
+      return 'اكتب سبب إلغاء الفاتورة المعتمدة';
+    }
     if (demoMode) {
       invoices = invoices
           .map((i) => i.id == inv.id
