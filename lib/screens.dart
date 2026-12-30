@@ -954,7 +954,7 @@ class _RecordMovementPageState extends State<RecordMovementPage> {
           const SizedBox(height: 8),
           if (products.isEmpty)
             const EmptyState(
-                icon: Icons.search_off_outlined,
+                icon: Icons.search_off,
                 title: 'مفيش منتج بالاسم ده',
                 subtitle: 'جرّب كلمة تانية.')
           else
