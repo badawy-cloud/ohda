@@ -895,7 +895,8 @@ extension OhdaOps on AppController {
     // التعديل يشتغل على الحالة الحالية بس، عشان الدين ما يتطبقش مرتين
     // وطلب ملغي ما يرجعش للحياة.
     final currentOrder = orders.where((o) => o.id == order.id).firstOrNull;
-    if (currentOrder == null) return 'الطلب ده مش موجود دلوقتي — حدّث وحاول تاني';
+    if (currentOrder == null)
+      return 'الطلب ده مش موجود دلوقتي — حدّث وحاول تاني';
     order = currentOrder;
     if (!canEditOrder(order)) {
       return isManager
@@ -1015,7 +1016,8 @@ extension OhdaOps on AppController {
     // نسخة الشاشة ممكن تكون قبل إلغاء/تعديل حصل بعدها: الإلغاء على
     // الحالة الحالية بس، عشان خصم الدين ما يتكررش.
     final currentOrder = orders.where((o) => o.id == order.id).firstOrNull;
-    if (currentOrder == null) return 'الطلب ده مش موجود دلوقتي — حدّث وحاول تاني';
+    if (currentOrder == null)
+      return 'الطلب ده مش موجود دلوقتي — حدّث وحاول تاني';
     order = currentOrder;
     if (order.isCancelled) return 'الطلب ملغي أصلًا';
     if (!sameDay(order.createdAt, cairoNow())) {
@@ -1111,7 +1113,8 @@ extension OhdaOps on AppController {
     // حد الدين من الحالة الحالية مش نسخة الشاشة، عشان تحصيل حصل
     // بعد فتح الشاشة ما يخليش تحصيل تاني يعدّي الدين.
     final currentCustomer = customerById(customer.id);
-    if (currentCustomer == null) return 'العميل ده مش موجود دلوقتي — حدّث وحاول تاني';
+    if (currentCustomer == null)
+      return 'العميل ده مش موجود دلوقتي — حدّث وحاول تاني';
     customer = currentCustomer;
     if (amountPiasters > customer.currentDebtPiasters) {
       return 'التحصيل أكبر من الدين الحالي '
@@ -1691,8 +1694,7 @@ extension OhdaOps on AppController {
           return 'العميل اللي تضيفه بيتسند ليك إنت';
         }
       } else {
-        final rep =
-            members.where((m) => m.userId == assignedRepId).firstOrNull;
+        final rep = members.where((m) => m.userId == assignedRepId).firstOrNull;
         if (rep == null || rep.role != Role.rep || !rep.active) {
           return 'المندوب المسند إليه مش مندوب نشط في النشاط';
         }
@@ -1810,6 +1812,10 @@ extension OhdaOps on AppController {
   /// وحدة/سعر صنف — مدير/سوبر فقط. كرتونة conversion لكل صنف، دستة=12.
   Future<String?> saveProductUnit(ProductUnit unit) async {
     if (!isManager) return 'أسعار ووحدات الأصناف للمدير بس';
+    // صنف اتمسح بعد فتح الشاشة ما تتسجلش وحدته محليًا على الفاضي.
+    if (!products.any((p) => p.id == unit.productId)) {
+      return 'الصنف مش موجود دلوقتي، حدّث الصفحة وحاول تاني';
+    }
     final normalized = unit.copyWith(
         piecesPerUnit:
             ProductUnit.normalizePieces(unit.unitName, unit.piecesPerUnit));

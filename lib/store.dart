@@ -1608,6 +1608,7 @@ class AppController extends ChangeNotifier {
     return _adminRpc('admin_add_manager',
         {'p_email': normalizeEmail(email), 'p_business_id': businessId});
   }
+
   Future<String?> deleteCustomer(String customerId) async {
     if (business == null) return 'مفيش نشاط مختار';
     if (demoMode || _sb == null) {
@@ -1684,6 +1685,7 @@ class AppController extends ChangeNotifier {
     return _adminRpc('manager_add_rep',
         {'p_business_id': business?.id, 'p_email': normalizeEmail(email)});
   }
+
   Future<String?> managerCancelRepInvite(String id) =>
       _adminRpc('manager_cancel_rep_invite', {'p_invite_id': id});
 
@@ -1965,6 +1967,10 @@ class AppController extends ChangeNotifier {
   /// إنشاء صنف للسوبر فقط (super_create_product) بسعر قطعة قروش.
   Future<String?> addProduct(
       String name, String unit, int? pricePiasters) async {
+    // تحقق عند حدود الحفظ نفسه، مش الشاشة بس: اسم فاضي أو سعر
+    // سالب كان بيظهر محليًا وبعدين السيرفر يرفضه فيرجع المنتج.
+    if (name.trim().isEmpty) return 'اكتب اسم المنتج';
+    if ((pricePiasters ?? 0) < 0) return 'سعر القطعة ما ينفعش يكون سالب';
     if (demoMode) {
       products = [
         ...products,
@@ -2061,6 +2067,12 @@ class AppController extends ChangeNotifier {
     final cleanBaseUnit = baseUnit.trim().isEmpty ? 'قطعة' : baseUnit.trim();
     if (cleanName.isEmpty) return 'اكتب اسم المنتج';
     if (cleanCode.isEmpty) return 'اكتب كود المنتج';
+    // المنتج الحالي من القائمة، مش نسخة الشاشة: صنف اتمسح (تصفير
+    // السوبر أدمن) بعد فتح شاشة التعديل كان حفظه يرجّع وحداته
+    // محليًا ويقول «اتحفظ»، وبعدين السيرفر يرفضه.
+    if (!products.any((p) => p.id == product.id)) {
+      return 'الصنف مش موجود دلوقتي، حدّث الصفحة وحاول تاني';
+    }
     if (piecePricePiasters < 0 ||
         (dozenActive &&
             (dozenPricePiasters == null || dozenPricePiasters < 0)) ||

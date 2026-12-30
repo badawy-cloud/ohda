@@ -171,5 +171,28 @@ void main() {
     expect(await c.setProductActive(product, true), isNull);
     expect(c.productById(product.id)!.active, isTrue);
     expect(c.productById(product.id)!.name, 'مياه كبيرة');
+
+    // صنف اتمسح بعد فتح شاشة التعديل: الحفظ يترفض بوضوح وما
+    // يرجّعش وحداته محليًا.
+    final gone = c.products.last;
+    c.products = c.products.where((p) => p.id != gone.id).toList();
+    c.productUnits =
+        c.productUnits.where((u) => u.productId != gone.id).toList();
+    final goneErr = await c.updateProductDetails(
+      product: gone,
+      name: gone.name,
+      code: gone.code ?? 'X-1',
+      baseUnit: 'قطعة',
+      active: true,
+      piecePricePiasters: 100,
+      dozenActive: false,
+      cartonActive: false,
+    );
+    expect(goneErr, contains('مش موجود'));
+    expect(c.productUnits.where((u) => u.productId == gone.id), isEmpty);
+
+    // إضافة منتج باسم فاضي أو سعر سالب تترفض عند الحفظ نفسه.
+    expect(await c.addProduct('  ', 'قطعة', 100), contains('اسم المنتج'));
+    expect(await c.addProduct('جديد', 'قطعة', -5), contains('سالب'));
   });
 }
