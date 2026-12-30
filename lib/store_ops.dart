@@ -1534,6 +1534,36 @@ extension OhdaOps on AppController {
     if (!demoMode && business == null) return 'لسه مش مربوط بنشاط';
     if (openingDebtPiasters < 0) return 'الرصيد الافتتاحي ما ينفعش يكون سالب';
     final isNew = customer.id.isEmpty;
+    if (!isNew) {
+      // الحالة الحالية من القائمة، مش نسخة قديمة مع الشاشة: عميل
+      // اتمسح بعد ما الشاشة فتحت كان بيتحفظ «نجاح» وهو مش موجود
+      // (تحديث السيرفر على صفر صف ما بيغلطش)، وتعديل الاسم كان
+      // بيرجّع الدين لرقمه القديم لو تحصيل أو بيع وصل في النص،
+      // والمندوب كان بيرجّع إسناد/تفعيل غيّره المدير لأنهما مش
+      // قابلين للتعديل من شاشته أصلًا.
+      final current = customers.where((e) => e.id == customer.id).firstOrNull;
+      if (current == null) {
+        return 'العميل مش موجود دلوقتي، حدّث الصفحة وحاول تاني';
+      }
+      customer = Customer(
+        id: current.id,
+        businessId: current.businessId,
+        name: customer.name,
+        phone: customer.phone,
+        whatsapp: customer.whatsapp,
+        address: customer.address,
+        currentDebtPiasters: current.currentDebtPiasters,
+        routeOrder: customer.routeOrder,
+        assignedRepId:
+            isManager ? customer.assignedRepId : current.assignedRepId,
+        createdBy: current.createdBy,
+        active: isManager ? customer.active : current.active,
+        latitude: current.latitude,
+        longitude: current.longitude,
+        pendingSync: current.pendingSync,
+        syncError: current.syncError,
+      );
+    }
     if (demoMode) {
       final saved = isNew
           ? Customer(

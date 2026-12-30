@@ -447,6 +447,32 @@ void main() {
                   id: 'gone', businessId: 'demo-biz', name: 'راح'),
               newDebtPiasters: 100),
           isNotNull);
+      // تعديل بيانات العميل بنسخة قديمة ما يرجّعش الدين لرقمه
+      // القديم، وعميل اتمسح ما يرجعش للحياة بالتعديل.
+      expect(
+          await manager.saveCustomer(stale.copyWith(name: 'السلام الجديد')),
+          isNull);
+      expect(manager.customerById('c1')!.name, 'السلام الجديد');
+      expect(manager.customerById('c1')!.currentDebtPiasters, 90000);
+      expect(
+          await manager.saveCustomer(
+              const Customer(id: 'gone', businessId: 'demo-biz', name: 'راح')),
+          isNotNull);
+      expect(manager.customerById('gone'), isNull);
+      // المندوب بيعدّل الاسم بس: إسناد/تفعيل غيّره المدير بعد ما
+      // الشاشة فتحت ما يرجعش لنسخة المندوب القديمة.
+      final repStale = rep.customerById('c1')!;
+      rep.customers = rep.customers
+          .map((cu) => cu.id == 'c1'
+              ? cu.copyWith(assignedRepId: 'demo-rep2', active: false)
+              : cu)
+          .toList();
+      expect(
+          await rep.saveCustomer(repStale.copyWith(name: 'اسم من المندوب')),
+          isNull);
+      expect(rep.customerById('c1')!.name, 'اسم من المندوب');
+      expect(rep.customerById('c1')!.assignedRepId, 'demo-rep2');
+      expect(rep.customerById('c1')!.active, isFalse);
     });
 
     test('إرسال التقفيل يقفل اليوم والمصاريف من الكاش', () async {
