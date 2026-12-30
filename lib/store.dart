@@ -2217,7 +2217,43 @@ class AppController extends ChangeNotifier {
   Future<String?> createLoad(
       String repId, List<LoadItem> items, String? note) async {
     if (items.isEmpty) return 'اختار منتج واحد على الأقل';
+    if (items.length > 200) return 'أصناف التحميل كتير زيادة (200 بالكتير)';
     if (!isManagerOnly && !demoMode) return 'صرف العهدة لمدير النشاط بس';
+    if (isSuspended) return 'الحساب موقوف — العمليات مرفوضة';
+    if (!demoMode && business == null) return 'لسه مش مربوط بنشاط';
+    // الحالة الحالية من القوائم، مش نسخة الشاشة: مندوب اتوقف أو
+    // اتشال من النشاط بعد فتح الشاشة (وقائمة المندوبين أصلًا فيها
+    // الموقوفين) ما يتعملوش تحميل يظهر محليًا وبعدين السيرفر يرفضه
+    // في المزامنة، وصنف/وحدة اتوقفوا ما يتحمّلوش على العربية.
+    final rep = members.where((m) => m.userId == repId).firstOrNull;
+    if (rep == null || rep.role != Role.rep || !rep.active) {
+      return 'المندوب المختار مش مندوب نشط في النشاط';
+    }
+    for (final item in items) {
+      final product = productById(item.productId);
+      if (product == null) {
+        return 'صنف من التحميل مش موجود دلوقتي، حدّث الصفحة وحاول تاني';
+      }
+      if (!product.active) return 'الصنف ${product.name} موقوف، ما يتحمّلش';
+      final units = item.quantityUnits ?? item.quantity;
+      if (units <= 0 || units > 1000000000 || item.quantity <= 0) {
+        return 'كمية ${product.name} لازم تكون أكبر من صفر';
+      }
+      if (item.quantity > 2147483647) {
+        return 'كمية ${product.name} كبيرة زيادة عن الحد المسموح';
+      }
+      final unit = item.unitId == null
+          ? null
+          : productUnits.where((u) => u.id == item.unitId).firstOrNull;
+      if (unit == null || unit.productId != product.id || !unit.active) {
+        return 'وحدة ${product.name} مش متاحة دلوقتي، حدّث الصفحة وحاول تاني';
+      }
+      // معامل التحويل اتغيّر بعد فتح الشاشة: القطع المحلية لازم
+      // تساوي اللي السيرفر هيحسبه من الوحدة الحالية.
+      if (item.quantity != units * unit.piecesPerUnit) {
+        return 'وحدة ${product.name} اتغيّرت، حدّث الصفحة واختار الكمية تاني';
+      }
+    }
     final opId = SyncService.newClientOpId();
     loads = [
       LoadOrder(

@@ -401,6 +401,70 @@ void main() {
           isNotNull);
     });
 
+    test('تحميل عربية: مندوب موقوف أو صنف موقوف ما يتحمّلش', () async {
+      final manager = await demo(Role.supplier);
+      const loadItem = LoadItem(
+          productId: 'p1',
+          quantity: 48,
+          unitId: 'u1',
+          unitName: 'كرتونة',
+          quantityUnits: 2);
+      final loadsBefore = manager.loads.length;
+      // مندوب مش موجود في النشاط.
+      expect(await manager.createLoad('ghost-rep', [loadItem], null),
+          isNotNull);
+      // مندوب اتوقف بعد فتح الشاشة.
+      manager.members = manager.members
+          .map((m) => m.userId == 'demo-rep' ? m.copyWith(active: false) : m)
+          .toList();
+      expect(await manager.createLoad('demo-rep', [loadItem], null),
+          isNotNull);
+      manager.members = manager.members
+          .map((m) => m.userId == 'demo-rep' ? m.copyWith(active: true) : m)
+          .toList();
+      // صنف اتوقف، وكمية صفر، وقطع مش مطابقة لمعامل الوحدة الحالي.
+      final p1 = manager.productById('p1')!;
+      manager.products = manager.products
+          .map((p) => p.id == 'p1' ? p.copyWith(active: false) : p)
+          .toList();
+      expect(await manager.createLoad('demo-rep', [loadItem], null),
+          isNotNull);
+      manager.products = manager.products
+          .map((p) => p.id == 'p1' ? p1 : p)
+          .toList();
+      expect(
+          await manager.createLoad(
+              'demo-rep',
+              const [
+                LoadItem(
+                    productId: 'p1',
+                    quantity: 0,
+                    unitId: 'u1',
+                    unitName: 'كرتونة',
+                    quantityUnits: 0)
+              ],
+              null),
+          isNotNull);
+      expect(
+          await manager.createLoad(
+              'demo-rep',
+              const [
+                LoadItem(
+                    productId: 'p1',
+                    quantity: 10,
+                    unitId: 'u1',
+                    unitName: 'كرتونة',
+                    quantityUnits: 2)
+              ],
+          null),
+          isNotNull);
+      expect(manager.loads.length, loadsBefore);
+      // التحميل الصح لسه بيعدي.
+      expect(await manager.createLoad('demo-rep', [loadItem], null), isNull);
+      expect(manager.loads.length, loadsBefore + 1);
+      expect(manager.loads.first.repId, 'demo-rep');
+    });
+
     test('توصيل منفصل لا يخصم عهدة وملغي لا يسلّم وإسناد عميل', () async {
       final manager = await demo(Role.supplier);
       final unassigned = const Customer(
