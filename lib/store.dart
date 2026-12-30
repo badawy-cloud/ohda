@@ -967,6 +967,14 @@ class AppController extends ChangeNotifier {
           salePricePiasters: 1000),
     ];
     final now = DateTime.now();
+    // بيانات التجربة كلها «النهارده» حتى لو اتفتحت بعد نص الليل بقليل،
+    // وإلا أرقام اليومية تختفي لأن الحركات وقعت في اليوم اللي قبله.
+    DateTime todayAgo(Duration ago) {
+      final t = now.subtract(ago);
+      final start = DateTime(now.year, now.month, now.day);
+      return t.isBefore(start) ? start : t;
+    }
+
     loads = [
       LoadOrder(
         id: 'l1',
@@ -978,8 +986,8 @@ class AppController extends ChangeNotifier {
           LoadItem(productId: 'p3', quantity: 720), // 30 × 24
           LoadItem(productId: 'p4', quantity: 20),
         ],
-        createdAt: now.subtract(const Duration(hours: 5)),
-        confirmedAt: now.subtract(const Duration(hours: 5)),
+        createdAt: todayAgo(const Duration(hours: 5)),
+        confirmedAt: todayAgo(const Duration(hours: 5)),
       ),
       LoadOrder(
         id: 'l2',
@@ -990,7 +998,7 @@ class AppController extends ChangeNotifier {
           LoadItem(productId: 'p1', quantity: 240)
         ],
         note: 'تحميل إضافي لخط وسط البلد',
-        createdAt: now.subtract(const Duration(minutes: 20)),
+        createdAt: todayAgo(const Duration(minutes: 20)),
       ),
       LoadOrder(
         id: 'l3',
@@ -1000,8 +1008,8 @@ class AppController extends ChangeNotifier {
           LoadItem(productId: 'p2', quantity: 216),
           LoadItem(productId: 'p5', quantity: 528)
         ],
-        createdAt: now.subtract(const Duration(hours: 4)),
-        confirmedAt: now.subtract(const Duration(hours: 4)),
+        createdAt: todayAgo(const Duration(hours: 4)),
+        confirmedAt: todayAgo(const Duration(hours: 4)),
       ),
     ];
     movements = [
@@ -1014,7 +1022,7 @@ class AppController extends ChangeNotifier {
           unitPricePiasters: 500,
           paymentType: 'cash',
           customerName: 'سوبر ماركت السلام',
-          createdAt: now.subtract(const Duration(hours: 3))),
+          createdAt: todayAgo(const Duration(hours: 3))),
       Movement(
           id: 'm2',
           repId: 'demo-rep',
@@ -1024,7 +1032,7 @@ class AppController extends ChangeNotifier {
           unitPricePiasters: 2200,
           paymentType: 'credit',
           customerName: 'كشك الحاج علي',
-          createdAt: now.subtract(const Duration(hours: 2))),
+          createdAt: todayAgo(const Duration(hours: 2))),
       Movement(
           id: 'm3',
           repId: 'demo-rep',
@@ -1034,7 +1042,7 @@ class AppController extends ChangeNotifier {
           unitPricePiasters: 800,
           paymentType: 'cash',
           customerName: 'محل النور',
-          createdAt: now.subtract(const Duration(hours: 1))),
+          createdAt: todayAgo(const Duration(hours: 1))),
       Movement(
           id: 'm4',
           repId: 'demo-rep2',
@@ -1044,7 +1052,7 @@ class AppController extends ChangeNotifier {
           unitPricePiasters: 1000,
           paymentType: 'cash',
           customerName: 'سوبر ماركت الأمل',
-          createdAt: now.subtract(const Duration(hours: 2))),
+          createdAt: todayAgo(const Duration(hours: 2))),
     ];
     closings = [];
     invoices = [

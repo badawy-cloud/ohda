@@ -1766,6 +1766,13 @@ extension OhdaOps on AppController {
   // ---------- بيانات تجريبية (قطع + قروش) ----------
   void _seedDemoNew() {
     final now = DateTime.now();
+    // زي _seedDemo: بيانات «النهارده» ما تعدّيش نص الليل لليوم اللي قبله.
+    DateTime todayAgo(Duration ago) {
+      final t = now.subtract(ago);
+      final start = DateTime(now.year, now.month, now.day);
+      return t.isBefore(start) ? start : t;
+    }
+
     customers = const [
       Customer(
           id: 'c1',
@@ -1890,7 +1897,7 @@ extension OhdaOps on AppController {
         totalPiasters: 47500,
         paidPiasters: 47500,
         paymentType: PaymentTypes.cash,
-        createdAt: now.subtract(const Duration(hours: 2)),
+        createdAt: todayAgo(const Duration(hours: 2)),
       ),
     ];
     deliveryOrders = [
@@ -1920,7 +1927,7 @@ extension OhdaOps on AppController {
         totalPiasters: 111000,
         status: 'pending',
         note: 'التسليم قبل الضهر',
-        createdAt: now.subtract(const Duration(minutes: 35)),
+        createdAt: todayAgo(const Duration(minutes: 35)),
       ),
     ];
     expenses = [
@@ -1931,7 +1938,7 @@ extension OhdaOps on AppController {
           amountPiasters: 25000,
           note: 'بنزين خط وسط البلد',
           expenseDate: now,
-          createdAt: now.subtract(const Duration(hours: 4))),
+          createdAt: todayAgo(const Duration(hours: 4))),
     ];
     stockAlerts = [
       StockAlert(
@@ -1941,7 +1948,7 @@ extension OhdaOps on AppController {
           productName: 'مشروب غازي كانز',
           quantityLeftPieces: 18,
           note: 'الكانز قرب يخلص من العربية',
-          createdAt: now.subtract(const Duration(hours: 1))),
+          createdAt: todayAgo(const Duration(hours: 1))),
     ];
     routeVisits = [
       RouteVisit(
@@ -1950,7 +1957,7 @@ extension OhdaOps on AppController {
           customerName: 'سوبر ماركت السلام',
           repId: 'demo-rep',
           outcome: 'purchased',
-          createdAt: now.subtract(const Duration(hours: 2))),
+          createdAt: todayAgo(const Duration(hours: 2))),
     ];
     ledger = [
       LedgerEntry(
@@ -1970,7 +1977,7 @@ extension OhdaOps on AppController {
           amountPiasters: -50000,
           balanceAfterPiasters: 142000,
           note: 'تحصيل كاش',
-          createdAt: now.subtract(const Duration(hours: 3))),
+          createdAt: todayAgo(const Duration(hours: 3))),
     ];
     newBackendReady = true;
   }
