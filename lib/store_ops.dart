@@ -1581,6 +1581,7 @@ extension OhdaOps on AppController {
     if (!demoMode && business == null) return 'لسه مش مربوط بنشاط';
     if (openingDebtPiasters < 0) return 'الرصيد الافتتاحي ما ينفعش يكون سالب';
     final isNew = customer.id.isEmpty;
+    String? currentAssignedRepId;
     if (!isNew) {
       // الحالة الحالية من القائمة، مش نسخة قديمة مع الشاشة: عميل
       // اتمسح بعد ما الشاشة فتحت كان بيتحفظ «نجاح» وهو مش موجود
@@ -1592,6 +1593,7 @@ extension OhdaOps on AppController {
       if (current == null) {
         return 'العميل مش موجود دلوقتي، حدّث الصفحة وحاول تاني';
       }
+      currentAssignedRepId = current.assignedRepId;
       customer = Customer(
         id: current.id,
         businessId: current.businessId,
@@ -1610,6 +1612,28 @@ extension OhdaOps on AppController {
         pendingSync: current.pendingSync,
         syncError: current.syncError,
       );
+    }
+    // إسناد جديد أو متغيّر لازم يكون لمندوب نشط موجود دلوقتي:
+    // قائمة المندوبين فيها الموقوفين، وإسناد عميل جديد لموقوف كان
+    // بيتحفظ محليًا وبعدين السيرفر يرفضه في المزامنة فيضيع العميل
+    // ودينه الافتتاحي، وتغيير إسناد موجود لموقوف/متشال كان بيعدّي
+    // لعميل محدش يقدر يشتغل عليه. تعديل الاسم من غير تغيير الإسناد
+    // يعدّي حتى لو المندوب الحالي اتوقف بعد كده. والمندوب ما يسندش
+    // عميله الجديد لحد تاني (قاعدة السيرفر).
+    final assignedRepId = customer.assignedRepId;
+    if (assignedRepId != null &&
+        (isNew || assignedRepId != currentAssignedRepId)) {
+      if (!isManager) {
+        if (assignedRepId != me?.userId) {
+          return 'العميل اللي تضيفه بيتسند ليك إنت';
+        }
+      } else {
+        final rep =
+            members.where((m) => m.userId == assignedRepId).firstOrNull;
+        if (rep == null || rep.role != Role.rep || !rep.active) {
+          return 'المندوب المسند إليه مش مندوب نشط في النشاط';
+        }
+      }
     }
     if (demoMode) {
       final saved = isNew

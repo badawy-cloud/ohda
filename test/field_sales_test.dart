@@ -587,6 +587,50 @@ void main() {
       expect(rep.customerById('c1')!.name, 'اسم من المندوب');
       expect(rep.customerById('c1')!.assignedRepId, 'demo-rep2');
       expect(rep.customerById('c1')!.active, isFalse);
+      // إسناد عميل جديد لمندوب موقوف/متشال يترفض محليًا بدل ما
+      // يتحفظ ويضيع عند رفض السيرفر في المزامنة، والمندوب ما
+      // يسندش عميله الجديد لحد تاني.
+      manager.members = manager.members
+          .map((m) => m.userId == 'demo-rep2' ? m.copyWith(active: false) : m)
+          .toList();
+      expect(
+          await manager.saveCustomer(const Customer(
+              id: '',
+              businessId: 'demo-biz',
+              name: 'لموقوف',
+              assignedRepId: 'demo-rep2')),
+          isNotNull);
+      expect(manager.customers.any((cu) => cu.name == 'لموقوف'), isFalse);
+      expect(
+          await manager.saveCustomer(const Customer(
+              id: '',
+              businessId: 'demo-biz',
+              name: 'لمتشال',
+              assignedRepId: 'gone-rep')),
+          isNotNull);
+      expect(
+          await rep.saveCustomer(const Customer(
+              id: '',
+              businessId: 'demo-biz',
+              name: 'لغيري',
+              assignedRepId: 'demo-rep2')),
+          isNotNull);
+      // تغيير إسناد موجود لموقوف يترفض، لكن تعديل الاسم من غير
+      // تغيير الإسناد يعدّي حتى لو المندوب الحالي اتوقف.
+      final c1 = manager.customerById('c1')!;
+      expect(
+          await manager
+              .saveCustomer(c1.copyWith(assignedRepId: 'demo-rep2')),
+          isNotNull);
+      manager.members = manager.members
+          .map((m) => m.userId == c1.assignedRepId
+              ? m.copyWith(active: false)
+              : m)
+          .toList();
+      expect(
+          await manager.saveCustomer(c1.copyWith(name: 'اسم بعد الوقف')),
+          isNull);
+      expect(manager.customerById('c1')!.name, 'اسم بعد الوقف');
     });
 
     test('إرسال التقفيل يقفل اليوم والمصاريف من الكاش', () async {
