@@ -428,10 +428,25 @@ void main() {
           await rep.adjustCustomerDebt(customer: created, newDebtPiasters: 1),
           isNotNull);
       final manager = await demo(Role.supplier);
+      final stale = manager.customerById('c1')!;
       expect(
           await manager.adjustCustomerDebt(
-              customer: manager.customerById('c1')!, newDebtPiasters: 80000),
+              customer: stale, newDebtPiasters: 80000),
           isNull);
+      // تعديل تاني بنفس النسخة القديمة: الفرق يتحسب من الدين الحالي
+      // (80000) مش من نسخة الشاشة، وإلا الرصيد المحلي يطلع غلط.
+      expect(
+          await manager.adjustCustomerDebt(
+              customer: stale, newDebtPiasters: 90000),
+          isNull);
+      expect(manager.customerById('c1')!.currentDebtPiasters, 90000);
+      // عميل اتمسح بعد ما الشاشة فتحت ما يتعدّلش دينه.
+      expect(
+          await manager.adjustCustomerDebt(
+              customer: const Customer(
+                  id: 'gone', businessId: 'demo-biz', name: 'راح'),
+              newDebtPiasters: 100),
+          isNotNull);
     });
 
     test('إرسال التقفيل يقفل اليوم والمصاريف من الكاش', () async {

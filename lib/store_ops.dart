@@ -1481,6 +1481,13 @@ extension OhdaOps on AppController {
     if (_suspendedError != null) return _suspendedError;
     if (!isManager) return 'تعديل الدين بعد الإنشاء للمدير أو السوبر بس';
     if (newDebtPiasters < 0) return 'الدين ما ينفعش يكون سالب';
+    // الدين الحالي من القائمة، مش نسخة قديمة مع الشاشة: تحصيل أو بيع
+    // وصل بعد ما الشاشة فتحت ما يبوّظش حساب الفرق ولا الرصيد المحلي.
+    final current = customers.where((e) => e.id == customer.id).firstOrNull;
+    if (current == null) {
+      return 'العميل مش موجود دلوقتي، حدّث الصفحة وحاول تاني';
+    }
+    customer = current;
     final delta = newDebtPiasters - customer.currentDebtPiasters;
     if (delta == 0) return 'الدين زي ما هو أصلًا';
     final opId = SyncService.newClientOpId();

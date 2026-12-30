@@ -2179,10 +2179,15 @@ class AppController extends ChangeNotifier {
     );
   }
 
-  Future<String?> setProductActive(Product p, bool active) async {
+  Future<String?> setProductActive(Product stale, bool active) async {
     if (!isManager && !demoMode) {
       return 'تعديل الأصناف للمدير أو السوبر أدمن بس';
     }
+    // الحالة الحالية من القائمة، مش نسخة قديمة مع الشاشة: تفعيل/إيقاف
+    // صنف اتعدّل اسمه أو سعره بعد ما الشاشة فتحت ما يرجّعش التعديل.
+    final p = products.where((e) => e.id == stale.id).firstOrNull;
+    if (p == null) return 'الصنف مش موجود دلوقتي، حدّث الصفحة وحاول تاني';
+    if (p.active == active) return null;
     ProductUnit? byKind(String kind) => productUnits
         .where((u) => u.productId == p.id && u.unitKind == kind)
         .firstOrNull;

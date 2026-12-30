@@ -159,5 +159,17 @@ void main() {
       dozenActive: false,
     );
     expect(conflict, contains('تعارض'));
+
+    // إيقاف الصنف بنسخة قديمة (قبل تعديل الاسم/الكود) ما يرجّعش
+    // الاسم والكود القدام، بس يوقف الصنف.
+    expect(await c.setProductActive(product, false), isNull);
+    final stopped = c.productById(product.id)!;
+    expect(stopped.active, isFalse);
+    expect(stopped.name, 'مياه كبيرة');
+    expect(stopped.code, 'W-100');
+    // إعادة التفعيل بنفس النسخة القديمة برضه تحافظ على التعديل.
+    expect(await c.setProductActive(product, true), isNull);
+    expect(c.productById(product.id)!.active, isTrue);
+    expect(c.productById(product.id)!.name, 'مياه كبيرة');
   });
 }
