@@ -239,4 +239,36 @@ void main() {
     expect(totals['closing_cash_piasters'],
         (totals['cash_piasters'] as int) - 25000);
   });
+
+  test('مراجعة التقفيل والمصروف والتنبيه ما تتقلبش بالنسخة القديمة', () async {
+    SharedPreferences.setMockInitialValues({});
+    final c = AppController();
+    await c.enterDemoForTest(Role.supplier);
+    // تقفيل: اعتماد ثم محاولة إرجاع بالنسخة القديمة تترفض،
+    // وتكرار الاعتماد ما يعملش حاجة.
+    final closing = DayClosing(
+      id: 'cl-review',
+      repId: 'demo-rep',
+      date: DateTime.now(),
+      status: ClosingStatus.submitted,
+      totals: const {},
+    );
+    c.closings = [closing, ...c.closings];
+    expect(await c.reviewClosing(closing, true, null), isNull);
+    expect(await c.reviewClosing(closing, true, null), isNull);
+    expect(await c.reviewClosing(closing, false, 'سبب'), isNotNull);
+    expect(c.closings.first.status, ClosingStatus.approved);
+    // مصروف: اعتماد ثم رفض بالنسخة القديمة يترفض.
+    final expense = c.expenses.first;
+    expect(await c.reviewExpense(expense, true), isNull);
+    expect(await c.reviewExpense(expense, true), isNull);
+    expect(await c.reviewExpense(expense, false), isNotNull);
+    expect(c.expenses.first.status, 'approved');
+    // تنبيه نقص: الحل نهائي، ما يرجعش مفتوح بالنسخة القديمة.
+    final alert = c.stockAlerts.first;
+    expect(await c.setStockAlertStatus(alert, 'resolved'), isNull);
+    expect(await c.setStockAlertStatus(alert, 'resolved'), isNull);
+    expect(await c.setStockAlertStatus(alert, 'open'), isNotNull);
+    expect(c.stockAlerts.first.status, 'resolved');
+  });
 }

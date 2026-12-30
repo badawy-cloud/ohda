@@ -2860,6 +2860,22 @@ class AppController extends ChangeNotifier {
     if (!approve && (note == null || note.trim().isEmpty)) {
       return 'اكتب سبب إرجاع التقفيل عشان المندوب يعرف يصلح إيه';
     }
+    // الحالة الحالية من القائمة، مش نسخة قديمة مع الشاشة: تقفيل
+    // اتعتمد بعد فتح الشاشة كان بيترجّع محليًا ويفتح اليوم للمندوب
+    // لحد ما السيرفر يرفض، والمرجّع كان بيُعتمد من غير إعادة إرسال.
+    final current = closings.where((x) => x.id == c.id).firstOrNull;
+    if (current == null) {
+      return 'التقفيل ده مش موجود خلاص — حدّث الصفحة وحاول تاني';
+    }
+    if (current.status == ClosingStatus.approved && approve) return null;
+    if (current.status == ClosingStatus.returned && !approve) return null;
+    if (current.status == ClosingStatus.approved) {
+      return 'التقفيل معتمد خلاص ومينفعش يترجّع';
+    }
+    if (current.status != ClosingStatus.submitted) {
+      return 'التقفيل مرجّع للمندوب — لازم يعيد الإرسال الأول قبل الاعتماد';
+    }
+    c = current;
     if (demoMode) {
       closings = closings
           .map((x) => x.id == c.id

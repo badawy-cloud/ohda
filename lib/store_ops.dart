@@ -1707,6 +1707,20 @@ extension OhdaOps on AppController {
 
   Future<String?> reviewExpense(Expense expense, bool approve) async {
     if (!isManagerOnly && !demoMode) return 'مراجعة المصاريف لمدير النشاط بس';
+    // الحالة الحالية من القائمة، مش نسخة قديمة مع الشاشة: مصروف
+    // اتعتمد بعد فتح الشاشة كان بيترفض محليًا (والعكس) لحد ما
+    // السيرفر يرفض ويرجّعه، رغم إن المراجعة مرة واحدة بس.
+    final current = expenses.where((e) => e.id == expense.id).firstOrNull;
+    if (current == null) {
+      return 'المصروف ده مش موجود خلاص — حدّث الصفحة وحاول تاني';
+    }
+    if (current.status == (approve ? 'approved' : 'rejected')) return null;
+    if (current.status != 'submitted') {
+      return current.status == 'approved'
+          ? 'المصروف معتمد خلاص ومينفعش يترفض'
+          : 'المصروف مرفوض خلاص ومينفعش يتعتمد';
+    }
+    expense = current;
     if (demoMode) {
       expenses = expenses
           .map((e) => e.id == expense.id
@@ -1740,6 +1754,24 @@ extension OhdaOps on AppController {
 
   Future<String?> setStockAlertStatus(StockAlert alert, String status) async {
     if (!isManagerOnly && !demoMode) return 'تنبيهات المخزون لمدير النشاط بس';
+    if (!const {'open', 'acknowledged', 'resolved'}.contains(status)) {
+      return 'حالة التنبيه مش معروفة';
+    }
+    // الحالة الحالية من القائمة، مش نسخة قديمة مع الشاشة: تنبيه
+    // اتحل بعد فتح الشاشة كان بيرجع «مفتوح» محليًا لحد ما السيرفر
+    // يرفض، وحالة التنبيه ما بترجعش لورا أصلًا.
+    final current = stockAlerts.where((a) => a.id == alert.id).firstOrNull;
+    if (current == null) {
+      return 'التنبيه ده مش موجود خلاص — حدّث الصفحة وحاول تاني';
+    }
+    if (current.status == status) return null;
+    if (current.status == 'resolved') {
+      return 'التنبيه اتحل خلاص ومينفعش يرجع لورا';
+    }
+    if (current.status == 'acknowledged' && status == 'open') {
+      return 'التنبيه اتقرأ خلاص ومينفعش يرجع مفتوح';
+    }
+    alert = current;
     if (demoMode) {
       stockAlerts = stockAlerts
           .map((a) => a.id == alert.id
