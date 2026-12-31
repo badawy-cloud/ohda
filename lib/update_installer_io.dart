@@ -37,7 +37,13 @@ class UpdateInstaller {
   static const _channel = MethodChannel('com.badawy.ohda/app_update');
   final http.Client _client;
 
-  UpdateInstaller({http.Client? client}) : _client = client ?? http.Client();
+  /// أقصى سكوت مقبول من السيرفر أثناء التنزيل قبل اعتبار الاتصال واقف.
+  final Duration stallTimeout;
+
+  UpdateInstaller({
+    http.Client? client,
+    this.stallTimeout = const Duration(seconds: 45),
+  }) : _client = client ?? http.Client();
 
   Future<DownloadedUpdate> download(
     AppReleaseInfo release, {
@@ -91,9 +97,24 @@ class UpdateInstaller {
     var received = 0;
     IOSink? sink;
     StreamSubscription<List<int>>? subscription;
+    Timer? stallTimer;
     final done = Completer<void>();
 
+    // لو الاتصال وقف من غير خطأ ولا بيانات، التنزيل كان بيعلّق للأبد.
+    void armStallTimer() {
+      stallTimer?.cancel();
+      stallTimer = Timer(stallTimeout, () {
+        if (!done.isCompleted) {
+          done.completeError(const AppUpdateException(
+            'تحميل التحديث وقف: مفيش بيانات وصلت من فترة. '
+            'اتأكد من النت وحاول تاني.',
+          ));
+        }
+      });
+    }
+
     Future<void> cleanupPartial() async {
+      stallTimer?.cancel();
       try {
         await subscription?.cancel();
       } catch (_) {}
@@ -105,22 +126,27 @@ class UpdateInstaller {
 
     try {
       sink = partial.openWrite();
+      armStallTimer();
       subscription = response.stream.listen(
         (chunk) {
           if (cancellation.isCancelled) return;
+          armStallTimer();
           received += chunk.length;
           sink!.add(chunk);
           onProgress?.call(received, total);
         },
         onError: (Object error, StackTrace stack) {
+          stallTimer?.cancel();
           if (!done.isCompleted) done.completeError(error, stack);
         },
         onDone: () {
+          stallTimer?.cancel();
           if (!done.isCompleted) done.complete();
         },
         cancelOnError: true,
       );
       await Future.any([done.future, cancellation.whenCancelled]);
+      stallTimer?.cancel();
       if (cancellation.isCancelled) {
         await cleanupPartial();
         throw const AppUpdateException('اتلغى تحميل التحديث');
@@ -129,6 +155,8 @@ class UpdateInstaller {
       await sink.close();
       sink = null;
     } on AppUpdateException {
+      // وقوف الاتصال أو الإلغاء: نمسح الجزئي ونقفل الاشتراك قبل ما نرمي.
+      await cleanupPartial();
       rethrow;
     } catch (e) {
       await cleanupPartial();

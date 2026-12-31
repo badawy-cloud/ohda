@@ -113,8 +113,10 @@ class _State extends ConsumerState<ExpensesScreen> {
             ? byStatus
             : b.createdAt.compareTo(a.createdAt);
       });
+    // نفس حساب تقفيل اليوم: بتاريخ المصروف، والمرفوض ما يتحسبش.
     final todayTotal = mine
-        .where((e) => sameDay(e.createdAt, DateTime.now()))
+        .where((e) =>
+            sameDay(e.expenseDate, DateTime.now()) && e.status != 'rejected')
         .fold(0, (s, e) => s + e.amountPiasters);
 
     return ContentWidth(

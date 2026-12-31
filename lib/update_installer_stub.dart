@@ -19,7 +19,7 @@ class DownloadedUpdate {
 
 class UpdateInstaller {
   // يقبل نفس واجهة نسخة IO عشان الاختبارات والتحليل على المنصات غير الأصلية.
-  UpdateInstaller({Object? client});
+  UpdateInstaller({Object? client, Duration? stallTimeout});
 
   Future<DownloadedUpdate> download(
     AppReleaseInfo release, {

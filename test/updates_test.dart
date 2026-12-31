@@ -253,6 +253,32 @@ void main() {
       await expectLater(future, throwsA(isA<AppUpdateException>()));
       await controller.close();
     });
+
+    test('وقوف البيانات أثناء التحميل يفشل ويمسح الجزئي بدل التعليق',
+        () async {
+      final controller = StreamController<List<int>>();
+      final client = MockClient.streaming((request, body) async {
+        return http.StreamedResponse(controller.stream, 200);
+      });
+      final installer = UpdateInstaller(
+        client: client,
+        stallTimeout: const Duration(milliseconds: 100),
+      );
+      final future = installer.download(
+        AppReleaseInfo(
+          version: const AppVersion(0, 3, 0, build: 3),
+          downloadUrl: 'https://example.com/ohda.apk',
+          sha256: 'a' * 64,
+        ),
+        cancellation: DownloadCancellation(),
+      );
+      controller.add(List<int>.filled(128, 1));
+      // مفيش بيانات تانية ولا قفل: لازم المهلة تنهي التحميل بخطأ واضح.
+      await expectLater(future, throwsA(isA<AppUpdateException>()));
+      final updatesDir = Directory('${tempDir.path}/updates');
+      expect(await updatesDir.list().toList(), isEmpty);
+      await controller.close();
+    });
   });
 
   test('حفظ إصدار: حد أدنى أكبر من الإصدار أو إصدار محذوف يترفض',
