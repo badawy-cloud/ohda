@@ -410,12 +410,13 @@ class AppController extends ChangeNotifier {
           break;
       }
     }
-    // طلبات/توصيل اليوم (المبيعات الميدانية) فوق الحركات القديمة
+    // طلبات/توصيل اليوم (المبيعات الميدانية) فوق الحركات القديمة.
+    // syncError وحده لا يستبعد الطلب: رفض تعديل/إلغاء بيرجّع الفاتورة
+    // completed على السيرفر وبيعلّمها بالسبب بس، فهي لسه بيع حقيقي
+    // يدخل التقفيل زي ملخص الرئيسية — المستبعد هو الملغي فعلًا
+    // (ومنهم إنشاء اترفض فاتعلّم cancelled).
     for (final o in orders) {
-      if (o.repId != repId ||
-          !onCairoDay(o.createdAt, day) ||
-          o.isCancelled ||
-          o.syncError != null) {
+      if (o.repId != repId || !onCairoDay(o.createdAt, day) || o.isCancelled) {
         continue;
       }
       sold += o.items.fold(0, (sum, i) => sum + i.baseQuantity);

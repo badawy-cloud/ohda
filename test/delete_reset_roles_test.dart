@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ohda/core/services/providers.dart';
 import 'package:ohda/core/theme/app_theme.dart';
 import 'package:ohda/data/local_db/app_database.dart';
+import 'package:ohda/data/models/orders.dart';
 import 'package:ohda/features/customers/customers_screen.dart';
 import 'package:ohda/models.dart';
 import 'package:ohda/screens.dart' show AdminPage;
@@ -126,6 +127,44 @@ void main() {
     expect(day31['cash_piasters'], 700);
     expect(day30['sold'], 0);
     expect(day30['cash_piasters'], 0);
+  });
+
+  test('dayTotals counts completed order carrying a sync error', () async {
+    final c = await demo(Role.rep);
+    // رفض تعديل/إلغاء في المزامنة بيرجّع الفاتورة completed وبيعلّمها
+    // syncError — لسه بيع على السيرفر، يدخل التقفيل زي الرئيسية.
+    // أما إنشاء اترفض فبيتعلّم cancelled ويخرج من الحساب.
+    CustomerOrder order(String id, String status) => CustomerOrder(
+          id: id,
+          customerId: 'cust-1',
+          repId: 'demo-rep',
+          items: const [
+            OrderItem(
+              productId: 'p1',
+              unitName: 'قطعة',
+              quantity: 3,
+              unitPricePiasters: 1000,
+            ),
+          ],
+          totalPiasters: 3000,
+          paidPiasters: 2000,
+          paymentType: 'partial',
+          oldDebtCollectedPiasters: 500,
+          status: status,
+          createdAt: DateTime.utc(2026, 12, 31, 10),
+          syncError: 'اترفض التعديل',
+        );
+    c.movements = [];
+    c.orders = [order('kept', 'completed'), order('gone', 'cancelled')];
+    c.deliveryOrders = [];
+    c.invoices = [];
+    c.expenses = [];
+    c.loads = [];
+    final totals = c.dayTotals('demo-rep', DateTime(2026, 12, 31));
+    expect(totals['sold'], 3);
+    expect(totals['cash_piasters'], 2500);
+    expect(totals['credit_piasters'], 1000);
+    expect(totals['collected_piasters'], 500);
   });
 
   test('rep cannot delete another rep customer or missing one', () async {
