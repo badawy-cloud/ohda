@@ -333,6 +333,7 @@ class AppController extends ChangeNotifier {
     }
     for (final m in movements) {
       if (m.repId != repId || m.productId != productId) continue;
+      if (m.isSyncRejected) continue;
       if (m.createdAt.isAfter(dayEnd)) continue;
       total += _movementEffect(m);
     }
@@ -2727,6 +2728,9 @@ class AppController extends ChangeNotifier {
     // ونطبّق نفس قواعد السيرفر محليًا قبل أي تغيير متفائل.
     final m = movements.where((x) => x.id == stale.id).firstOrNull;
     if (m == null) return 'الحركة دي مش موجودة — حدّث السجل الأول';
+    if (m.isSyncRejected) {
+      return 'الحركة دي اترفضت في المزامنة وأثرها مش محسوب أصلًا';
+    }
     if (isReversed(m)) return 'الحركة دي ملغاة أصلًا';
     if (m.type == MovementType.reversal) {
       return 'حركة العكس نفسها ما ينفعش تتلغي';

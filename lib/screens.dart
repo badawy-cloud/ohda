@@ -839,6 +839,7 @@ class MovementTile extends StatelessWidget {
     final p = c.productById(m.productId);
     final reversed = c.isReversed(m);
     final canReverse = !reversed &&
+        !m.isSyncRejected &&
         m.type != MovementType.reversal &&
         m.orderId == null &&
         !m.pendingSync &&
@@ -864,6 +865,7 @@ class MovementTile extends StatelessWidget {
           if (m.paymentType == 'cash') 'نقدي',
           if (m.paymentType == 'credit') 'آجل',
           if (m.pendingSync) 'مستنية مزامنة',
+          if (m.isSyncRejected) 'اترفضت في المزامنة — أثرها مش محسوب',
           if (c.isBusy('movement-reverse-${m.id}')) 'جارٍ التأكيد',
           if (reversed) 'ملغاة بحركة عكسية',
         ].join(' • ')),

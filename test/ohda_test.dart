@@ -300,6 +300,22 @@ void main() {
     await c.enterDemoForTest(Role.rep);
     final endToday = DateTime.now().add(const Duration(hours: 1));
     expect(c.balanceAt('demo-rep', 'p1', endToday), 672);
+    // حركة اترفضت في المزامنة أثرها ما يتحسبش في باقي آخر اليوم،
+    // زي الرصيد الحي بالظبط، وما ينفعش تتلغي بحركة عكسية.
+    c.movements = [
+      ...c.movements,
+      Movement(
+        id: 'rejected-return',
+        repId: 'demo-rep',
+        productId: 'p1',
+        type: MovementType.customerReturn,
+        quantity: 10,
+        note: '[اترفضت: اليوم اتقفل]',
+        createdAt: DateTime.now(),
+      ),
+    ];
+    expect(c.balanceAt('demo-rep', 'p1', endToday), 672);
+    expect(await c.reverseMovement(c.movements.last, null), isNotNull);
     final yesterday = DateTime.now().subtract(const Duration(days: 1));
     expect(c.balanceAt('demo-rep', 'p1', yesterday), 0);
   });

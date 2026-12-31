@@ -324,6 +324,9 @@ class Movement {
   });
   int get totalPiastersCalc =>
       totalPiasters ?? (unitPricePiasters ?? 0) * quantity;
+  // حركة اترفضت نهائيًا في المزامنة: باينة في السجل بسببها،
+  // بس أثرها ما يتحسبش في أي رصيد أو إجمالي.
+  bool get isSyncRejected => note?.contains('[اترفضت:') ?? false;
   factory Movement.fromJson(Map<String, dynamic> j) => Movement(
         id: j['id'] as String,
         repId: j['rep_id'] as String,
