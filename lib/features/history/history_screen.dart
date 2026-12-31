@@ -146,15 +146,29 @@ class _State extends ConsumerState<HistoryScreen> {
         ),
       ));
     }
+    // التحصيل المستقل بيتسجل حركة + زيارة بنفس clientOpId؛ الزيارة
+    // ظاهرة فوق بالمبلغ، فالحركة ما تتكررش هنا كـ«تحصيل — 0».
+    final collectedVisitOps = {
+      for (final v in c.routeVisits)
+        if (v.outcome == 'collected' && v.clientOpId != null) v.clientOpId,
+    };
     for (final m in c.movements) {
       if (!mine(m.repId) || !onCairoDay(m.createdAt, day)) continue;
+      if (m.type == MovementType.collection &&
+          m.clientOpId != null &&
+          collectedVisitOps.contains(m.clientOpId)) {
+        continue;
+      }
+      final isCollection = m.type == MovementType.collection;
       entries.add(_Entry(
         m.createdAt,
-        Icons.swap_horiz_outlined,
-        '${m.type.label} — ${c.productById(m.productId)?.name ?? ''} ${fmtQty2(m.quantity)}',
-        m.customerName ?? m.note ?? '',
+        isCollection ? Icons.payments_outlined : Icons.swap_horiz_outlined,
+        isCollection
+            ? 'تحصيل — ${m.customerName ?? ''} • ${fmtMoney2(m.totalPiastersCalc)}'
+            : '${m.type.label} — ${c.productById(m.productId)?.name ?? ''} ${fmtQty2(m.quantity)}',
+        isCollection ? (m.note ?? '') : (m.customerName ?? m.note ?? ''),
         m.pendingSync,
-        kind: 'movements',
+        kind: isCollection ? 'collect' : 'movements',
       ));
     }
     entries.sort((a, b) => b.at.compareTo(a.at));

@@ -155,6 +155,41 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('السجل: التحصيل المستقل ما يتكررش كحركة بصفر', (tester) async {
+    final c = await demo(tester, Role.rep);
+    final repId = c.me!.userId;
+    c.movements = [
+      Movement(
+        id: 'op-1',
+        repId: repId,
+        productId: '',
+        type: MovementType.collection,
+        quantity: 0,
+        totalPiasters: 50000,
+        customerName: 'عميل التحصيل',
+        clientOpId: 'op-1',
+        createdAt: DateTime.now(),
+      ),
+    ];
+    c.routeVisits = [
+      RouteVisit(
+        id: 'local-visit-op-1',
+        customerId: 'c1',
+        customerName: 'عميل التحصيل',
+        repId: repId,
+        outcome: 'collected',
+        note: 'تحصيل 500 ج',
+        clientOpId: 'op-1',
+        createdAt: DateTime.now(),
+      ),
+    ];
+    await tester.pumpWidget(wrap(c, const Scaffold(body: HistoryScreen())));
+    await settle(tester);
+    expect(find.textContaining('تحصيل — عميل التحصيل'), findsOneWidget);
+    expect(find.textContaining('—  0'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('العهدة للمدير: عربيات ومناديب وتحميل عربية بلا أصناف',
       (tester) async {
     final c = await demo(tester, Role.supplier);
