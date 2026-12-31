@@ -2048,11 +2048,14 @@ extension OhdaOps on AppController {
   // ---------- بيانات تجريبية (قطع + قروش) ----------
   void _seedDemoNew() {
     final now = DateTime.now();
-    // زي _seedDemo: بيانات «النهارده» ما تعدّيش نص الليل لليوم اللي قبله.
+    // زي _seedDemo: بيانات «النهارده» بيوم القاهرة ما تعدّيش نص
+    // الليل لليوم اللي قبله مهما كانت منطقة الجهاز.
+    final cairo = cairoNow();
     DateTime todayAgo(Duration ago) {
       final t = now.subtract(ago);
-      final start = DateTime(now.year, now.month, now.day);
-      return t.isBefore(start) ? start : t;
+      if (onCairoDay(t, cairo)) return t;
+      final minutesSinceMidnight = cairo.hour * 60 + cairo.minute;
+      return now.subtract(Duration(minutes: minutesSinceMidnight ~/ 2));
     }
 
     customers = const [
@@ -2219,7 +2222,7 @@ extension OhdaOps on AppController {
           category: ExpenseCategories.fuel,
           amountPiasters: 25000,
           note: 'بنزين خط وسط البلد',
-          expenseDate: now,
+          expenseDate: cairo,
           createdAt: todayAgo(const Duration(hours: 4))),
     ];
     stockAlerts = [

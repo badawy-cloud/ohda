@@ -325,7 +325,7 @@ void main() {
     final c = AppController();
     // المدير يعمل فاتورة المحل ويسندها للمندوب؛ الإلغاء له بس.
     await c.enterDemoForTest(Role.supplier);
-    final today = DateTime.now();
+    final today = cairoNow();
     expect(c.invoicesForDay('demo-rep', today).length, 2);
     final err = await c.submitInvoice(
       repId: 'demo-rep',
