@@ -12,13 +12,15 @@ import '../../core/constants/app_constants.dart';
 import '../../core/services/providers.dart';
 import '../../core/utils/formatters.dart';
 import '../../core/utils/responsive.dart';
-import '../../models.dart' show ClosingStatus, LoadStatus, cairoNow, sameDay;
+import '../../models.dart'
+    show ClosingStatus, LoadStatus, cairoNow, fmtDate, sameDay;
 import '../../screens.dart' show RecordMovementPage;
 import '../../shared_widgets/app_widgets.dart';
 import '../expenses/expenses_screen.dart';
 import '../orders/create_delivery_screen.dart';
 import '../orders/delivery_screen.dart';
 import '../customer_invoice/customer_invoice_screen.dart';
+import '../shop_invoices/shop_invoices_screen.dart';
 
 class HomeScreen extends ConsumerWidget {
   /// تنقّل بين تبويبات الهيكل: 1 عملاء، 2 عهدة، 3 سجل، 4 المزيد
@@ -35,6 +37,16 @@ class HomeScreen extends ConsumerWidget {
         : c.pendingLoadsFor(c.me?.userId ?? '').length;
     // تقفيل النهارده (غير المرجّع) عشان بانر القفل يقول الحالة الصح:
     // المعتمد مش «لحد ما المدير يرجّعه»، هو مقفول خلاص.
+    // فواتير محل المدير أسندها للمندوب ولسه ما اتحصّلتش (أي يوم):
+    // كانت في «المزيد» بس، ولو من إمبارح القسم بيفتح على النهارده
+    // فتختفي — زي طلبات التوصيل المفتوحة بالظبط.
+    final unsettledShopInvoices = !c.isRepRole || c.me == null
+        ? const []
+        : (c.invoices
+            .where((i) =>
+                i.repId == c.me!.userId && i.isUnsettled && i.countsInTotals)
+            .toList()
+          ..sort((a, b) => a.date.compareTo(b.date)));
     final todayClosing = c.me == null
         ? null
         : c.closings
@@ -141,6 +153,29 @@ class HomeScreen extends ConsumerWidget {
                         context,
                         sharedAxisRoute(
                             DeliveryDetailScreen(deliveryId: d.id))),
+                  ),
+                ),
+                const SizedBox(height: 10),
+              ],
+            ],
+            if (unsettledShopInvoices.isNotEmpty) ...[
+              const SectionHeader(title: 'فواتير محل للتحصيل'),
+              for (final inv in unsettledShopInvoices) ...[
+                Card(
+                  color: AppColors.amber.withValues(alpha: 0.07),
+                  child: ListTile(
+                    leading: const Icon(Icons.receipt_outlined,
+                        color: AppColors.amber),
+                    title: Text(inv.shopName,
+                        maxLines: 1, overflow: TextOverflow.ellipsis),
+                    subtitle: Text(
+                        'فاتورة محل من ${fmtDate(inv.date)} — حصّل وسجّل كاش/تحويل/آجل'),
+                    trailing: Text(fmtMoney2(inv.totalPiasters),
+                        style: const TextStyle(fontWeight: FontWeight.w800)),
+                    onTap: () => Navigator.push(
+                        context,
+                        sharedAxisRoute(
+                            ShopInvoicesScreen(c: c, initialDay: inv.date))),
                   ),
                 ),
                 const SizedBox(height: 10),

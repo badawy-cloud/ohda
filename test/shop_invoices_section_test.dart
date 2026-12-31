@@ -207,4 +207,32 @@ void main() {
         findsOneWidget);
     c.dispose();
   });
+
+  testWidgets('initialDay opens on that day so yesterday invoice shows',
+      (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final c = AppController(database: AppDatabase.memory());
+    await tester.runAsync(() => c.enterDemoForTest(Role.rep));
+    final yesterday = cairoNow().subtract(const Duration(days: 1));
+    c.invoices = [
+      Invoice(
+        id: 'yesterday-1',
+        repId: c.me!.userId,
+        shopName: 'محل إمبارح للتحصيل',
+        settlementStatus: 'unsettled',
+        date: yesterday,
+        totalPiasters: 10000,
+        paidPiasters: 0,
+      ),
+    ];
+    tester.view.physicalSize = const Size(700, 2600);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+        wrap(ShopInvoicesScreen(c: c, initialDay: yesterday)));
+    await tester.pumpAndSettle();
+    expect(find.text('محل إمبارح للتحصيل'), findsOneWidget);
+    expect(find.text('تحصيل وتسجيل — كاش/تحويل/آجل'), findsOneWidget);
+    c.dispose();
+  });
 }

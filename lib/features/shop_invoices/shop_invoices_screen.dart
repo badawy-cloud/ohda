@@ -38,7 +38,12 @@ int shopInvoiceSheetCount(Invoice inv) {
 
 class ShopInvoicesScreen extends StatefulWidget {
   final AppController c;
-  const ShopInvoicesScreen({super.key, required this.c});
+
+  /// يوم الفتح (من كارت تحصيل على الرئيسية مثلًا) — من غيره
+  /// بيفتح على النهارده، ففاتورة إمبارح اللي لسه ما اتحصّلتش
+  /// كانت تختفي عن المندوب.
+  final DateTime? initialDay;
+  const ShopInvoicesScreen({super.key, required this.c, this.initialDay});
   @override
   State<ShopInvoicesScreen> createState() => _ShopInvoicesScreenState();
 }
@@ -50,7 +55,7 @@ class _ShopInvoicesScreenState extends State<ShopInvoicesScreen> {
   @override
   void initState() {
     super.initState();
-    final now = cairoNow();
+    final now = widget.initialDay ?? cairoNow();
     day = DateTime(now.year, now.month, now.day);
   }
 
