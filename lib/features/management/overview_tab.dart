@@ -38,7 +38,16 @@ class BusinessOverviewTab extends ConsumerWidget {
         subtitle: 'المندوب بيتابع شغله من تبويباته الأساسية.',
       );
     }
-    final openAlerts = c.stockAlerts.where((a) => a.status == 'open').toList();
+    // التنبيه اللي المدير استلمه (acknowledged) لسه ما اتحلش: كان بيختفي
+    // من القائمة أول ما يدوس «استلمت التنبيه» ومبيعرفش يحلّه بعد كده.
+    final openAlerts = c.stockAlerts
+        .where((a) => a.status == 'open' || a.status == 'acknowledged')
+        .toList()
+      ..sort((a, b) {
+        int rank(String status) => status == 'open' ? 0 : 1;
+        final byStatus = rank(a.status).compareTo(rank(b.status));
+        return byStatus != 0 ? byStatus : b.createdAt.compareTo(a.createdAt);
+      });
     final submittedExpenses =
         c.expenses.where((e) => e.status == 'submitted').toList();
     final sortedExpenses = [...c.expenses]..sort((a, b) {
@@ -263,7 +272,7 @@ class BusinessOverviewTab extends ConsumerWidget {
           if (openAlerts.isEmpty)
             const EmptyView(
                 icon: Icons.notifications_none_outlined,
-                title: 'مفيش تنبيهات مفتوحة',
+                title: 'مفيش تنبيهات نقص لسه ما اتحلتش',
                 subtitle: 'لما مندوب يبلّغ عن نقص هيظهر هنا.')
           else
             for (final a in openAlerts) ...[
@@ -276,23 +285,25 @@ class BusinessOverviewTab extends ConsumerWidget {
                       : '${a.productName} — ${a.message}'),
                   subtitle: Text(
                       '${c.memberName(a.repId)} • المتبقي ${a.quantityLeftPieces} قطعة • ${fmtDateShort(a.createdAt)} ${fmtTime12(a.createdAt)}'
+                      '${a.status == 'acknowledged' ? ' • استلمته ولسه ما اتحلش' : ''}'
                       '${a.pendingSync ? ' • ⏳' : ''}'),
                   trailing: c.isManagerOnly
                       ? Wrap(spacing: 4, children: [
                           if (c.isBusy('stock-alert-${a.id}'))
                             const PendingConfirmationChip(),
-                          BusyIconButton(
-                            busy: c.isBusy('stock-alert-${a.id}'),
-                            tooltip: 'استلمت التنبيه',
-                            icon: const Icon(Icons.visibility_outlined),
-                            onPressed: () async {
-                              final err = await c.setStockAlertStatus(
-                                  a, 'acknowledged');
-                              if (context.mounted && err != null) {
-                                showAppMsg(context, err, error: true);
-                              }
-                            },
-                          ),
+                          if (a.status == 'open')
+                            BusyIconButton(
+                              busy: c.isBusy('stock-alert-${a.id}'),
+                              tooltip: 'استلمت التنبيه',
+                              icon: const Icon(Icons.visibility_outlined),
+                              onPressed: () async {
+                                final err = await c.setStockAlertStatus(
+                                    a, 'acknowledged');
+                                if (context.mounted && err != null) {
+                                  showAppMsg(context, err, error: true);
+                                }
+                              },
+                            ),
                           BusyIconButton(
                             busy: c.isBusy('stock-alert-${a.id}'),
                             tooltip: 'اتحل',

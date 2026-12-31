@@ -9,6 +9,8 @@ import 'package:ohda/core/services/sync_service.dart';
 import 'package:ohda/core/theme/app_theme.dart';
 import 'package:ohda/data/local_db/app_database.dart';
 import 'package:ohda/features/home/app_shell.dart';
+import 'package:ohda/data/models/operations.dart';
+import 'package:ohda/features/management/overview_tab.dart';
 import 'package:ohda/features/management/products_tab.dart';
 import 'package:ohda/data/models/orders.dart';
 import 'package:ohda/models.dart';
@@ -284,6 +286,51 @@ void main() {
     expect(find.text('طلبات توصيل مفتوحة'), findsOneWidget);
     expect(find.text('محل النور'), findsOneWidget);
     expect(find.text('محل اتسلم'), findsNothing);
+    expect(tester.takeException(), isNull);
+    await cleanup(tester, c);
+  });
+
+  testWidgets('acknowledged stock alert stays visible until resolved',
+      (tester) async {
+    final c = await demo(tester, Role.supplier, size: const Size(390, 1600));
+    c.stockAlerts = [
+      StockAlert(
+          id: 'ack-1',
+          repId: 'demo-rep',
+          productId: 'p1',
+          productName: 'صنف مستلم',
+          quantityLeftPieces: 3,
+          status: 'acknowledged',
+          createdAt: DateTime.now()),
+      StockAlert(
+          id: 'done-1',
+          repId: 'demo-rep',
+          productId: 'p2',
+          productName: 'صنف اتحل',
+          quantityLeftPieces: 0,
+          status: 'resolved',
+          createdAt: DateTime.now()),
+    ];
+    await tester.pumpWidget(ProviderScope(
+      overrides: [appControllerProvider.overrideWith((ref) => c)],
+      child: MaterialApp(
+        locale: const Locale('ar'),
+        supportedLocales: const [Locale('ar')],
+        localizationsDelegates: const [
+          GlobalMaterialLocalizations.delegate,
+          GlobalWidgetsLocalizations.delegate,
+          GlobalCupertinoLocalizations.delegate,
+        ],
+        theme: AppTheme.light(),
+        home: const Scaffold(body: BusinessOverviewTab()),
+      ),
+    ));
+    await settle(tester);
+    expect(find.textContaining('صنف مستلم'), findsOneWidget);
+    expect(find.textContaining('استلمته ولسه ما اتحلش'), findsOneWidget);
+    expect(find.textContaining('صنف اتحل'), findsNothing);
+    expect(find.byTooltip('اتحل'), findsOneWidget);
+    expect(find.byTooltip('استلمت التنبيه'), findsNothing);
     expect(tester.takeException(), isNull);
     await cleanup(tester, c);
   });
