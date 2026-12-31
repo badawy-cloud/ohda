@@ -5,6 +5,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ohda/core/services/providers.dart';
+import 'package:ohda/core/services/sync_service.dart';
 import 'package:ohda/core/theme/app_theme.dart';
 import 'package:ohda/data/local_db/app_database.dart';
 import 'package:ohda/features/home/app_shell.dart';
@@ -55,6 +56,18 @@ Future<void> cleanup(WidgetTester tester, AppController c) async {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  testWidgets('sync badge does not claim synced while photos still queue',
+      (tester) async {
+    await tester.pumpWidget(const MaterialApp(
+      home: Scaffold(
+        body: SyncBadge(state: SyncState(pendingImages: 2)),
+      ),
+    ));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('2 صورة بانتظار الرفع'), findsOneWidget);
+    expect(find.text('متزامن'), findsNothing);
+  });
 
   testWidgets('five bottom destinations, one sync badge in app bar',
       (tester) async {

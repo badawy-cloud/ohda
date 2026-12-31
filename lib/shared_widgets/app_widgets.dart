@@ -50,7 +50,15 @@ class SyncBadge extends StatelessWidget {
                         '${state.pendingCount} بانتظار المزامنة',
                         AppColors.amber
                       )
-                    : (Icons.cloud_done_outlined, 'متزامن', AppColors.navy);
+                    // الصور في طابور منفصل: الشارة ما تقولش «متزامن»
+                    // ولسه في صورة فاتورة/مصروف ما اترفعتش.
+                    : state.pendingImages > 0
+                        ? (
+                            Icons.cloud_upload_outlined,
+                            '${state.pendingImages} صورة بانتظار الرفع',
+                            AppColors.amber
+                          )
+                        : (Icons.cloud_done_outlined, 'متزامن', AppColors.navy);
     return Semantics(
       button: onTap != null,
       label: 'حالة المزامنة: $label',
