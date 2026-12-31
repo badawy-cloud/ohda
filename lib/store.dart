@@ -439,6 +439,25 @@ class AppController extends ChangeNotifier {
       }
       credit += d.remainingPiasters;
     }
+    // فواتير المحل المسوّاة تدخل كاش/تحويل/آجل اليوم زي حساب
+    // السيرفر في التقفيل (ohda_closing_summary) — من غيرها شاشة
+    // التقفيل كانت بتطلب من المندوب كاش أقل من اللي المدير شايفه،
+    // وملخص الرئيسية بيحسبها والتقفيل لأ.
+    for (final inv in invoices) {
+      if (inv.repId != repId ||
+          !inv.isSettled ||
+          inv.status == InvoiceStatus.cancelled ||
+          inv.status == InvoiceStatus.rejected ||
+          !sameDay(inv.date, day)) {
+        continue;
+      }
+      if (inv.paidMethod == 'transfer') {
+        transfer += inv.paidPiasters;
+      } else {
+        cash += inv.paidPiasters;
+      }
+      credit += inv.remainingPiasters;
+    }
     final expensesTotal = expenses
         .where((e) =>
             e.repId == repId &&

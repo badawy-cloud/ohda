@@ -18,6 +18,7 @@ void main() {
     final debtBefore = customer.currentDebtPiasters;
     final movementsBefore = c.movements.length;
     final summaryBefore = c.todaySummary(c.me!.userId);
+    final totalsBefore = c.dayTotals(c.me!.userId, cairoNow());
 
     final err = await c.submitInvoice(
       repId: c.me!.userId,
@@ -54,6 +55,15 @@ void main() {
     final summary = c.todaySummary(c.me!.userId);
     expect(summary['collected'], (summaryBefore['collected'] ?? 0) + 10000);
     expect(summary['debt_added'], (summaryBefore['debt_added'] ?? 0) + 20000);
+    // التقفيل بيحسب كاش فاتورة المحل المسوّاة زي السيرفر وملخص
+    // الرئيسية — كان بيطلب من المندوب كاش أقل من اللي المدير شايفه.
+    final totals = c.dayTotals(c.me!.userId, cairoNow());
+    expect(totals['cash_piasters'],
+        (totalsBefore['cash_piasters'] ?? 0) + 10000);
+    expect(totals['closing_cash_piasters'],
+        (totalsBefore['closing_cash_piasters'] ?? 0) + 10000);
+    expect(
+        totals['credit_piasters'], (totalsBefore['credit_piasters'] ?? 0) + 20000);
 
     final again = await c.settleInvoice(settled, 30000, 'cash');
     expect(again, isNotNull, reason: 'التسوية مرة واحدة بس');

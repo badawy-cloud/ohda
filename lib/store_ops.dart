@@ -664,7 +664,11 @@ extension OhdaOps on AppController {
       debtAdded += d.remainingPiasters;
     }
     for (final inv in invoices) {
-      if (!inv.isSettled || inv.status == InvoiceStatus.cancelled) continue;
+      if (!inv.isSettled ||
+          inv.status == InvoiceStatus.cancelled ||
+          inv.status == InvoiceStatus.rejected) {
+        continue;
+      }
       if (!sameDay(inv.date, today)) continue;
       if (!isManager && inv.repId != repId) continue;
       sales += inv.totalPiasters;
