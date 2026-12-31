@@ -143,7 +143,7 @@ void main() {
         totalPiasters: 99900,
         paymentType: 'cash',
         orderId: 'some-order',
-        createdAt: cairoNow(),
+        createdAt: DateTime.now(),
       ),
       ...c.movements,
     ];
@@ -182,7 +182,7 @@ void main() {
         quantity: 0,
         totalPiasters: 12300,
         paymentType: 'transfer',
-        createdAt: cairoNow(),
+        createdAt: DateTime.now(),
       ),
       ...c.movements,
     ];

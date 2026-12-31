@@ -1182,7 +1182,7 @@ extension OhdaOps on AppController {
         customerId: customer.id,
         note: note,
         clientOpId: opId,
-        createdAt: cairoNow(),
+        createdAt: DateTime.now(),
         pendingSync: !demoMode,
       ),
       ...movements,

@@ -2987,7 +2987,7 @@ class AppController extends ChangeNotifier {
                 paidPiasters: paidPiasters,
                 paidMethod: paidPiasters > 0 ? paidMethod : null,
                 settlementStatus: 'settled',
-                settledAt: cairoNow(),
+                settledAt: DateTime.now(),
                 pendingSync: !demoMode)
             : i)
         .toList();
