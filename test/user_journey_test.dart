@@ -10,6 +10,7 @@ import 'package:ohda/features/history/history_screen.dart';
 import 'package:ohda/features/home/app_shell.dart';
 import 'package:ohda/features/orders/order_detail_screen.dart';
 import 'package:ohda/models.dart';
+import 'package:ohda/screens.dart' show ClosingPage;
 import 'package:shared_preferences/shared_preferences.dart';
 
 Widget wrap(AppController c, {Widget home = const AppShell()}) => ProviderScope(
@@ -190,6 +191,36 @@ void main() {
     expect(after['transfer_collected'],
         (before['transfer_collected'] ?? 0) + 12300);
     expect(after['closing_cash'], before['closing_cash']);
+  });
+
+  testWidgets('closing button disables after submit, re-enables if returned',
+      (tester) async {
+    final c = await demo(tester, Role.rep);
+    Future<FilledButton> buttonFor(String label) async {
+      await tester.pumpWidget(wrap(c, home: Scaffold(body: ClosingPage(c: c))));
+      await settle(tester);
+      await tester.scrollUntilVisible(find.text(label), 200);
+      await tester.pump();
+      return tester.widget<FilledButton>(find.ancestor(
+          of: find.text(label), matching: find.byType(FilledButton)));
+    }
+
+    expect(
+        (await buttonFor('اقفل اليومية وابعتها للمورد')).onPressed, isNotNull);
+    await tester.runAsync(() => c.submitClosing(null));
+    expect((await buttonFor('التقفيل اتبعت — بانتظار مراجعة المدير')).onPressed,
+        isNull);
+    c.closings = [
+      c.closings.first.copyWith(status: ClosingStatus.approved),
+      ...c.closings.skip(1),
+    ];
+    expect((await buttonFor('تقفل النهارده معتمد خلاص')).onPressed, isNull);
+    c.closings = [
+      c.closings.first.copyWith(status: ClosingStatus.returned),
+      ...c.closings.skip(1),
+    ];
+    expect(
+        (await buttonFor('اقفل اليومية وابعتها للمورد')).onPressed, isNotNull);
   });
 }
 // journey critical fixes are covered in field_sales_test additions below

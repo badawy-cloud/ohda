@@ -1263,6 +1263,13 @@ class ClosingPage extends StatelessWidget {
     final repId = c.me!.userId;
     final totals = c.dayTotals(repId, cairoNow());
     final mine = c.closings.where((x) => x.repId == repId).toList();
+    // تقفيل النهارده لو اتبعت أو اتعتمد: الزر يتعطّل ويعرض الحالة بدل
+    // ما يفتح حوار ملاحظة وبعدين الإرسال يترفض. المرجّع بس يسمح
+    // بإعادة الإرسال (نفس قاعدة closingSubmittedToday في المتجر).
+    final todayClosing = mine
+        .where((x) =>
+            sameDay(x.date, cairoNow()) && x.status != ClosingStatus.returned)
+        .firstOrNull;
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
@@ -1315,7 +1322,11 @@ class ClosingPage extends StatelessWidget {
                     _row('${e.key.displayCode} • ${e.key.name}',
                         '${fmtQty(e.value)} قطعة'),
                 const SizedBox(height: 8),
-                const Text('إرسال التقفيل يقفل يومك لحد ما المدير يرجّعه.'),
+                Text(todayClosing == null
+                    ? 'إرسال التقفيل يقفل يومك لحد ما المدير يرجّعه.'
+                    : todayClosing.status == ClosingStatus.approved
+                        ? 'تقفل النهارده اتعتمد خلاص — مفيش إرسال تاني النهارده.'
+                        : 'تقفل النهارده اتبعت — اليوم مقفول لحد مراجعة المدير.'),
               ],
             ),
           ),
@@ -1323,40 +1334,47 @@ class ClosingPage extends StatelessWidget {
         const SizedBox(height: 16),
         BusyFilledButton(
           busy: c.isBusyPrefix('closing-submit-'),
-          onPressed: () async {
-            final noteCtrl = TextEditingController();
-            final ok = await showDialog<bool>(
-              context: context,
-              builder: (ctx) => AlertDialog(
-                title: const Text('إقفال اليومية'),
-                content: TextField(
-                  controller: noteCtrl,
-                  decoration: const InputDecoration(
-                      labelText: 'ملاحظة / فروقات (اختياري)'),
-                  maxLines: 3,
-                ),
-                actions: [
-                  TextButton(
-                      onPressed: () => Navigator.pop(ctx, false),
-                      child: const Text('رجوع')),
-                  FilledButton(
-                      onPressed: () => Navigator.pop(ctx, true),
-                      child: const Text('ابعت الإقفال')),
-                ],
-              ),
-            );
-            if (ok != true || !context.mounted) return;
-            final err = await c.submitClosing(
-                noteCtrl.text.trim().isEmpty ? null : noteCtrl.text.trim());
-            if (context.mounted) {
-              showMsg(context, err ?? 'اتبعت الإقفال للمورد',
-                  error: err != null);
-            }
-          },
+          onPressed: todayClosing != null
+              ? null
+              : () async {
+                  final noteCtrl = TextEditingController();
+                  final ok = await showDialog<bool>(
+                    context: context,
+                    builder: (ctx) => AlertDialog(
+                      title: const Text('إقفال اليومية'),
+                      content: TextField(
+                        controller: noteCtrl,
+                        decoration: const InputDecoration(
+                            labelText: 'ملاحظة / فروقات (اختياري)'),
+                        maxLines: 3,
+                      ),
+                      actions: [
+                        TextButton(
+                            onPressed: () => Navigator.pop(ctx, false),
+                            child: const Text('رجوع')),
+                        FilledButton(
+                            onPressed: () => Navigator.pop(ctx, true),
+                            child: const Text('ابعت الإقفال')),
+                      ],
+                    ),
+                  );
+                  if (ok != true || !context.mounted) return;
+                  final err = await c.submitClosing(noteCtrl.text.trim().isEmpty
+                      ? null
+                      : noteCtrl.text.trim());
+                  if (context.mounted) {
+                    showMsg(context, err ?? 'اتبعت الإقفال للمورد',
+                        error: err != null);
+                  }
+                },
           icon: const Icon(Icons.fact_check_outlined),
           label: Text(c.isBusyPrefix('closing-submit-')
               ? 'جارٍ التأكيد…'
-              : 'اقفل اليومية وابعتها للمورد'),
+              : todayClosing == null
+                  ? 'اقفل اليومية وابعتها للمورد'
+                  : todayClosing.status == ClosingStatus.approved
+                      ? 'تقفل النهارده معتمد خلاص'
+                      : 'التقفيل اتبعت — بانتظار مراجعة المدير'),
         ),
         const SectionTitle('إقفالاتي اللي فاتت'),
         if (mine.isEmpty)
