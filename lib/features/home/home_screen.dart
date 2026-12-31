@@ -12,7 +12,7 @@ import '../../core/constants/app_constants.dart';
 import '../../core/services/providers.dart';
 import '../../core/utils/formatters.dart';
 import '../../core/utils/responsive.dart';
-import '../../models.dart' show LoadStatus;
+import '../../models.dart' show ClosingStatus, LoadStatus, cairoNow, sameDay;
 import '../../screens.dart' show RecordMovementPage;
 import '../../shared_widgets/app_widgets.dart';
 import '../expenses/expenses_screen.dart';
@@ -33,6 +33,16 @@ class HomeScreen extends ConsumerWidget {
     final pendingLoads = c.isManager
         ? c.loads.where((l) => l.status == LoadStatus.pending).length
         : c.pendingLoadsFor(c.me?.userId ?? '').length;
+    // تقفيل النهارده (غير المرجّع) عشان بانر القفل يقول الحالة الصح:
+    // المعتمد مش «لحد ما المدير يرجّعه»، هو مقفول خلاص.
+    final todayClosing = c.me == null
+        ? null
+        : c.closings
+            .where((x) =>
+                x.repId == c.me!.userId &&
+                sameDay(x.date, cairoNow()) &&
+                x.status != ClosingStatus.returned)
+            .firstOrNull;
 
     return ContentWidth(
       child: RefreshIndicator(
@@ -72,17 +82,20 @@ class HomeScreen extends ConsumerWidget {
                 ),
               ),
             ],
-            if (c.me != null && c.closingSubmittedToday(c.me!.userId)) ...[
+            if (todayClosing != null) ...[
               const SizedBox(height: 12),
-              const Card(
+              Card(
                 child: Padding(
-                  padding: EdgeInsets.all(14),
+                  padding: const EdgeInsets.all(14),
                   child: Row(children: [
-                    Icon(Icons.lock_clock_outlined, color: AppColors.amber),
-                    SizedBox(width: 10),
+                    const Icon(Icons.lock_clock_outlined,
+                        color: AppColors.amber),
+                    const SizedBox(width: 10),
                     Expanded(
-                        child: Text(
-                            'تقفل النهارده اتبعت — اليوم مقفول لحد ما المدير يرجّعه.')),
+                        child: Text(todayClosing.status ==
+                                ClosingStatus.approved
+                            ? 'تقفل النهارده اتعتمد — اليوم مقفول خلاص.'
+                            : 'تقفل النهارده اتبعت — اليوم مقفول لحد مراجعة المدير.')),
                   ]),
                 ),
               ),

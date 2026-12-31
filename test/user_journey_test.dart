@@ -227,5 +227,25 @@ void main() {
     expect(
         (await buttonFor('اقفل اليومية وابعتها للمورد')).onPressed, isNotNull);
   });
+
+  testWidgets('home day-locked banner wording follows closing status',
+      (tester) async {
+    final c = await demo(tester, Role.rep);
+    tester.view.physicalSize = const Size(412, 2600);
+    await tester.runAsync(() => c.submitClosing(null));
+    await tester.pumpWidget(wrap(c));
+    await settle(tester);
+    expect(find.text('تقفل النهارده اتبعت — اليوم مقفول لحد مراجعة المدير.'),
+        findsOneWidget);
+    c.closings = [
+      c.closings.first.copyWith(status: ClosingStatus.approved),
+      ...c.closings.skip(1),
+    ];
+    await tester.pumpWidget(wrap(c));
+    await settle(tester);
+    expect(
+        find.text('تقفل النهارده اتعتمد — اليوم مقفول خلاص.'), findsOneWidget);
+    expect(find.textContaining('لحد ما المدير يرجّعه'), findsNothing);
+  });
 }
 // journey critical fixes are covered in field_sales_test additions below
