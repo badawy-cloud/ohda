@@ -44,8 +44,7 @@ class AppVersion implements Comparable<AppVersion> {
 
   factory AppVersion.parse(String raw, {int? buildOverride}) {
     // رقم إصدار مكتوب بأرقام عربية/فارسية (٠.٤.٤+٩) يتقرأ زي العادي.
-    final value =
-        normalizeArabicDigits(raw).replaceFirst(RegExp(r'^[vV]'), '');
+    final value = normalizeArabicDigits(raw).replaceFirst(RegExp(r'^[vV]'), '');
     if (value.isEmpty) {
       throw const AppUpdateException('رقم الإصدار فاضي');
     }
@@ -305,7 +304,8 @@ class AppReleaseInfo {
       published:
           json.containsKey('published') ? asBool(json['published']) : true,
       publishedAt: DateTime.tryParse(
-          pick(['published_at', 'created_at'])?.toString() ?? ''),
+              pick(['published_at', 'created_at'])?.toString() ?? '')
+          ?.toLocal(),
       source: source,
     );
   }
@@ -513,7 +513,8 @@ String patchErrorMessage(Object error) {
     final reason = switch (error.reason) {
       UpdateFailureReason.noUpdate => 'لا يوجد تحديث سريع جديد',
       UpdateFailureReason.downloadFailed => 'تنزيل التحديث السريع فشل',
-      UpdateFailureReason.installFailed => 'تجهيز التحديث السريع على الجهاز فشل',
+      UpdateFailureReason.installFailed =>
+        'تجهيز التحديث السريع على الجهاز فشل',
       UpdateFailureReason.unknown => 'سبب غير معروف في التحديث السريع',
     };
     final detail = error.message.trim();

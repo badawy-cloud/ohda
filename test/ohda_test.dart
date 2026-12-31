@@ -7,6 +7,24 @@ import 'package:shared_preferences/shared_preferences.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
+  test('وقت السيرفر UTC يتعرض بتوقيت الجهاز مش متأخر ساعتين', () {
+    // السيرفر بيبعت timestamptz بـ +00:00؛ من غير toLocal كانت
+    // الشاشات بتعرض حقول UTC نفسها (متأخرة عن القاهرة ساعتين،
+    // وبعد نص الليل بتاريخ امبارح) رغم إن الإجماليات صح.
+    const raw = '2026-12-31T22:30:00+00:00';
+    final m =
+        Movement.fromJson({'id': 'm1', 'rep_id': 'r1', 'created_at': raw});
+    final local = DateTime.parse(raw).toLocal();
+    expect(m.createdAt.isUtc, isFalse);
+    expect(m.createdAt, local);
+    expect(m.createdAt.toUtc(), DateTime.parse(raw));
+    expect(fmtTime(m.createdAt), fmtTime(local));
+    expect(fmtDate(m.createdAt), fmtDate(local));
+    // رايح جاي من الكاش المحلي: نفس اللحظة ونفس العرض.
+    final back = Movement.fromJson(m.toJson());
+    expect(back.createdAt, m.createdAt);
+  });
+
   test('تنسيق الكميات', () {
     expect(fmtQty(12), '12');
     expect(fmtQty(12.5), '12.5');
@@ -203,8 +221,8 @@ void main() {
     final after = c.dayTotals('demo-rep', cairoNow());
     // بيع m1: 288 قطعة كاش × 500 قرش — يتشال من المباع والكاش والتقفيل.
     expect(after['sold'], (before['sold'] as num) - 288);
-    expect(after['cash_piasters'],
-        (before['cash_piasters'] as num) - 288 * 500);
+    expect(
+        after['cash_piasters'], (before['cash_piasters'] as num) - 288 * 500);
     expect(after['closing_cash_piasters'],
         (before['closing_cash_piasters'] as num) - 288 * 500);
   });
@@ -394,24 +412,20 @@ void main() {
     await c.enterDemoForTest(Role.rep);
     // عميل مسند لمندوب تاني (c4) زيارته تترفض زي السيرفر.
     final other = c.customerById('c4')!;
-    expect(
-        await c.recordNoPurchase(customer: other, reason: 'المحل مقفول'),
+    expect(await c.recordNoPurchase(customer: other, reason: 'المحل مقفول'),
         isNotNull);
     // وعميله هو بتتسجل عادي.
     final mine = c.customerById('c1')!;
-    expect(
-        await c.recordNoPurchase(customer: mine, reason: 'المحل مقفول'),
+    expect(await c.recordNoPurchase(customer: mine, reason: 'المحل مقفول'),
         isNull);
     // نوع مصروف مش معروف يترفض، والصح يعدّي.
-    expect(
-        await c.submitExpense(category: 'coffee', amountPiasters: 1000),
+    expect(await c.submitExpense(category: 'coffee', amountPiasters: 1000),
         isNotNull);
-    expect(await c.submitExpense(category: 'fuel', amountPiasters: 1000),
-        isNull);
+    expect(
+        await c.submitExpense(category: 'fuel', amountPiasters: 1000), isNull);
     // كمية متبقية سالبة تترفض، وصنف مش موجود يترفض.
     final water = c.productById('p1')!;
-    expect(
-        await c.createStockAlert(product: water, quantityLeftPieces: -1),
+    expect(await c.createStockAlert(product: water, quantityLeftPieces: -1),
         isNotNull);
     expect(
         await c.createStockAlert(

@@ -1242,7 +1242,6 @@ class AppController extends ChangeNotifier {
     }
   }
 
-
   /// مسح حالة الحساب من الذاكرة والكاش: خروج يدوي أو انتهاء جلسة
   /// أو دخول حساب تاني على نفس الجهاز — بيانات الحساب اللي قبله
   /// (عملاء وديون وأسعار) ما تفضلش ولا تظهر للي بعده.
@@ -1672,8 +1671,10 @@ class AppController extends ChangeNotifier {
         .where((i) => i.customerId == customerId)
         .expand((i) => [i.id, i.clientOpId])
         .toSet();
-    final orderIds =
-        orders.where((o) => o.customerId == customerId).map((o) => o.id).toSet();
+    final orderIds = orders
+        .where((o) => o.customerId == customerId)
+        .map((o) => o.id)
+        .toSet();
     final deliveryIds = deliveryOrders
         .where((d) => d.customerId == customerId)
         .map((d) => d.id)
@@ -1694,8 +1695,7 @@ class AppController extends ChangeNotifier {
     }
     // نفس قاعدة السيرفر محليًا: المدير/السوبر أي عميل، المندوب
     // المسند له بس — بدل ما الحذف يروح ويرجع مرفوض برسالة خام.
-    if (!isManager &&
-        !(isRepRole && current.assignedRepId == me?.userId)) {
+    if (!isManager && !(isRepRole && current.assignedRepId == me?.userId)) {
       return 'مفيش صلاحية تمسح العميل ده';
     }
     if (current.pendingSync || _hasPendingForCustomer(customerId)) {
@@ -2106,7 +2106,8 @@ class AppController extends ChangeNotifier {
       final map = Map<String, dynamic>.from(res as Map);
       return (
         code: (map['invite_code'] ?? map['code'])?.toString(),
-        expiresAt: DateTime.tryParse(map['expires_at']?.toString() ?? ''),
+        expiresAt:
+            DateTime.tryParse(map['expires_at']?.toString() ?? '')?.toLocal(),
         error: null
       );
     } on PostgrestException catch (e) {
@@ -2647,8 +2648,7 @@ class AppController extends ChangeNotifier {
         movements.length < 500) {
       var soldNet = 0;
       final reversedIds = movements
-          .where(
-              (m) => m.type == MovementType.reversal && m.reversesId != null)
+          .where((m) => m.type == MovementType.reversal && m.reversesId != null)
           .map((m) => m.reversesId!)
           .toSet();
       for (final m in movements) {

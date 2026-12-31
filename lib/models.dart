@@ -267,9 +267,11 @@ class LoadOrder {
             .map((e) => LoadItem.fromJson(Map<String, dynamic>.from(e as Map)))
             .toList(),
         note: j['note'] as String?,
-        createdAt: DateTime.tryParse(j['created_at'] as String? ?? '') ??
-            DateTime.now(),
-        confirmedAt: DateTime.tryParse(j['confirmed_at'] as String? ?? ''),
+        createdAt:
+            DateTime.tryParse(j['created_at'] as String? ?? '')?.toLocal() ??
+                DateTime.now(),
+        confirmedAt:
+            DateTime.tryParse(j['confirmed_at'] as String? ?? '')?.toLocal(),
       );
   Map<String, dynamic> toJson() => {
         'id': id,
@@ -344,8 +346,9 @@ class Movement {
         orderId: j['order_id'] as String?,
         customerId: j['customer_id'] as String?,
         deliveryOrderId: j['delivery_order_id'] as String?,
-        createdAt: DateTime.tryParse(j['created_at'] as String? ?? '') ??
-            DateTime.now(),
+        createdAt:
+            DateTime.tryParse(j['created_at'] as String? ?? '')?.toLocal() ??
+                DateTime.now(),
         pendingSync: j['pending_sync'] as bool? ?? false,
       );
   Map<String, dynamic> toJson() => {
@@ -573,7 +576,8 @@ class Invoice {
             .toList(),
         settlementStatus: j['settlement_status'] as String? ?? 'legacy',
         paidMethod: j['paid_method'] as String?,
-        settledAt: DateTime.tryParse(j['settled_at'] as String? ?? ''),
+        settledAt:
+            DateTime.tryParse(j['settled_at'] as String? ?? '')?.toLocal(),
         date: DateTime.tryParse(j['invoice_date'] as String? ?? '') ??
             DateTime.now(),
         invoiceNumber: j['invoice_number'] as String?,

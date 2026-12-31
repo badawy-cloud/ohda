@@ -13,7 +13,7 @@ import 'catalog.dart';
 const maxDeliveryUnitPricePiasters = 100000000; // 1,000,000 ج
 
 DateTime _t(Object? v) =>
-    DateTime.tryParse(v?.toString() ?? '') ?? DateTime.now();
+    DateTime.tryParse(v?.toString() ?? '')?.toLocal() ?? DateTime.now();
 int _p(Map<String, dynamic> j, String piastersKey, [String? _]) =>
     (j[piastersKey] as num?)?.toInt() ?? 0;
 
@@ -323,7 +323,8 @@ class DeliveryOrder {
         note: j['note'] as String?,
         clientOpId: j['client_op_id'] as String?,
         createdAt: _t(j['created_at']),
-        deliveredAt: DateTime.tryParse(j['delivered_at']?.toString() ?? ''),
+        deliveredAt:
+            DateTime.tryParse(j['delivered_at']?.toString() ?? '')?.toLocal(),
         pendingSync: j['pending_sync'] as bool? ?? false,
         conflictError: j['conflict_error'] as String?,
       );

@@ -3,7 +3,7 @@
 library;
 
 DateTime _t(Object? v) =>
-    DateTime.tryParse(v?.toString() ?? '') ?? DateTime.now();
+    DateTime.tryParse(v?.toString() ?? '')?.toLocal() ?? DateTime.now();
 int _p(Map<String, dynamic> j, String piastersKey, [String? _]) =>
     (j[piastersKey] as num?)?.toInt() ?? 0;
 

@@ -54,8 +54,9 @@ class SyncOp {
         clientOpId: j['client_op_id']?.toString() ?? '',
         type: j['type']?.toString() ?? '',
         payload: Map<String, dynamic>.from(j['payload'] as Map? ?? const {}),
-        createdAt: DateTime.tryParse(j['created_at']?.toString() ?? '') ??
-            DateTime.now(),
+        createdAt:
+            DateTime.tryParse(j['created_at']?.toString() ?? '')?.toLocal() ??
+                DateTime.now(),
         seq: (j['seq'] as num?)?.toInt() ?? 0,
         attempts: (j['attempts'] as num?)?.toInt() ?? 0,
         lastError: j['last_error'] as String?,
