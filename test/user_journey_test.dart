@@ -196,11 +196,13 @@ void main() {
   testWidgets('closing button disables after submit, re-enables if returned',
       (tester) async {
     final c = await demo(tester, Role.rep);
+    // شاشة طويلة عشان زر الإقفال تحت كارت الإجماليات يتبني من غير
+    // تمرير (التمرير في الاختبار كان هشًّا على CI).
+    tester.view.physicalSize = const Size(412, 2600);
     Future<FilledButton> buttonFor(String label) async {
       await tester.pumpWidget(wrap(c, home: Scaffold(body: ClosingPage(c: c))));
       await settle(tester);
-      await tester.scrollUntilVisible(find.text(label), 200);
-      await tester.pump();
+      expect(find.text(label), findsOneWidget);
       return tester.widget<FilledButton>(find.ancestor(
           of: find.text(label), matching: find.byType(FilledButton)));
     }
