@@ -207,6 +207,7 @@ class AppController extends ChangeNotifier {
 
   SupabaseClient? _sb;
   RealtimeChannel? _channel;
+  String? _channelBizId;
   Timer? _reloadTimer;
 
   bool get isSupplier => me?.role == Role.supplier;
@@ -1250,6 +1251,7 @@ class AppController extends ChangeNotifier {
       await prefs.remove('ohda_last_customer_id');
       await prefs.remove('ohda_last_product_id');
     }());
+    _unsubscribeRealtime();
     unawaited(db.deleteCache(CacheKeys.session));
     unawaited(db.deleteCache(CacheKeys.snapshot));
     unawaited(db.deleteCache(CacheKeys.customers));
@@ -1271,8 +1273,7 @@ class AppController extends ChangeNotifier {
       // أي حساب يدخل بعده على نفس الجهاز.
       sync.setCurrentOwner(null);
       if (!demoMode) await _sb?.auth.signOut();
-      _channel?.unsubscribe();
-      _channel = null;
+      _unsubscribeRealtime();
       _reloadTimer?.cancel();
       _syncReloadTimer?.cancel();
       demoMode = false;
@@ -1923,8 +1924,25 @@ class AppController extends ChangeNotifier {
     );
   }
 
+  /// القناة مربوطة بنشاط واحد: لو النشاط اتغير (حساب تاني على نفس
+  /// الجهاز أو جلسة انتهت ودخل حساب جديد) لازم فك القديمة واشتراك
+  /// جديد، وإلا الحساب الجديد ما توصلهوش تحديثات لحظية خالص.
+  static bool realtimeNeedsResubscribe(String? currentBizId, String bizId) =>
+      currentBizId != bizId;
+
+  void _unsubscribeRealtime() {
+    _channel?.unsubscribe();
+    _channel = null;
+    _channelBizId = null;
+    _reloadTimer?.cancel();
+  }
+
   void _subscribeRealtime(String bizId) {
-    if (_channel != null) return;
+    if (_channel != null && !realtimeNeedsResubscribe(_channelBizId, bizId)) {
+      return;
+    }
+    _unsubscribeRealtime();
+    _channelBizId = bizId;
     _channel = _sb!.channel('ohda-$bizId');
     for (final table in [
       'loads',
