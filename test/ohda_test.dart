@@ -193,6 +193,22 @@ void main() {
     expect(c.isReversed(sale), isTrue);
   });
 
+  test('الحركة الملغاة ما تدخلش إجماليات اليوم والتقفيل', () async {
+    SharedPreferences.setMockInitialValues({});
+    final c = AppController();
+    await c.enterDemoForTest(Role.rep);
+    final before = c.dayTotals('demo-rep', DateTime.now());
+    final sale = c.movements.firstWhere((m) => m.id == 'm1');
+    await c.reverseMovement(sale, null);
+    final after = c.dayTotals('demo-rep', DateTime.now());
+    // بيع m1: 288 قطعة كاش × 500 قرش — يتشال من المباع والكاش والتقفيل.
+    expect(after['sold'], (before['sold'] as num) - 288);
+    expect(after['cash_piasters'],
+        (before['cash_piasters'] as num) - 288 * 500);
+    expect(after['closing_cash_piasters'],
+        (before['closing_cash_piasters'] as num) - 288 * 500);
+  });
+
   test('إلغاء الحركة يرفض النسخة القديمة والحالات الممنوعة محليًا', () async {
     SharedPreferences.setMockInitialValues({});
     final c = AppController();

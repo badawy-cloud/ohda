@@ -370,8 +370,15 @@ class AppController extends ChangeNotifier {
         loaded += l.totalQty;
       }
     }
+    // الحركة الملغاة بحركة عكسية ما تدخلش إجماليات اليوم، زي
+    // ملخص الرئيسية — وإلا التقفيل يطلب كاش المندوب ما عادش معاه.
+    final reversedIds = movements
+        .where((m) => m.type == MovementType.reversal && m.reversesId != null)
+        .map((m) => m.reversesId!)
+        .toSet();
     for (final m in movements) {
       if (m.repId != repId || !sameDay(m.createdAt, day)) continue;
+      if (reversedIds.contains(m.id)) continue;
       if (m.note?.contains('[اترفضت:') ?? false) continue;
       // حركات مولّدة من طلب/توصيل تُحسب من الطلب نفسه — لا ازدواج
       if (m.orderId != null || m.deliveryOrderId != null) continue;
@@ -2619,8 +2626,14 @@ class AppController extends ChangeNotifier {
         !isManager &&
         movements.length < 500) {
       var soldNet = 0;
+      final reversedIds = movements
+          .where(
+              (m) => m.type == MovementType.reversal && m.reversesId != null)
+          .map((m) => m.reversesId!)
+          .toSet();
       for (final m in movements) {
         if (m.repId != repId || m.productId != product.id) continue;
+        if (reversedIds.contains(m.id)) continue;
         if (m.note?.contains('[اترفضت:') ?? false) continue;
         if (m.type == MovementType.sale) soldNet += m.quantity;
         if (m.type == MovementType.customerReturn) soldNet -= m.quantity;
