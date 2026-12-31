@@ -1000,12 +1000,15 @@ class AppController extends ChangeNotifier {
           salePricePiasters: 1000),
     ];
     final now = DateTime.now();
-    // بيانات التجربة كلها «النهارده» حتى لو اتفتحت بعد نص الليل بقليل،
-    // وإلا أرقام اليومية تختفي لأن الحركات وقعت في اليوم اللي قبله.
+    // بيانات التجربة كلها «النهارده» بيوم القاهرة حتى لو اتفتحت
+    // بعد نص الليل بقليل أو منطقة الجهاز مختلفة، وإلا أرقام
+    // اليومية تختفي لأن الحركات وقعت في اليوم اللي قبله.
+    final cairo = cairoNow();
     DateTime todayAgo(Duration ago) {
       final t = now.subtract(ago);
-      final start = DateTime(now.year, now.month, now.day);
-      return t.isBefore(start) ? start : t;
+      if (onCairoDay(t, cairo)) return t;
+      final minutesSinceMidnight = cairo.hour * 60 + cairo.minute;
+      return now.subtract(Duration(minutes: minutesSinceMidnight ~/ 2));
     }
 
     loads = [
@@ -1093,7 +1096,7 @@ class AppController extends ChangeNotifier {
         id: 'inv1',
         repId: 'demo-rep',
         shopName: 'سوبر ماركت السلام',
-        date: now,
+        date: cairo,
         invoiceNumber: '1042',
         totalPiasters: 114000,
         paidPiasters: 114000,
@@ -1104,7 +1107,7 @@ class AppController extends ChangeNotifier {
         id: 'inv2',
         repId: 'demo-rep',
         shopName: 'كشك الحاج علي',
-        date: now,
+        date: cairo,
         invoiceNumber: '1043',
         totalPiasters: 192000,
         paidPiasters: 50000,
