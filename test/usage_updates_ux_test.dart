@@ -91,6 +91,13 @@ void main() {
     expect(LauncherService.dialNumber('١٠١٢٣٤٥٦٧٨'), '01012345678');
     expect(LauncherService.dialNumber('+201012345678'), '+201012345678');
     expect(LauncherService.dialNumber('00201012345678'), '01012345678');
+    // كود الدولة وبعده صفر البداية (+20 010… / 0020 010…) نفس الرقم:
+    // مفتاح تكرار واحد، وواتساب والاتصال على الرقم الصح
+    expect(normalizePhoneKey('+20 01012345678'), '01012345678');
+    expect(normalizePhoneKey('0020 01012345678'), '01012345678');
+    expect(normalizePhoneKey('+٢٠ ٠١٠١٢٣٤٥٦٧٨'), '01012345678');
+    expect(LauncherService.whatsAppNumber('+20 01012345678'), '201012345678');
+    expect(LauncherService.dialNumber('+20 01012345678'), '01012345678');
     // تنبيه تكرار العميل بيقارن الاسم بالتطبيع: همزات وة/ه ومسافات
     expect(normalizeArabicSearch('احمد  ابراهيم'),
         normalizeArabicSearch('أحمد إبراهيم'));

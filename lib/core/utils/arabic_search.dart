@@ -146,9 +146,17 @@ String normalizePhoneDigits(String phone) =>
 String normalizePhoneKey(String phone) {
   var digits = normalizePhoneDigits(phone).replaceAll('+', '');
   if (digits.startsWith('0020')) {
-    digits = '0${digits.substring(4)}';
-  } else if (digits.startsWith('20') && digits.length == 12) {
-    digits = '0${digits.substring(2)}';
+    var rest = digits.substring(4);
+    // صفر البداية ما بيتحطش بعد كود الدولة: ‎0020 010…‎ = ‎010…‎
+    if (rest.startsWith('0')) rest = rest.substring(1);
+    digits = '0$rest';
+  } else if (digits.startsWith('20') &&
+      (digits.length == 12 || digits.length == 13)) {
+    var rest = digits.substring(2);
+    // ‎+20 010…‎ بصفر بداية زايد نفس الرقم المحلي ‎010…‎، من غير
+    // شيله كان واتساب يفتح على رقم غلط والتكرار ما يتكشفش.
+    if (rest.startsWith('0')) rest = rest.substring(1);
+    digits = '0$rest';
   } else if (digits.length == 10 && digits.startsWith('1')) {
     // موبايل مصري اتكتب من غير صفر البداية: 1012345678 = 01012345678
     digits = '0$digits';

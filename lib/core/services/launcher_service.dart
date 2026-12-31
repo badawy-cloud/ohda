@@ -23,7 +23,14 @@ abstract final class LauncherService {
   /// بدل ما يتصل برقم ناقص.
   static String dialNumber(String phone) {
     final d = _digits(phone);
-    return d.startsWith('+') ? d : normalizePhoneKey(phone);
+    if (!d.startsWith('+')) return normalizePhoneKey(phone);
+    // ‎+20 010…‎ بصفر بداية زايد بعد كود الدولة ما بيتصلش؛ يرجع
+    // محلي ‎010…‎ بدل الرقم الغلط.
+    final bare = d.substring(1);
+    if (bare.startsWith('200') && bare.length == 13) {
+      return normalizePhoneKey(phone);
+    }
+    return d;
   }
 
   static Future<bool> call(String phone) =>
