@@ -1222,6 +1222,8 @@ class AppController extends ChangeNotifier {
   /// طابور المزامنة المعلّق ما بيتمسحش: بيضل لصاحبه بس.
   void _clearAccountState() {
     _cacheSnapshotTimer?.cancel();
+    _syncReloadTimer?.cancel();
+    NotificationService.instance.clearRegistrar();
     isSuperAdmin = false;
     canCreateBusiness = false;
     pendingRepInvites = [];

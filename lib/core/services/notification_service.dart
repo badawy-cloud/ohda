@@ -189,6 +189,17 @@ class NotificationService {
     unawaited(_register());
   }
 
+  bool get hasRegistrar => _registrar != null;
+
+  /// فك ربط التوكن عند الخروج/انتهاء الجلسة/تبديل الحساب: تجديد
+  /// التوكن وانت بره الحساب كان بيبعت RPC من غير جلسة فيترفض،
+  /// وضغطة إشعار معلّقة من الحساب اللي قبله كانت ممكن تفتح تحت
+  /// الحساب اللي بعده على نفس الجهاز.
+  void clearRegistrar() {
+    _registrar = null;
+    pendingTarget = null;
+  }
+
   Future<void> _register() async {
     final token = _token;
     final registrar = _registrar;
