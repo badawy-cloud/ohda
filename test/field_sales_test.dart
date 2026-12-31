@@ -828,7 +828,7 @@ void main() {
 
     test('إرسال التقفيل يقفل اليوم والمصاريف من الكاش', () async {
       final c = await demo(Role.rep);
-      final totals = c.dayTotals('demo-rep', DateTime.now());
+      final totals = c.dayTotals('demo-rep', cairoNow());
       expect(totals['closing_cash_piasters'],
           (totals['cash_piasters'] as int) - 25000);
       expect(await c.submitClosing(null), isNull);

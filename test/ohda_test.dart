@@ -197,10 +197,10 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     final c = AppController();
     await c.enterDemoForTest(Role.rep);
-    final before = c.dayTotals('demo-rep', DateTime.now());
+    final before = c.dayTotals('demo-rep', cairoNow());
     final sale = c.movements.firstWhere((m) => m.id == 'm1');
     await c.reverseMovement(sale, null);
-    final after = c.dayTotals('demo-rep', DateTime.now());
+    final after = c.dayTotals('demo-rep', cairoNow());
     // بيع m1: 288 قطعة كاش × 500 قرش — يتشال من المباع والكاش والتقفيل.
     expect(after['sold'], (before['sold'] as num) - 288);
     expect(after['cash_piasters'],
@@ -346,7 +346,7 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     final c = AppController();
     await c.enterDemoForTest(Role.rep);
-    final totals = c.dayTotals('demo-rep', DateTime.now());
+    final totals = c.dayTotals('demo-rep', cairoNow());
     // حركات قديمة + طلب ميداني، بلا ازدواج؛ فلوس قروش
     expect(totals['sold'], 288 + 96 + 240 + 120);
     expect(totals['cash_piasters'], 288 * 500 + 240 * 800 + 47500);

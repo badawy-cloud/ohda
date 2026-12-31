@@ -501,6 +501,14 @@ DateTime cairoNow() => cairoWall(DateTime.now());
 bool sameCairoDay(DateTime a, DateTime b) =>
     sameDay(cairoWall(a), cairoWall(b));
 
+/// هل اللحظة الحقيقية دي وقعت في يوم العمل القاهري [cairoDay]
+/// (تاريخ بحقول ساعة حائط القاهرة زي cairoNow() أو يوم مختار)؟
+/// إجماليات اليوم والسجل بياخدوا اليوم بالمعنى ده، فالحركات
+/// والطلبات بتتحسب بيوم القاهرة مهما كانت منطقة الجهاز — زي
+/// ملخص الرئيسية وتقفيل السيرفر، مش بيوم الجهاز.
+bool onCairoDay(DateTime instant, DateTime cairoDay) =>
+    sameDay(cairoWall(instant), cairoDay);
+
 enum InvoiceStatus { pending, approved, rejected, cancelled }
 
 extension InvoiceStatusX on InvoiceStatus {

@@ -357,7 +357,8 @@ class AppController extends ChangeNotifier {
       .toList()
     ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
 
-  /// إجماليات اليوم: كميات بالقطعة وفلوس قروش.
+  /// إجماليات يوم عمل قاهري [day] (حقوله تاريخ القاهرة):
+  /// كميات بالقطعة وفلوس قروش.
   /// كاش التقفيل = المحصّل − المصاريف.
   Map<String, num> dayTotals(String repId, DateTime day) {
     var loaded = 0, sold = 0, custRet = 0, supRet = 0, damaged = 0;
@@ -366,7 +367,7 @@ class AppController extends ChangeNotifier {
       if (l.repId == repId &&
           l.status == LoadStatus.confirmed &&
           l.confirmedAt != null &&
-          sameDay(l.confirmedAt!, day)) {
+          onCairoDay(l.confirmedAt!, day)) {
         loaded += l.totalQty;
       }
     }
@@ -377,7 +378,7 @@ class AppController extends ChangeNotifier {
         .map((m) => m.reversesId!)
         .toSet();
     for (final m in movements) {
-      if (m.repId != repId || !sameDay(m.createdAt, day)) continue;
+      if (m.repId != repId || !onCairoDay(m.createdAt, day)) continue;
       if (reversedIds.contains(m.id)) continue;
       if (m.note?.contains('[اترفضت:') ?? false) continue;
       // حركات مولّدة من طلب/توصيل تُحسب من الطلب نفسه — لا ازدواج
@@ -412,7 +413,7 @@ class AppController extends ChangeNotifier {
     // طلبات/توصيل اليوم (المبيعات الميدانية) فوق الحركات القديمة
     for (final o in orders) {
       if (o.repId != repId ||
-          !sameDay(o.createdAt, day) ||
+          !onCairoDay(o.createdAt, day) ||
           o.isCancelled ||
           o.syncError != null) {
         continue;
@@ -429,7 +430,7 @@ class AppController extends ChangeNotifier {
     for (final d in deliveryOrders) {
       if (d.repId != repId ||
           d.deliveredAt == null ||
-          !sameDay(d.deliveredAt!, day)) {
+          !onCairoDay(d.deliveredAt!, day)) {
         continue;
       }
       if ((d.paidMethod ?? 'cash') == 'transfer') {

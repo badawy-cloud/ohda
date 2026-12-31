@@ -99,6 +99,35 @@ void main() {
     expect(sameCairoDay(lateUtc, DateTime.utc(2026, 12, 30, 10)), isFalse);
   });
 
+  test('dayTotals buckets instants by Cairo business day', () async {
+    final c = await demo(Role.rep);
+    // 23:30 UTC يوم 30 = 01:30 صباحًا في القاهرة يوم 31:
+    // البيع يتحسب في يوم 31 القاهري مهما كانت منطقة الجهاز.
+    c.movements = [
+      Movement(
+        id: 'cairo-late-sale',
+        repId: 'demo-rep',
+        productId: 'p1',
+        type: MovementType.sale,
+        quantity: 7,
+        unitPricePiasters: 100,
+        paymentType: 'cash',
+        createdAt: DateTime.utc(2026, 12, 30, 23, 30),
+      ),
+    ];
+    c.orders = [];
+    c.deliveryOrders = [];
+    c.invoices = [];
+    c.expenses = [];
+    c.loads = [];
+    final day31 = c.dayTotals('demo-rep', DateTime(2026, 12, 31));
+    final day30 = c.dayTotals('demo-rep', DateTime(2026, 12, 30));
+    expect(day31['sold'], 7);
+    expect(day31['cash_piasters'], 700);
+    expect(day30['sold'], 0);
+    expect(day30['cash_piasters'], 0);
+  });
+
   test('rep cannot delete another rep customer or missing one', () async {
     final r = await demo(Role.rep);
     final other = r.customers.first.copyWith(assignedRepId: 'someone-else');

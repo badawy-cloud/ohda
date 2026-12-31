@@ -64,7 +64,7 @@ class _State extends ConsumerState<HistoryScreen> {
     final entries = <_Entry>[];
 
     for (final o in c.orders) {
-      if (!mine(o.repId) || !sameDay(o.createdAt, day)) continue;
+      if (!mine(o.repId) || !onCairoDay(o.createdAt, day)) continue;
       entries.add(_Entry(
         o.createdAt,
         Icons.shopping_bag_outlined,
@@ -80,7 +80,7 @@ class _State extends ConsumerState<HistoryScreen> {
     }
     for (final d in c.deliveryOrders) {
       final at = d.deliveredAt ?? d.createdAt;
-      if (!mine(d.repId) || !sameDay(at, day)) continue;
+      if (!mine(d.repId) || !onCairoDay(at, day)) continue;
       entries.add(_Entry(
         at,
         Icons.local_shipping_outlined,
@@ -97,7 +97,7 @@ class _State extends ConsumerState<HistoryScreen> {
       ));
     }
     for (final v in c.routeVisits) {
-      if (!mine(v.repId) || !sameDay(v.createdAt, day)) continue;
+      if (!mine(v.repId) || !onCairoDay(v.createdAt, day)) continue;
       if (v.outcome == 'ordered' || v.outcome == 'purchased') continue;
       entries.add(_Entry(
         v.createdAt,
@@ -113,7 +113,7 @@ class _State extends ConsumerState<HistoryScreen> {
       ));
     }
     for (final e in c.expenses) {
-      if (!mine(e.repId) || !sameDay(e.createdAt, day)) continue;
+      if (!mine(e.repId) || !onCairoDay(e.createdAt, day)) continue;
       entries.add(_Entry(
         e.createdAt,
         Icons.receipt_outlined,
@@ -147,7 +147,7 @@ class _State extends ConsumerState<HistoryScreen> {
       ));
     }
     for (final m in c.movements) {
-      if (!mine(m.repId) || !sameDay(m.createdAt, day)) continue;
+      if (!mine(m.repId) || !onCairoDay(m.createdAt, day)) continue;
       entries.add(_Entry(
         m.createdAt,
         Icons.swap_horiz_outlined,

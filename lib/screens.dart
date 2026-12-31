@@ -423,7 +423,7 @@ class HomePage extends StatelessWidget {
 
   Widget _repHome(BuildContext context) {
     final repId = c.me!.userId;
-    final totals = c.dayTotals(repId, DateTime.now());
+    final totals = c.dayTotals(repId, cairoNow());
     final pending = c.pendingLoadsFor(repId);
     final balances = c.balancesFor(repId);
     return ListView(
@@ -502,7 +502,7 @@ class HomePage extends StatelessWidget {
   }
 
   Widget _supplierHome(BuildContext context) {
-    final today = DateTime.now();
+    final today = cairoNow();
     var sold = 0, cash = 0, credit = 0;
     for (final r in c.reps) {
       final t = c.dayTotals(r.userId, today);
@@ -584,7 +584,7 @@ class RepSummaryTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final balances = c.balancesFor(rep.userId);
     final total = balances.values.fold(0, (s, v) => s + v);
-    final soldToday = c.dayTotals(rep.userId, DateTime.now())['sold']!;
+    final soldToday = c.dayTotals(rep.userId, cairoNow())['sold']!;
     return Card(
       child: ExpansionTile(
         leading: const CircleAvatar(child: Icon(Icons.person_outline)),
@@ -1261,12 +1261,12 @@ class ClosingPage extends StatelessWidget {
       );
     }
     final repId = c.me!.userId;
-    final totals = c.dayTotals(repId, DateTime.now());
+    final totals = c.dayTotals(repId, cairoNow());
     final mine = c.closings.where((x) => x.repId == repId).toList();
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
-        SectionTitle('إقفال النهارده ${fmtDate(DateTime.now())}'),
+        SectionTitle('إقفال النهارده ${fmtDate(cairoNow())}'),
         Card(
           child: Padding(
             padding: const EdgeInsets.all(16),
@@ -1991,11 +1991,11 @@ class _DailyPageState extends State<DailyPage> {
     final dayLoads = c.loads
         .where((l) =>
             l.repId == rid &&
-            (sameDay(l.createdAt, day) ||
-                (l.confirmedAt != null && sameDay(l.confirmedAt!, day))))
+            (onCairoDay(l.createdAt, day) ||
+                (l.confirmedAt != null && onCairoDay(l.confirmedAt!, day))))
         .toList();
     final dayMovements = c.movements
-        .where((m) => m.repId == rid && sameDay(m.createdAt, day))
+        .where((m) => m.repId == rid && onCairoDay(m.createdAt, day))
         .toList()
       ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
     final totals = rid.isEmpty ? <String, num>{} : c.dayTotals(rid, day);
