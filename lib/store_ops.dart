@@ -215,6 +215,29 @@ extension OhdaOps on AppController {
                     reviewNote: message)
                 : i)
             .toList();
+      case SyncOpTypes.invoiceSettle:
+        // رفض تسوية فاتورة المحل: الفاتورة ترجع غير مسوّاة والدين
+        // اللي اتزاد محليًا يتشال، وبعدين نجيب حالة السيرفر
+        // الحقيقية (ممكن تكون اتلغت أو اتسوّت من المدير في النص).
+        final invoiceId = op.payload['invoice_id']?.toString();
+        final inv = invoices.where((i) => i.id == invoiceId).firstOrNull;
+        if (inv != null && inv.isSettled) {
+          invoices = invoices
+              .map((i) => i.id == inv.id
+                  ? i.copyWith(
+                      paidPiasters: 0,
+                      settlementStatus: 'unsettled',
+                      pendingSync: false,
+                      clearPaidMethod: true,
+                      clearSettledAt: true)
+                  : i)
+              .toList();
+          if (inv.customerId != null) {
+            _applyDebtDelta(
+                inv.customerId!, -(inv.totalPiasters - inv.paidPiasters));
+          }
+        }
+        unawaited(_loadFromSupabase());
       case SyncOpTypes.noPurchase:
         routeVisits = routeVisits
             .map((v) => v.clientOpId == op.clientOpId

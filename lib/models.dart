@@ -632,7 +632,9 @@ class Invoice {
           int? paidPiasters,
           String? settlementStatus,
           String? paidMethod,
-          DateTime? settledAt}) =>
+          DateTime? settledAt,
+          bool clearPaidMethod = false,
+          bool clearSettledAt = false}) =>
       Invoice(
         id: id,
         repId: repId ?? this.repId,
@@ -640,8 +642,8 @@ class Invoice {
         customerId: customerId,
         manualItems: manualItems,
         settlementStatus: settlementStatus ?? this.settlementStatus,
-        paidMethod: paidMethod ?? this.paidMethod,
-        settledAt: settledAt ?? this.settledAt,
+        paidMethod: clearPaidMethod ? null : (paidMethod ?? this.paidMethod),
+        settledAt: clearSettledAt ? null : (settledAt ?? this.settledAt),
         date: date,
         invoiceNumber: invoiceNumber,
         note: note,

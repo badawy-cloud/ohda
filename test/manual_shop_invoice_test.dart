@@ -1,7 +1,10 @@
 // فاتورة محل: المدير يعملها ويختار المندوب، والمندوب المسندة له
 // بيحصّل ويسجّل. لا تخصم عهدة، والتسوية مرة واحدة.
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ohda/core/constants/app_constants.dart';
+import 'package:ohda/core/services/sync_service.dart';
 import 'package:ohda/data/local_db/app_database.dart';
+import 'package:ohda/data/models/sync_op.dart';
 import 'package:ohda/models.dart';
 import 'package:ohda/store.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -283,6 +286,54 @@ void main() {
             totalPiasters: 4000),
         isNotNull);
     expect(c.invoices.length, before);
+    c.dispose();
+  });
+
+  test('rejected settlement sync rolls back invoice and debt', () async {
+    final c = await _demo(Role.supplier);
+    final customer =
+        c.customers.firstWhere((cu) => cu.belongsTo('demo-rep'));
+    final debtBefore = customer.currentDebtPiasters;
+    final totalsBefore = c.dayTotals('demo-rep', cairoNow());
+
+    expect(
+        await c.submitInvoice(
+          repId: 'demo-rep',
+          date: cairoNow(),
+          shopName: customer.name,
+          customerId: customer.id,
+          manualItems: _items,
+          totalPiasters: 30000,
+        ),
+        isNull);
+    final inv = c.invoices.first;
+    _become(c, 'demo-rep');
+    expect(await c.settleInvoice(inv, 10000, 'cash'), isNull);
+    expect(c.invoices.first.isSettled, isTrue);
+    expect(
+        c.customerById(customer.id)!.currentDebtPiasters, debtBefore + 20000);
+
+    // السيرفر رفض التسوية رفضًا دائمًا (اتلغت أو اتسوّت من المدير).
+    c.sync.onRejected!(
+      SyncOp(
+        clientOpId: 'settle-rejected-1',
+        type: SyncOpTypes.invoiceSettle,
+        payload: {'invoice_id': inv.id, 'paid_piasters': 10000},
+        createdAt: DateTime.now(),
+      ),
+      const SyncRejectedException('الفاتورة اتلغت'),
+    );
+
+    final rolled = c.invoices.firstWhere((i) => i.id == inv.id);
+    expect(rolled.isUnsettled, isTrue);
+    expect(rolled.paidPiasters, 0);
+    expect(rolled.paidMethod, isNull);
+    expect(rolled.settledAt, isNull);
+    expect(rolled.pendingSync, isFalse);
+    expect(c.customerById(customer.id)!.currentDebtPiasters, debtBefore,
+        reason: 'الدين اللي اتزاد محليًا لازم يتشال مع الرفض');
+    expect(c.dayTotals('demo-rep', cairoNow())['cash'], totalsBefore['cash'],
+        reason: 'كاش التسوية المرفوضة ما يدخلش تقفيل اليوم');
     c.dispose();
   });
 }
