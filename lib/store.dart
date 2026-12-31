@@ -498,14 +498,14 @@ class AppController extends ChangeNotifier {
           currentEmail = state.session?.user.email;
           if (!demoMode) sync.setCurrentOwner(state.session?.user.id);
           if (signedIn) {
+            // حساب تاني دخل على نفس الجهاز: حالة اللي قبله تتمسح
+            // قبل التحميل عشان ما تظهرش لو التحميل ما كملش.
+            if (me != null && me!.userId != state.session?.user.id) {
+              _clearAccountState();
+            }
             await _loadFromSupabase();
-          } else {
-            isSuperAdmin = false;
-            canCreateBusiness = false;
-            business = null;
-            me = null;
-            unawaited(db.deleteCache(CacheKeys.session));
-            unawaited(db.deleteCache(CacheKeys.snapshot));
+          } else if (!demoMode) {
+            _clearAccountState();
           }
           notifyListeners();
         });
@@ -1214,6 +1214,48 @@ class AppController extends ChangeNotifier {
     }
   }
 
+
+  /// مسح حالة الحساب من الذاكرة والكاش: خروج يدوي أو انتهاء جلسة
+  /// أو دخول حساب تاني على نفس الجهاز — بيانات الحساب اللي قبله
+  /// (عملاء وديون وأسعار) ما تفضلش ولا تظهر للي بعده.
+  /// طابور المزامنة المعلّق ما بيتمسحش: بيضل لصاحبه بس.
+  void _clearAccountState() {
+    _cacheSnapshotTimer?.cancel();
+    isSuperAdmin = false;
+    canCreateBusiness = false;
+    pendingRepInvites = [];
+    adminOverview = null;
+    auditEntries = [];
+    appReleases = [];
+    business = null;
+    me = null;
+    members = [];
+    products = [];
+    loads = [];
+    movements = [];
+    closings = [];
+    invoices = [];
+    customers = [];
+    productUnits = [];
+    orders = [];
+    deliveryOrders = [];
+    expenses = [];
+    stockAlerts = [];
+    routeVisits = [];
+    ledger = [];
+    lastCustomerId = null;
+    lastProductId = null;
+    unawaited(() async {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove('ohda_last_customer_id');
+      await prefs.remove('ohda_last_product_id');
+    }());
+    unawaited(db.deleteCache(CacheKeys.session));
+    unawaited(db.deleteCache(CacheKeys.snapshot));
+    unawaited(db.deleteCache(CacheKeys.customers));
+    unawaited(db.deleteCache(CacheKeys.catalog));
+  }
+
   Future<void> signOut() async {
     if (signingOut) return;
     signingOut = true;
@@ -1235,32 +1277,8 @@ class AppController extends ChangeNotifier {
       _syncReloadTimer?.cancel();
       demoMode = false;
       signedIn = false;
-      isSuperAdmin = false;
-      canCreateBusiness = false;
       currentEmail = null;
-      pendingRepInvites = [];
-      adminOverview = null;
-      auditEntries = [];
-      appReleases = [];
-      business = null;
-      me = null;
-      members = [];
-      products = [];
-      loads = [];
-      movements = [];
-      closings = [];
-      invoices = [];
-      customers = [];
-      productUnits = [];
-      orders = [];
-      deliveryOrders = [];
-      expenses = [];
-      stockAlerts = [];
-      routeVisits = [];
-      ledger = [];
-      await db.deleteCache(CacheKeys.session);
-      await db.deleteCache(CacheKeys.snapshot);
-      await db.deleteCache(CacheKeys.customers);
+      _clearAccountState();
       notifyListeners();
     } finally {
       signingOut = false;

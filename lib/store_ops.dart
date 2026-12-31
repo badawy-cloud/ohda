@@ -420,14 +420,17 @@ extension OhdaOps on AppController {
   }
 
   void _writeCacheSnapshot() {
-    if (demoMode) return;
+    // بعد الخروج/انتهاء الجلسة ما نرجّعش كاش الحساب اللي مشي.
+    if (demoMode || !signedIn) return;
     unawaited(db.putCache(CacheKeys.catalog, {
+      'user_id': me?.userId ?? _sb?.auth.currentUser?.id,
       'products': products.map((p) => p.toJson()).toList(),
       'product_units': productUnits.map((u) => u.toJson()).toList(),
     }));
     unawaited(db.putCache(
         CacheKeys.customers, customers.map((c) => c.toJson()).toList()));
     unawaited(db.putCache(CacheKeys.snapshot, {
+      'user_id': me?.userId ?? _sb?.auth.currentUser?.id,
       'business': business?.toJson(),
       'me': me?.toJson(),
       'members': members.map((m) => m.toJson()).toList(),
@@ -457,6 +460,30 @@ extension OhdaOps on AppController {
   /// استرجاع الكاش عند فتح التطبيق دون اتصال — جلسة محفوظة أوفلاين.
   Future<void> _restoreCache() async {
     try {
+      // الكاش لصاحبه بس: لو الجلسة الحالية لحساب تاني (أو مفيش
+      // صاحب معروف للكاش اللي فاضل بعد خروج قديم) نمسحه وما نعرضوش.
+      final uid = _sb?.auth.currentUser?.id;
+      final sessionCache =
+          await db.getCache<Map<String, dynamic>>(CacheKeys.session);
+      final snapOwner = await db.getCache<Map<String, dynamic>>(
+          CacheKeys.snapshot);
+      final owner = sessionCache?['user_id']?.toString() ??
+          snapOwner?['user_id']?.toString();
+      if (uid == null || owner == null || owner != uid) {
+        // كاش قديم من غير صاحب بس جلسته/لقطته موجودة بنفس الإيميل
+        // يفضل شغال أوفلاين لصاحبه؛ غير كده يتمسح.
+        final legacyEmail = snapOwner?['email']?.toString();
+        final mineLegacy = owner == null &&
+            legacyEmail != null &&
+            legacyEmail == _sb?.auth.currentUser?.email;
+        if (!mineLegacy) {
+          await db.deleteCache(CacheKeys.session);
+          await db.deleteCache(CacheKeys.snapshot);
+          await db.deleteCache(CacheKeys.customers);
+          await db.deleteCache(CacheKeys.catalog);
+          return;
+        }
+      }
       final catalog =
           await db.getCache<Map<String, dynamic>>(CacheKeys.catalog);
       if (catalog != null) {
