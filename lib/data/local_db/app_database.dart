@@ -36,6 +36,7 @@ class ImageQueueEntries extends Table {
   TextColumn get storagePath => text()();
   TextColumn get localPath => text()();
   TextColumn get linkedOpId => text().nullable()();
+  TextColumn get ownerUserId => text().nullable()();
   IntColumn get createdAtMs => integer()();
   IntColumn get attempts => integer().withDefault(const Constant(0))();
   TextColumn get lastError => text().nullable()();
@@ -69,7 +70,18 @@ class AppDatabase extends _$AppDatabase {
   factory AppDatabase.memory() => AppDatabase(NativeDatabase.memory());
 
   @override
-  int get schemaVersion => 1;
+  int get schemaVersion => 2;
+
+  @override
+  MigrationStrategy get migration => MigrationStrategy(
+        onUpgrade: (m, from, to) async {
+          // v2: ختم صاحب الصورة في طابور الصور نفسه، بدل استنتاجه من
+          // العملية المرتبطة اللي ممكن تخرج من الذاكرة قبل رفع الصورة.
+          if (from < 2) {
+            await m.addColumn(imageQueueEntries, imageQueueEntries.ownerUserId);
+          }
+        },
+      );
 
   // ---------- طابور العمليات ----------
   Future<List<SyncOp>> loadSyncOps() async {
@@ -127,6 +139,7 @@ class AppDatabase extends _$AppDatabase {
               storagePath: r.storagePath,
               localPath: r.localPath,
               linkedOpId: r.linkedOpId,
+              ownerUserId: r.ownerUserId,
               createdAt: DateTime.fromMillisecondsSinceEpoch(r.createdAtMs),
               attempts: r.attempts,
               lastError: r.lastError,
@@ -143,6 +156,7 @@ class AppDatabase extends _$AppDatabase {
         storagePath: Value(op.storagePath),
         localPath: Value(op.localPath),
         linkedOpId: Value(op.linkedOpId),
+        ownerUserId: Value(op.ownerUserId),
         createdAtMs: Value(op.createdAt.millisecondsSinceEpoch),
         attempts: Value(op.attempts),
         lastError: Value(op.lastError),

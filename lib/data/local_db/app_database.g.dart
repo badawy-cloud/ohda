@@ -473,6 +473,12 @@ class $ImageQueueEntriesTable extends ImageQueueEntries
   late final GeneratedColumn<String> linkedOpId = GeneratedColumn<String>(
       'linked_op_id', aliasedName, true,
       type: DriftSqlType.string, requiredDuringInsert: false);
+  static const VerificationMeta _ownerUserIdMeta =
+      const VerificationMeta('ownerUserId');
+  @override
+  late final GeneratedColumn<String> ownerUserId = GeneratedColumn<String>(
+      'owner_user_id', aliasedName, true,
+      type: DriftSqlType.string, requiredDuringInsert: false);
   static const VerificationMeta _createdAtMsMeta =
       const VerificationMeta('createdAtMs');
   @override
@@ -507,6 +513,7 @@ class $ImageQueueEntriesTable extends ImageQueueEntries
         storagePath,
         localPath,
         linkedOpId,
+        ownerUserId,
         createdAtMs,
         attempts,
         lastError,
@@ -553,6 +560,12 @@ class $ImageQueueEntriesTable extends ImageQueueEntries
           linkedOpId.isAcceptableOrUnknown(
               data['linked_op_id']!, _linkedOpIdMeta));
     }
+    if (data.containsKey('owner_user_id')) {
+      context.handle(
+          _ownerUserIdMeta,
+          ownerUserId.isAcceptableOrUnknown(
+              data['owner_user_id']!, _ownerUserIdMeta));
+    }
     if (data.containsKey('created_at_ms')) {
       context.handle(
           _createdAtMsMeta,
@@ -592,6 +605,8 @@ class $ImageQueueEntriesTable extends ImageQueueEntries
           .read(DriftSqlType.string, data['${effectivePrefix}local_path'])!,
       linkedOpId: attachedDatabase.typeMapping
           .read(DriftSqlType.string, data['${effectivePrefix}linked_op_id']),
+      ownerUserId: attachedDatabase.typeMapping
+          .read(DriftSqlType.string, data['${effectivePrefix}owner_user_id']),
       createdAtMs: attachedDatabase.typeMapping
           .read(DriftSqlType.int, data['${effectivePrefix}created_at_ms'])!,
       attempts: attachedDatabase.typeMapping
@@ -615,6 +630,7 @@ class ImageQueueEntry extends DataClass implements Insertable<ImageQueueEntry> {
   final String storagePath;
   final String localPath;
   final String? linkedOpId;
+  final String? ownerUserId;
   final int createdAtMs;
   final int attempts;
   final String? lastError;
@@ -625,6 +641,7 @@ class ImageQueueEntry extends DataClass implements Insertable<ImageQueueEntry> {
       required this.storagePath,
       required this.localPath,
       this.linkedOpId,
+      this.ownerUserId,
       required this.createdAtMs,
       required this.attempts,
       this.lastError,
@@ -638,6 +655,9 @@ class ImageQueueEntry extends DataClass implements Insertable<ImageQueueEntry> {
     map['local_path'] = Variable<String>(localPath);
     if (!nullToAbsent || linkedOpId != null) {
       map['linked_op_id'] = Variable<String>(linkedOpId);
+    }
+    if (!nullToAbsent || ownerUserId != null) {
+      map['owner_user_id'] = Variable<String>(ownerUserId);
     }
     map['created_at_ms'] = Variable<int>(createdAtMs);
     map['attempts'] = Variable<int>(attempts);
@@ -657,6 +677,9 @@ class ImageQueueEntry extends DataClass implements Insertable<ImageQueueEntry> {
       linkedOpId: linkedOpId == null && nullToAbsent
           ? const Value.absent()
           : Value(linkedOpId),
+      ownerUserId: ownerUserId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(ownerUserId),
       createdAtMs: Value(createdAtMs),
       attempts: Value(attempts),
       lastError: lastError == null && nullToAbsent
@@ -675,6 +698,7 @@ class ImageQueueEntry extends DataClass implements Insertable<ImageQueueEntry> {
       storagePath: serializer.fromJson<String>(json['storagePath']),
       localPath: serializer.fromJson<String>(json['localPath']),
       linkedOpId: serializer.fromJson<String?>(json['linkedOpId']),
+      ownerUserId: serializer.fromJson<String?>(json['ownerUserId']),
       createdAtMs: serializer.fromJson<int>(json['createdAtMs']),
       attempts: serializer.fromJson<int>(json['attempts']),
       lastError: serializer.fromJson<String?>(json['lastError']),
@@ -690,6 +714,7 @@ class ImageQueueEntry extends DataClass implements Insertable<ImageQueueEntry> {
       'storagePath': serializer.toJson<String>(storagePath),
       'localPath': serializer.toJson<String>(localPath),
       'linkedOpId': serializer.toJson<String?>(linkedOpId),
+      'ownerUserId': serializer.toJson<String?>(ownerUserId),
       'createdAtMs': serializer.toJson<int>(createdAtMs),
       'attempts': serializer.toJson<int>(attempts),
       'lastError': serializer.toJson<String?>(lastError),
@@ -703,6 +728,7 @@ class ImageQueueEntry extends DataClass implements Insertable<ImageQueueEntry> {
           String? storagePath,
           String? localPath,
           Value<String?> linkedOpId = const Value.absent(),
+          Value<String?> ownerUserId = const Value.absent(),
           int? createdAtMs,
           int? attempts,
           Value<String?> lastError = const Value.absent(),
@@ -713,6 +739,7 @@ class ImageQueueEntry extends DataClass implements Insertable<ImageQueueEntry> {
         storagePath: storagePath ?? this.storagePath,
         localPath: localPath ?? this.localPath,
         linkedOpId: linkedOpId.present ? linkedOpId.value : this.linkedOpId,
+        ownerUserId: ownerUserId.present ? ownerUserId.value : this.ownerUserId,
         createdAtMs: createdAtMs ?? this.createdAtMs,
         attempts: attempts ?? this.attempts,
         lastError: lastError.present ? lastError.value : this.lastError,
@@ -727,6 +754,8 @@ class ImageQueueEntry extends DataClass implements Insertable<ImageQueueEntry> {
       localPath: data.localPath.present ? data.localPath.value : this.localPath,
       linkedOpId:
           data.linkedOpId.present ? data.linkedOpId.value : this.linkedOpId,
+      ownerUserId:
+          data.ownerUserId.present ? data.ownerUserId.value : this.ownerUserId,
       createdAtMs:
           data.createdAtMs.present ? data.createdAtMs.value : this.createdAtMs,
       attempts: data.attempts.present ? data.attempts.value : this.attempts,
@@ -743,6 +772,7 @@ class ImageQueueEntry extends DataClass implements Insertable<ImageQueueEntry> {
           ..write('storagePath: $storagePath, ')
           ..write('localPath: $localPath, ')
           ..write('linkedOpId: $linkedOpId, ')
+          ..write('ownerUserId: $ownerUserId, ')
           ..write('createdAtMs: $createdAtMs, ')
           ..write('attempts: $attempts, ')
           ..write('lastError: $lastError, ')
@@ -753,7 +783,7 @@ class ImageQueueEntry extends DataClass implements Insertable<ImageQueueEntry> {
 
   @override
   int get hashCode => Object.hash(id, kind, storagePath, localPath, linkedOpId,
-      createdAtMs, attempts, lastError, status);
+      ownerUserId, createdAtMs, attempts, lastError, status);
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -763,6 +793,7 @@ class ImageQueueEntry extends DataClass implements Insertable<ImageQueueEntry> {
           other.storagePath == this.storagePath &&
           other.localPath == this.localPath &&
           other.linkedOpId == this.linkedOpId &&
+          other.ownerUserId == this.ownerUserId &&
           other.createdAtMs == this.createdAtMs &&
           other.attempts == this.attempts &&
           other.lastError == this.lastError &&
@@ -775,6 +806,7 @@ class ImageQueueEntriesCompanion extends UpdateCompanion<ImageQueueEntry> {
   final Value<String> storagePath;
   final Value<String> localPath;
   final Value<String?> linkedOpId;
+  final Value<String?> ownerUserId;
   final Value<int> createdAtMs;
   final Value<int> attempts;
   final Value<String?> lastError;
@@ -786,6 +818,7 @@ class ImageQueueEntriesCompanion extends UpdateCompanion<ImageQueueEntry> {
     this.storagePath = const Value.absent(),
     this.localPath = const Value.absent(),
     this.linkedOpId = const Value.absent(),
+    this.ownerUserId = const Value.absent(),
     this.createdAtMs = const Value.absent(),
     this.attempts = const Value.absent(),
     this.lastError = const Value.absent(),
@@ -798,6 +831,7 @@ class ImageQueueEntriesCompanion extends UpdateCompanion<ImageQueueEntry> {
     required String storagePath,
     required String localPath,
     this.linkedOpId = const Value.absent(),
+    this.ownerUserId = const Value.absent(),
     required int createdAtMs,
     this.attempts = const Value.absent(),
     this.lastError = const Value.absent(),
@@ -814,6 +848,7 @@ class ImageQueueEntriesCompanion extends UpdateCompanion<ImageQueueEntry> {
     Expression<String>? storagePath,
     Expression<String>? localPath,
     Expression<String>? linkedOpId,
+    Expression<String>? ownerUserId,
     Expression<int>? createdAtMs,
     Expression<int>? attempts,
     Expression<String>? lastError,
@@ -826,6 +861,7 @@ class ImageQueueEntriesCompanion extends UpdateCompanion<ImageQueueEntry> {
       if (storagePath != null) 'storage_path': storagePath,
       if (localPath != null) 'local_path': localPath,
       if (linkedOpId != null) 'linked_op_id': linkedOpId,
+      if (ownerUserId != null) 'owner_user_id': ownerUserId,
       if (createdAtMs != null) 'created_at_ms': createdAtMs,
       if (attempts != null) 'attempts': attempts,
       if (lastError != null) 'last_error': lastError,
@@ -840,6 +876,7 @@ class ImageQueueEntriesCompanion extends UpdateCompanion<ImageQueueEntry> {
       Value<String>? storagePath,
       Value<String>? localPath,
       Value<String?>? linkedOpId,
+      Value<String?>? ownerUserId,
       Value<int>? createdAtMs,
       Value<int>? attempts,
       Value<String?>? lastError,
@@ -851,6 +888,7 @@ class ImageQueueEntriesCompanion extends UpdateCompanion<ImageQueueEntry> {
       storagePath: storagePath ?? this.storagePath,
       localPath: localPath ?? this.localPath,
       linkedOpId: linkedOpId ?? this.linkedOpId,
+      ownerUserId: ownerUserId ?? this.ownerUserId,
       createdAtMs: createdAtMs ?? this.createdAtMs,
       attempts: attempts ?? this.attempts,
       lastError: lastError ?? this.lastError,
@@ -876,6 +914,9 @@ class ImageQueueEntriesCompanion extends UpdateCompanion<ImageQueueEntry> {
     }
     if (linkedOpId.present) {
       map['linked_op_id'] = Variable<String>(linkedOpId.value);
+    }
+    if (ownerUserId.present) {
+      map['owner_user_id'] = Variable<String>(ownerUserId.value);
     }
     if (createdAtMs.present) {
       map['created_at_ms'] = Variable<int>(createdAtMs.value);
@@ -903,6 +944,7 @@ class ImageQueueEntriesCompanion extends UpdateCompanion<ImageQueueEntry> {
           ..write('storagePath: $storagePath, ')
           ..write('localPath: $localPath, ')
           ..write('linkedOpId: $linkedOpId, ')
+          ..write('ownerUserId: $ownerUserId, ')
           ..write('createdAtMs: $createdAtMs, ')
           ..write('attempts: $attempts, ')
           ..write('lastError: $lastError, ')
@@ -1392,6 +1434,7 @@ typedef $$ImageQueueEntriesTableCreateCompanionBuilder
   required String storagePath,
   required String localPath,
   Value<String?> linkedOpId,
+  Value<String?> ownerUserId,
   required int createdAtMs,
   Value<int> attempts,
   Value<String?> lastError,
@@ -1405,6 +1448,7 @@ typedef $$ImageQueueEntriesTableUpdateCompanionBuilder
   Value<String> storagePath,
   Value<String> localPath,
   Value<String?> linkedOpId,
+  Value<String?> ownerUserId,
   Value<int> createdAtMs,
   Value<int> attempts,
   Value<String?> lastError,
@@ -1435,6 +1479,9 @@ class $$ImageQueueEntriesTableFilterComposer
 
   ColumnFilters<String> get linkedOpId => $composableBuilder(
       column: $table.linkedOpId, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get ownerUserId => $composableBuilder(
+      column: $table.ownerUserId, builder: (column) => ColumnFilters(column));
 
   ColumnFilters<int> get createdAtMs => $composableBuilder(
       column: $table.createdAtMs, builder: (column) => ColumnFilters(column));
@@ -1473,6 +1520,9 @@ class $$ImageQueueEntriesTableOrderingComposer
   ColumnOrderings<String> get linkedOpId => $composableBuilder(
       column: $table.linkedOpId, builder: (column) => ColumnOrderings(column));
 
+  ColumnOrderings<String> get ownerUserId => $composableBuilder(
+      column: $table.ownerUserId, builder: (column) => ColumnOrderings(column));
+
   ColumnOrderings<int> get createdAtMs => $composableBuilder(
       column: $table.createdAtMs, builder: (column) => ColumnOrderings(column));
 
@@ -1509,6 +1559,9 @@ class $$ImageQueueEntriesTableAnnotationComposer
 
   GeneratedColumn<String> get linkedOpId => $composableBuilder(
       column: $table.linkedOpId, builder: (column) => column);
+
+  GeneratedColumn<String> get ownerUserId => $composableBuilder(
+      column: $table.ownerUserId, builder: (column) => column);
 
   GeneratedColumn<int> get createdAtMs => $composableBuilder(
       column: $table.createdAtMs, builder: (column) => column);
@@ -1556,6 +1609,7 @@ class $$ImageQueueEntriesTableTableManager extends RootTableManager<
             Value<String> storagePath = const Value.absent(),
             Value<String> localPath = const Value.absent(),
             Value<String?> linkedOpId = const Value.absent(),
+            Value<String?> ownerUserId = const Value.absent(),
             Value<int> createdAtMs = const Value.absent(),
             Value<int> attempts = const Value.absent(),
             Value<String?> lastError = const Value.absent(),
@@ -1568,6 +1622,7 @@ class $$ImageQueueEntriesTableTableManager extends RootTableManager<
             storagePath: storagePath,
             localPath: localPath,
             linkedOpId: linkedOpId,
+            ownerUserId: ownerUserId,
             createdAtMs: createdAtMs,
             attempts: attempts,
             lastError: lastError,
@@ -1580,6 +1635,7 @@ class $$ImageQueueEntriesTableTableManager extends RootTableManager<
             required String storagePath,
             required String localPath,
             Value<String?> linkedOpId = const Value.absent(),
+            Value<String?> ownerUserId = const Value.absent(),
             required int createdAtMs,
             Value<int> attempts = const Value.absent(),
             Value<String?> lastError = const Value.absent(),
@@ -1592,6 +1648,7 @@ class $$ImageQueueEntriesTableTableManager extends RootTableManager<
             storagePath: storagePath,
             localPath: localPath,
             linkedOpId: linkedOpId,
+            ownerUserId: ownerUserId,
             createdAtMs: createdAtMs,
             attempts: attempts,
             lastError: lastError,

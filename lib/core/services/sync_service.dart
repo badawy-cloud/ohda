@@ -141,6 +141,15 @@ class SyncService extends ChangeNotifier {
   bool _imageIsMine(ImageOp image) {
     if (!_ownerGate) return true;
     if (_currentOwnerId == null) return false;
+    // الختم المباشر هو الحكم: قبل كده الملكية كانت بتتستنتج من
+    // العملية المرتبطة، فلو العملية خرجت من الذاكرة (اتزامنت من
+    // زمان وعدّت حد الـ30، أو اترفضت واتمسحت) الصورة بقت «بتاعة
+    // أي حد مسجل» وتترفع تحت حساب مندوب تاني على نفس التليفون —
+    // ولو نشاطه مختلف الرفع يترفض 403 والصورة تضيع على صاحبها.
+    final owner = image.ownerUserId;
+    if (owner != null && owner.isNotEmpty) return owner == _currentOwnerId;
+    // صور قديمة من غير ختم (قبل التحديث ده): الاستنتاج القديم
+    // عشان ما تضيعش.
     final linked = [..._queue, ..._rejected, ..._recentSynced]
         .where((o) => o.clientOpId == image.linkedOpId)
         .firstOrNull;
@@ -445,6 +454,7 @@ class SyncService extends ChangeNotifier {
       storagePath: storagePath,
       localPath: '',
       linkedOpId: linkedOpId,
+      ownerUserId: _ownerGate ? _currentOwnerId : null,
       createdAt: DateTime.now(),
     );
     _images.add(op);
@@ -461,6 +471,7 @@ class SyncService extends ChangeNotifier {
         storagePath: storagePath,
         localPath: localPath,
         linkedOpId: linkedOpId,
+        ownerUserId: op.ownerUserId,
         createdAt: op.createdAt,
       );
       final i = _images.indexWhere((e) => e.id == id);

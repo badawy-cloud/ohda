@@ -35,6 +35,13 @@ extension OhdaOps on AppController {
     sync.setImageExecutor((op) async {
       if (demoMode) return;
       final sb = _sb;
+      // حارس أخير زي العمليات: صورة صاحب تاني ما تترفعش تحت الجلسة دي.
+      final owner = op.ownerUserId;
+      if (owner != null &&
+          owner.isNotEmpty &&
+          owner != sb?.auth.currentUser?.id) {
+        throw StateError('الصورة دي بتاعة حساب تاني — مستنية صاحبه يرجع');
+      }
       if (sb == null) throw StateError('لسه مش مربوط');
       final bytes = await File(op.localPath).readAsBytes();
       try {

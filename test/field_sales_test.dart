@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'dart:io';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ohda/core/constants/app_constants.dart';
 import 'package:ohda/core/services/crash_reporting.dart';
@@ -277,6 +279,71 @@ void main() {
       }
       expect(seen, ['op-rep2', 'op-rep1']);
       expect(sync.pending, isEmpty);
+    });
+
+    test('صورة فاتورة مندوب ما تترفعش ولا تظهر تحت حساب مندوب تاني',
+        () async {
+      final tempDir =
+          await Directory.systemTemp.createTemp('ohda-image-owner-');
+      addTearDown(() async {
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(
+          const MethodChannel('plugins.flutter.io/path_provider'),
+          null,
+        );
+        if (await tempDir.exists()) await tempDir.delete(recursive: true);
+      });
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(
+        const MethodChannel('plugins.flutter.io/path_provider'),
+        (call) async => tempDir.path,
+      );
+      final db = AppDatabase.memory();
+      addTearDown(db.close);
+      var offline = true;
+      final uploaded = <String>[];
+      final sync = SyncService(
+        db: db,
+        notifyOnReject: false,
+        connectivityStream: const Stream.empty(),
+        imageExecutor: (op) async {
+          if (offline) throw StateError('offline');
+          uploaded.add(op.id);
+        },
+      );
+      addTearDown(sync.dispose);
+      await sync.start();
+      // المندوب الأول يصوّر فاتورة أوفلاين وبعدين يخرج. الصورة
+      // بتتختم بصاحبها نفسه، مش بتتستنتج من العملية المرتبطة.
+      sync.setCurrentOwner('rep-1');
+      final image = await sync.enqueueImage(
+        kind: 'invoice',
+        storagePath: 'biz/rep-1/inv.jpg',
+        bytes: Uint8List.fromList([1, 2, 3]),
+        linkedOpId: 'op-gone',
+      );
+      await sync.flushImages();
+      expect(uploaded, isEmpty);
+      expect((await db.loadImageOps()).single.ownerUserId, 'rep-1');
+      sync.setCurrentOwner(null);
+      offline = false;
+      // مندوب تاني يدخل على نفس الجهاز: الصورة مش بتاعته،
+      // ما تترفعش تحت حسابه ولا تظهر له.
+      sync.setCurrentOwner('rep-2');
+      await sync.flushImages();
+      expect(uploaded, isEmpty);
+      expect(sync.pendingImages, isEmpty);
+      expect(sync.state.pendingImages, 0);
+      expect((await db.loadImageOps()).single.id, image.id);
+      // الأول يرجع: صورته تترفع تحت حسابه هو.
+      sync.setCurrentOwner('rep-1');
+      for (var i = 0; i < 50 && uploaded.isEmpty; i++) {
+        await sync.flushImages();
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      }
+      expect(uploaded, [image.id]);
+      expect(sync.pendingImages, isEmpty);
+      expect(await db.loadImageOps(), isEmpty);
     });
 
     test('كاش جلسة/لقطة في drift', () async {

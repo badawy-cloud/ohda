@@ -73,6 +73,7 @@ class ImageOp {
   final String storagePath;
   final String localPath; // ملف محلي في مجلد التطبيق
   final String? linkedOpId; // عملية الطابور المرتبطة (فاتورة/مصروف)
+  final String? ownerUserId; // صاحب الصورة — ما تترفعش تحت حساب غيره
   final DateTime createdAt;
   final int attempts;
   final String? lastError;
@@ -84,6 +85,7 @@ class ImageOp {
     required this.storagePath,
     required this.localPath,
     this.linkedOpId,
+    this.ownerUserId,
     required this.createdAt,
     this.attempts = 0,
     this.lastError,
@@ -97,6 +99,7 @@ class ImageOp {
         storagePath: storagePath,
         localPath: localPath,
         linkedOpId: linkedOpId,
+        ownerUserId: ownerUserId,
         createdAt: createdAt,
         attempts: attempts ?? this.attempts,
         lastError: lastError ?? this.lastError,
