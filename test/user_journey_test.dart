@@ -203,8 +203,11 @@ void main() {
       await tester.pumpWidget(wrap(c, home: Scaffold(body: ClosingPage(c: c))));
       await settle(tester);
       expect(find.text(label), findsOneWidget);
+      // byWidgetPredicate مش byType: FilledButton.icon نوعه الفرعي
+      // بيختلف بين إصدارات Flutter (محلي/CI).
       return tester.widget<FilledButton>(find.ancestor(
-          of: find.text(label), matching: find.byType(FilledButton)));
+          of: find.text(label),
+          matching: find.byWidgetPredicate((w) => w is FilledButton)));
     }
 
     expect(
