@@ -63,7 +63,7 @@ class HomeScreen extends ConsumerWidget {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: Theme.of(context).textTheme.titleLarge),
-                Text(fmtDayLabel(DateTime.now()),
+                Text(fmtDayLabel(cairoNow()),
                     style: Theme.of(context).textTheme.bodySmall),
               ],
             ).staggerIn(0),

@@ -13,7 +13,7 @@ import '../../core/services/providers.dart';
 import '../../core/utils/formatters.dart';
 import '../../core/utils/money.dart';
 import '../../core/utils/responsive.dart';
-import '../../models.dart' show sameDay;
+import '../../models.dart' show cairoNow, sameDay;
 import '../../shared_widgets/app_widgets.dart';
 
 const expenseStatusLabels = {
@@ -113,10 +113,12 @@ class _State extends ConsumerState<ExpensesScreen> {
             ? byStatus
             : b.createdAt.compareTo(a.createdAt);
       });
-    // نفس حساب تقفيل اليوم: بتاريخ المصروف، والمرفوض ما يتحسبش.
+    // نفس حساب تقفيل اليوم: بتاريخ المصروف (يوم القاهرة زي ما
+    // اتسجل)، والمرفوض ما يتحسبش. بتوقيت الجهاز كان الرقم بيختلف
+    // عن التقفيل حوالين نص الليل على جهاز مش قاهري.
     final todayTotal = mine
         .where((e) =>
-            sameDay(e.expenseDate, DateTime.now()) && e.status != 'rejected')
+            sameDay(e.expenseDate, cairoNow()) && e.status != 'rejected')
         .fold(0, (s, e) => s + e.amountPiasters);
 
     return ContentWidth(
