@@ -17,6 +17,7 @@ import '../../screens.dart' show RecordMovementPage;
 import '../../shared_widgets/app_widgets.dart';
 import '../expenses/expenses_screen.dart';
 import '../orders/create_delivery_screen.dart';
+import '../orders/delivery_screen.dart';
 import '../customer_invoice/customer_invoice_screen.dart';
 
 class HomeScreen extends ConsumerWidget {
@@ -28,6 +29,7 @@ class HomeScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final c = ref.watch(appControllerProvider);
     final summary = ref.watch(todaySummaryProvider);
+    final openDeliveries = ref.watch(openDeliveriesProvider);
     final pendingLoads = c.isManager
         ? c.loads.where((l) => l.status == LoadStatus.pending).length
         : c.pendingLoadsFor(c.me?.userId ?? '').length;
@@ -105,6 +107,32 @@ class HomeScreen extends ConsumerWidget {
                 ),
               ).staggerIn(1),
             ],
+            // طلبات التوصيل المفتوحة بارزة على رئيسية المندوب (مواصفة):
+            // كانت في السجل بس ومفلترة باليوم، فطلب من إمبارح يختفي.
+            if (c.isRepRole && openDeliveries.isNotEmpty) ...[
+              const SectionHeader(title: 'طلبات توصيل مفتوحة'),
+              for (final d in openDeliveries) ...[
+                Card(
+                  color: AppColors.amber.withValues(alpha: 0.07),
+                  child: ListTile(
+                    leading: const Icon(Icons.local_shipping_outlined,
+                        color: AppColors.amber),
+                    title: Text(d.customerName,
+                        maxLines: 1, overflow: TextOverflow.ellipsis),
+                    subtitle:
+                        Text('${d.items.length} صنف • ${fmtTime12(d.createdAt)}'
+                            '${d.pendingSync ? ' • ⏳' : ''}'),
+                    trailing: Text(fmtMoney2(d.totalPiasters),
+                        style: const TextStyle(fontWeight: FontWeight.w800)),
+                    onTap: () => Navigator.push(
+                        context,
+                        sharedAxisRoute(
+                            DeliveryDetailScreen(deliveryId: d.id))),
+                  ),
+                ),
+                const SizedBox(height: 10),
+              ],
+            ],
             const SectionHeader(title: 'ملخص النهارده'),
             AdaptiveGrid(
               minTileWidth: 150,
@@ -149,7 +177,8 @@ class HomeScreen extends ConsumerWidget {
               height: 58,
               child: c.isRepRole
                   ? FilledButton.icon(
-                      onPressed: () => Navigator.push(context, sharedAxisRoute(const CustomerInvoiceScreen())),
+                      onPressed: () => Navigator.push(context,
+                          sharedAxisRoute(const CustomerInvoiceScreen())),
                       icon: const Icon(Icons.point_of_sale_outlined),
                       label: const Text('فاتورة بيع'),
                     )
@@ -202,7 +231,6 @@ class HomeScreen extends ConsumerWidget {
       ),
     );
   }
-
 }
 
 class _SummaryTile extends StatelessWidget {

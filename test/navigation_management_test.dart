@@ -9,6 +9,7 @@ import 'package:ohda/core/theme/app_theme.dart';
 import 'package:ohda/data/local_db/app_database.dart';
 import 'package:ohda/features/home/app_shell.dart';
 import 'package:ohda/features/management/products_tab.dart';
+import 'package:ohda/data/models/orders.dart';
 import 'package:ohda/models.dart';
 import 'package:ohda/shared_widgets/app_widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -182,7 +183,8 @@ void main() {
     await tester.pumpWidget(wrap(c));
     await settle(tester);
     // مدخل مصاريف واضح للمندوب من الرئيسية يفتح نموذج التسجيل.
-    await tester.ensureVisible(find.text('تسجيل مصروف'));
+    await tester.scrollUntilVisible(find.text('تسجيل مصروف'), 200,
+        scrollable: find.byType(Scrollable).first);
     await settle(tester);
     await tester.tap(find.text('تسجيل مصروف'));
     await settle(tester);
@@ -192,7 +194,8 @@ void main() {
     await settle(tester);
 
     // مدخل مرتجع/تالف للمندوب من الرئيسية يفتح تسجيل الحركة.
-    await tester.ensureVisible(find.text('مرتجع / تالف'));
+    await tester.scrollUntilVisible(find.text('مرتجع / تالف'), 200,
+        scrollable: find.byType(Scrollable).first);
     await settle(tester);
     await tester.tap(find.text('مرتجع / تالف'));
     await settle(tester);
@@ -235,6 +238,39 @@ void main() {
     expect(find.text('السوبر أدمن'), findsNothing);
     expect(find.text('المدير والمناديب والدعوات'), findsNothing);
     expect(find.text('الأصناف والكود والأسعار'), findsNothing);
+    expect(tester.takeException(), isNull);
+    await cleanup(tester, c);
+  });
+
+  testWidgets('rep home shows open delivery orders prominently',
+      (tester) async {
+    final c = await demo(tester, Role.rep);
+    c.deliveryOrders = [
+      DeliveryOrder(
+        id: 'd-open-1',
+        customerId: 'cust-1',
+        customerName: 'محل النور',
+        repId: c.me!.userId,
+        items: const [],
+        totalPiasters: 15000,
+        createdAt: DateTime.now().subtract(const Duration(days: 1)),
+      ),
+      DeliveryOrder(
+        id: 'd-done-1',
+        customerId: 'cust-2',
+        customerName: 'محل اتسلم',
+        repId: c.me!.userId,
+        items: const [],
+        totalPiasters: 5000,
+        status: 'delivered',
+        createdAt: DateTime.now(),
+      ),
+    ];
+    await tester.pumpWidget(wrap(c));
+    await settle(tester);
+    expect(find.text('طلبات توصيل مفتوحة'), findsOneWidget);
+    expect(find.text('محل النور'), findsOneWidget);
+    expect(find.text('محل اتسلم'), findsNothing);
     expect(tester.takeException(), isNull);
     await cleanup(tester, c);
   });
