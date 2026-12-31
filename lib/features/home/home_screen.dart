@@ -39,12 +39,15 @@ class HomeScreen extends ConsumerWidget {
     // المعتمد مش «لحد ما المدير يرجّعه»، هو مقفول خلاص.
     // فواتير محل المدير أسندها للمندوب ولسه ما اتحصّلتش (أي يوم):
     // كانت في «المزيد» بس، ولو من إمبارح القسم بيفتح على النهارده
-    // فتختفي — زي طلبات التوصيل المفتوحة بالظبط.
-    final unsettledShopInvoices = !c.isRepRole || c.me == null
+    // فتختفي — زي طلبات التوصيل المفتوحة بالظبط. المدير كمان
+    // يشوفها على رئيسيته عشان يتابع مين لسه ما حصّلش، مش المندوب بس.
+    final unsettledShopInvoices = c.me == null
         ? const []
         : (c.invoices
             .where((i) =>
-                i.repId == c.me!.userId && i.isUnsettled && i.countsInTotals)
+                (c.isManager || i.repId == c.me!.userId) &&
+                i.isUnsettled &&
+                i.countsInTotals)
             .toList()
           ..sort((a, b) => a.date.compareTo(b.date)));
     final todayClosing = c.me == null
@@ -168,8 +171,9 @@ class HomeScreen extends ConsumerWidget {
                         color: AppColors.amber),
                     title: Text(inv.shopName,
                         maxLines: 1, overflow: TextOverflow.ellipsis),
-                    subtitle: Text(
-                        'فاتورة محل من ${fmtDate(inv.date)} — حصّل وسجّل كاش/تحويل/آجل'),
+                    subtitle: Text(c.isManager
+                        ? 'فاتورة محل من ${fmtDate(inv.date)} — مع ${c.memberName(inv.repId)}، لسه ما اتحصّلتش'
+                        : 'فاتورة محل من ${fmtDate(inv.date)} — حصّل وسجّل كاش/تحويل/آجل'),
                     trailing: Text(fmtMoney2(inv.totalPiasters),
                         style: const TextStyle(fontWeight: FontWeight.w800)),
                     onTap: () => Navigator.push(

@@ -3,8 +3,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:ohda/core/services/providers.dart';
 import 'package:ohda/core/theme/app_theme.dart';
 import 'package:ohda/data/local_db/app_database.dart';
+import 'package:ohda/features/home/home_screen.dart';
 import 'package:ohda/features/shop_invoices/shop_invoices_screen.dart';
 import 'package:ohda/models.dart';
 import 'package:ohda/store.dart';
@@ -233,6 +236,37 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('محل إمبارح للتحصيل'), findsOneWidget);
     expect(find.text('تحصيل وتسجيل — كاش/تحويل/آجل'), findsOneWidget);
+    c.dispose();
+  });
+
+  testWidgets('manager home lists unsettled shop invoices with rep name',
+      (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final c = AppController(database: AppDatabase.memory());
+    await tester.runAsync(() => c.enterDemoForTest(Role.supplier));
+    c.invoices = [
+      Invoice(
+        id: 'mgr-unsettled-1',
+        repId: 'demo-rep',
+        shopName: 'محل متابعة المدير',
+        settlementStatus: 'unsettled',
+        date: cairoNow().subtract(const Duration(days: 1)),
+        totalPiasters: 10000,
+        paidPiasters: 0,
+      ),
+    ];
+    tester.view.physicalSize = const Size(700, 2600);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(ProviderScope(
+      overrides: [appControllerProvider.overrideWith((ref) => c)],
+      child: wrap(HomeScreen(onTab: (_) {})),
+    ));
+    await tester.pumpAndSettle();
+    expect(find.text('فواتير محل للتحصيل'), findsOneWidget);
+    expect(find.text('محل متابعة المدير'), findsOneWidget);
+    expect(find.textContaining('مع ${c.memberName('demo-rep')}'),
+        findsOneWidget);
     c.dispose();
   });
 }
