@@ -2185,21 +2185,24 @@ class _DailyPageState extends State<DailyPage> {
             ClosingTile(c: c, closing: closing),
           ],
           SectionTitle('فواتير محلات اليوم (يدوية — مش من العربية)',
-              action: FilledButton.tonalIcon(
-                onPressed: () => Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                        builder: (_) => ShopInvoiceEditorPage(
-                            c: c, repId: rid, date: day))),
-                icon: const Icon(Icons.receipt_outlined),
-                label: const Text('فاتورة'),
-              )),
+              action: !c.isManager
+                  ? null
+                  : FilledButton.tonalIcon(
+                      onPressed: () => Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                              builder: (_) => ShopInvoiceEditorPage(
+                                  c: c, repId: rid, date: day))),
+                      icon: const Icon(Icons.receipt_outlined),
+                      label: const Text('فاتورة'),
+                    )),
           if (c.invoicesForDay(rid, day).isEmpty)
-            const EmptyState(
+            EmptyState(
                 icon: Icons.receipt_outlined,
                 title: 'مفيش فواتير في اليوم ده',
-                subtitle:
-                    'اكتب بنود فاتورة المحل بإيدك أو صوّرها وحط قيمتها — مش هتخصم من عهدة العربية.')
+                subtitle: c.isManager
+                    ? 'اعمل فاتورة محل واختار المندوب اللي هيحصّلها — مش هتخصم من عهدة العربية.'
+                    : 'المدير لسه ما أسندش فاتورة محل في اليوم ده — لما يعمل واحدة ويختارك هتظهر هنا للتحصيل.')
           else ...[
             Card(
               child: Padding(
@@ -2837,10 +2840,58 @@ class InvoiceTile extends StatelessWidget {
     }
   }
 
+  Future<void> _reassignSheet(BuildContext context) async {
+    final others =
+        c.reps.where((r) => r.active && r.userId != inv.repId).toList();
+    if (others.isEmpty) {
+      showMsg(context, 'مفيش مندوب نشط تاني تنقل له الفاتورة', error: true);
+      return;
+    }
+    final chosen = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('تغيير المندوب'),
+        content: SizedBox(
+          width: double.maxFinite,
+          child: ListView(
+            shrinkWrap: true,
+            children: [
+              Text(
+                  'فاتورة ${inv.shopName} مسندة لـ${c.memberName(inv.repId)} — اختار المندوب الجديد اللي هيحصّلها:'),
+              for (final r in others)
+                ListTile(
+                  leading: const Icon(Icons.person_outline),
+                  title: Text(r.displayName),
+                  onTap: () => Navigator.pop(ctx, r.userId),
+                ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('رجوع')),
+        ],
+      ),
+    );
+    if (chosen == null || !context.mounted) return;
+    final err = await c.reassignInvoice(inv, chosen);
+    if (context.mounted) {
+      showMsg(
+          context,
+          err ??
+              'اتنقلت الفاتورة لـ${c.memberName(chosen)} — هو اللي هيحصّلها',
+          error: err != null);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final canReview = c.isSupplier && inv.status == InvoiceStatus.pending;
-    final canCancel = !inv.isSettled &&
+    // الإلغاء للمدير بس: الفاتورة هو اللي عملها وأسندها، والمندوب
+    // دوره التحصيل والتسجيل بس.
+    final canCancel = c.isManager &&
+        !inv.isSettled &&
         (inv.status == InvoiceStatus.pending ||
             inv.status == InvoiceStatus.rejected ||
             (c.isSupplier && inv.status == InvoiceStatus.approved));
@@ -2848,12 +2899,23 @@ class InvoiceTile extends StatelessWidget {
         inv.status != InvoiceStatus.cancelled &&
         inv.status != InvoiceStatus.rejected &&
         (c.isManager || inv.repId == c.me?.userId);
+    final canReassign = c.isManager &&
+        inv.isUnsettled &&
+        inv.status != InvoiceStatus.cancelled &&
+        inv.status != InvoiceStatus.rejected;
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(14),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            if (!c.isManager && canSettle)
+              const Padding(
+                padding: EdgeInsets.only(bottom: 6),
+                child: Text('فاتورة محل للتحصيل',
+                    style: TextStyle(
+                        fontWeight: FontWeight.bold, color: AppColors.amber)),
+              ),
             Row(
               children: [
                 InkWell(
@@ -2890,10 +2952,12 @@ class InvoiceTile extends StatelessWidget {
                         if (inv.invoiceNumber != null &&
                             inv.invoiceNumber!.isNotEmpty)
                           'رقم ${inv.invoiceNumber}',
+                        'المندوب: ${c.memberName(inv.repId)}',
                         'إجمالي ${fmtMoney(inv.totalPiasters)}',
                         if (inv.isUnsettled)
-                          'لسه ما اتسوتش'
+                          'بانتظار التحصيل'
                         else if (inv.isSettled) ...[
+                          'اتحصّلت',
                           'مدفوع ${fmtMoney(inv.paidPiasters)}${inv.paidMethod == 'transfer' ? ' تحويل' : inv.paidMethod == 'cash' ? ' كاش' : ''}',
                           'آجل ${fmtMoney(inv.remainingPiasters)}',
                         ] else ...[
@@ -2914,7 +2978,8 @@ class InvoiceTile extends StatelessWidget {
                   ),
                 ),
                 if (c.isBusy('invoice-review-${inv.id}') ||
-                    c.isBusy('invoice-cancel-${inv.id}'))
+                    c.isBusy('invoice-cancel-${inv.id}') ||
+                    c.isBusy('invoice-reassign-${inv.id}'))
                   const PendingConfirmationChip()
                 else
                   Chip(
@@ -2927,8 +2992,21 @@ class InvoiceTile extends StatelessWidget {
               BusyFilledButton(
                 busy: c.isBusy('invoice-settle-${inv.id}'),
                 icon: const Icon(Icons.payments_outlined),
-                label: const Text('تسوية الفاتورة — كاش / تحويل / آجل'),
+                label: Text(c.isManager
+                    ? 'تسوية الفاتورة — كاش / تحويل / آجل'
+                    : 'تحصيل وتسجيل — كاش/تحويل/آجل'),
                 onPressed: () => _settleSheet(context),
+              ),
+            ],
+            if (canReassign) ...[
+              const SizedBox(height: 10),
+              BusyOutlinedButton(
+                busy: c.isBusy('invoice-reassign-${inv.id}'),
+                icon: const Icon(Icons.swap_horiz_outlined),
+                label: Text(c.isBusy('invoice-reassign-${inv.id}')
+                    ? 'جارٍ التأكيد'
+                    : 'تغيير المندوب'),
+                onPressed: () => _reassignSheet(context),
               ),
             ],
             if (canReview) ...[
@@ -3109,9 +3187,18 @@ class _AddInvoicePageState extends State<AddInvoicePage> {
   @override
   Widget build(BuildContext context) {
     final c = widget.c;
-    final customers = c.customers
-        .where((cu) => cu.active && (c.isManager || cu.belongsTo(widget.repId)))
-        .toList()
+    if (!c.isManager) {
+      return Scaffold(
+        appBar: AppBar(title: Text('فاتورة محل يدوية — ${fmtDate(widget.date)}')),
+        body: const EmptyState(
+          icon: Icons.lock_outline,
+          title: 'فاتورة المحل المدير بس هو اللي يعملها ويختار المندوب',
+          subtitle:
+              'انت دورك تحصّل الفاتورة اللي المدير يسندها ليك وتسجّلها كاش/تحويل/آجل من قسم فواتير المحل.',
+        ),
+      );
+    }
+    final customers = c.customers.where((cu) => cu.active).toList()
       ..sort((a, b) => a.name.compareTo(b.name));
     final itemsTotal = rows.fold<int>(0, (s, r) => s + r.lineTotal);
     final hasItems = rows.any((r) => r.filled);

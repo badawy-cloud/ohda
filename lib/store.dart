@@ -2813,7 +2813,9 @@ class AppController extends ChangeNotifier {
           i.status != InvoiceStatus.cancelled)
       .toList();
 
-  /// فاتورة محل لليوم — الصورة طابور منفصل، والعملية طابور مزامنة.
+  /// فاتورة محل لليوم — المدير بس يعملها ويختار المندوب المسندة
+  /// له (هو اللي بيحصّل ويسجّل التسوية). الصورة طابور منفصل،
+  /// والعملية طابور مزامنة.
   Future<String?> submitInvoice({
     required String repId,
     required DateTime date,
@@ -2827,6 +2829,9 @@ class AppController extends ChangeNotifier {
     Uint8List? imageBytes,
   }) async {
     if (isSuspended) return 'الحساب موقوف — العمليات مرفوضة';
+    if (!isManager) {
+      return 'فاتورة المحل المدير بس هو اللي يعملها ويختار المندوب';
+    }
     if (shopName.trim().isEmpty) return 'اكتب اسم المحل';
     if (totalPiasters < 0 || paidPiasters < 0) {
       return 'المبالغ ما ينفعش تكون سالبة';
@@ -2845,9 +2850,6 @@ class AppController extends ChangeNotifier {
     // (submit_shop_invoice) فيضيع أثرها والدين اللي اتبنى عليها.
     // وتاريخ بكرة (منتقي التاريخ بيسمح بيه) وبنود مجموعها غير
     // الإجمالي كانوا بيترفضوا في المزامنة بنفس الطريقة.
-    if (!isManager && repId != me?.userId) {
-      return 'فاتورة المحل للمندوب صاحبها أو المدير بس';
-    }
     final rep = members.where((m) => m.userId == repId).firstOrNull;
     if (rep == null || rep.role != Role.rep || !rep.active) {
       return 'المندوب المختار مش مندوب نشط في النشاط';
@@ -2857,9 +2859,6 @@ class AppController extends ChangeNotifier {
       return 'العميل مش موجود دلوقتي، حدّث الصفحة وحاول تاني';
     }
     if (!customer.active) return 'العميل موقوف، ما ينفعش فاتورة محل جديدة';
-    if (!isManager && !customer.belongsTo(repId)) {
-      return 'العميل مش في خط سير المندوب ده';
-    }
     final today = cairoNow();
     final dayOnly = DateTime(date.year, date.month, date.day);
     if (dayOnly.isAfter(DateTime(today.year, today.month, today.day)) ||
@@ -2979,7 +2978,7 @@ class AppController extends ChangeNotifier {
       return 'اختار كاش أو تحويل';
     }
     if (!isManager && inv.repId != me?.userId) {
-      return 'تسوية فاتورة المحل لصاحبها أو المدير بس';
+      return 'تحصيل فاتورة المحل للمندوب المسندة له أو المدير بس';
     }
     final debt = inv.totalPiasters - paidPiasters;
     invoices = invoices
@@ -3019,6 +3018,70 @@ class AppController extends ChangeNotifier {
     _cacheSnapshot();
     notifyListeners();
     return null;
+  }
+
+  /// نقل فاتورة محل لسه ما اتحصّلتش لمندوب تاني — مدير بس.
+  /// أونلاين بس زي إلغاء/مراجعة الفاتورة (runOptimistic + RPC
+  /// مباشر وrollback لو السيرفر رفض)، مش طابور مزامنة: النقل
+  /// لازم يوصل للمندوب الجديد فورًا بإشعاره، ولو اتأجل في طابور
+  /// المندوب القديم ممكن يحصّلها وهو مش صاحبها خلاص.
+  Future<String?> reassignInvoice(Invoice invoice, String newRepId) async {
+    final inv = invoices.where((i) => i.id == invoice.id).firstOrNull;
+    if (inv == null) {
+      return 'فاتورة المحل دي مش موجودة خلاص — حدّث الصفحة وحاول تاني';
+    }
+    if (isSuspended) return 'الحساب موقوف — العمليات مرفوضة';
+    if (!isManager) return 'تغيير مندوب فاتورة المحل للمدير بس';
+    if (inv.isSettled) {
+      return 'فاتورة المحل اتحصّلت خلاص ومينفعش يتغيّر مندوبها';
+    }
+    if (!inv.isUnsettled ||
+        inv.status == InvoiceStatus.cancelled ||
+        inv.status == InvoiceStatus.rejected) {
+      return 'فاتورة المحل دي لا يمكن تغيير مندوبها';
+    }
+    final rep = members.where((m) => m.userId == newRepId).firstOrNull;
+    if (rep == null || rep.role != Role.rep || !rep.active) {
+      return 'المندوب المختار مش مندوب نشط في النشاط';
+    }
+    if (newRepId == inv.repId) return null;
+    if (inv.pendingSync) {
+      return 'الفاتورة لسه ما اتزامنتش — استنى المزامنة وبعدين غيّر المندوب';
+    }
+    if (demoMode) {
+      invoices = invoices
+          .map((i) => i.id == inv.id ? i.copyWith(repId: newRepId) : i)
+          .toList();
+      await _saveDemo();
+      notifyListeners();
+      return null;
+    }
+    if (!online || _sb == null) {
+      return 'تغيير المندوب محتاج نت — وصّل النت وحاول تاني';
+    }
+    final oldInvoices = invoices;
+    return runOptimistic(
+      key: 'invoice-reassign-${inv.id}',
+      label: 'تغيير مندوب الفاتورة',
+      apply: () => invoices = invoices
+          .map((i) => i.id == inv.id ? i.copyWith(repId: newRepId) : i)
+          .toList(),
+      rollback: () => invoices = oldInvoices,
+      confirm: () async {
+        try {
+          await _sb!.rpc('reassign_shop_invoice', params: {
+            'p_invoice_id': inv.id,
+            'p_new_rep_id': newRepId,
+          });
+          await _loadFromSupabase();
+          return null;
+        } on PostgrestException catch (e) {
+          return e.message;
+        } catch (_) {
+          return 'ما قدرناش نغيّر المندوب — راجع الاتصال وحاول تاني';
+        }
+      },
+    );
   }
 
   Future<String?> reviewInvoice(
@@ -3095,6 +3158,9 @@ class AppController extends ChangeNotifier {
       return 'فاتورة المحل دي مش موجودة خلاص — حدّث الصفحة وحاول تاني';
     }
     if (inv.status == InvoiceStatus.cancelled) return null;
+    if (!isManager) {
+      return 'إلغاء فاتورة المحل للمدير بس — كلم المدير لو فيه غلط';
+    }
     if (inv.isSettled) {
       return 'فاتورة المحل اتسوت خلاص ومينفعش تتلغي';
     }

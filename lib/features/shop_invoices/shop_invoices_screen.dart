@@ -1,4 +1,6 @@
 /// قسم «فواتير المحل» — بيت فواتير المحل اليدوية لوحده.
+/// المدير بس يعمل الفاتورة ويختار المندوب المسندة له؛ المندوب
+/// بيشوف اللي اتسند له ويحصّل ويسجّل كاش/تحويل/آجل.
 ///
 /// الفاتورة ورقة مسطّرة: الصنف / الكمية / السعر تتكتب بالكيبورد بس،
 /// من غير أي وحدات، وإجمالي كل سطر والفاتورة بيتحسب لوحده.
@@ -77,14 +79,16 @@ class _ShopInvoicesScreenState extends State<ShopInvoicesScreen> {
 
     return Scaffold(
       appBar: AppBar(title: const Text('فواتير المحل')),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => Navigator.push(
-            context,
-            sharedAxisRoute(
-                ShopInvoiceEditorPage(c: c, repId: rid, date: day))),
-        icon: const Icon(Icons.receipt_outlined),
-        label: const Text('فاتورة محل جديدة'),
-      ),
+      floatingActionButton: !c.isManager
+          ? null
+          : FloatingActionButton.extended(
+              onPressed: () => Navigator.push(
+                  context,
+                  sharedAxisRoute(
+                      ShopInvoiceEditorPage(c: c, repId: rid, date: day))),
+              icon: const Icon(Icons.receipt_outlined),
+              label: const Text('فاتورة محل جديدة'),
+            ),
       body: ListView(
         padding: EdgeInsetsDirectional.fromSTEB(
             context.pagePadding, 12, context.pagePadding, 96),
@@ -162,21 +166,36 @@ class _ShopInvoicesScreenState extends State<ShopInvoicesScreen> {
                     style: const TextStyle(color: Color(0xFFF5C86B)),
                   ),
                   const SizedBox(height: 4),
-                  const Text('فواتير من حاجات المحل — مش من عهدة العربية.',
-                      style: TextStyle(color: Colors.white70, fontSize: 12)),
+                  Text(
+                      c.isManager
+                          ? 'انت بتعمل الفاتورة وتختار المندوب اللي هيحصّلها — فواتير من حاجات المحل، مش من عهدة العربية.'
+                          : 'دي فواتير محل المدير عملها وأسندها ليك — حصّلها وسجّل كاش/تحويل/آجل. مش من عهدة العربية.',
+                      style:
+                          const TextStyle(color: Colors.white70, fontSize: 12)),
                 ],
               ),
             ),
           ),
           const SizedBox(height: 12),
           if (invoices.isEmpty)
-            const EmptyState(
+            EmptyState(
                 icon: Icons.receipt_outlined,
                 title: 'مفيش فواتير محل في اليوم ده',
-                subtitle:
-                    'دوس «فاتورة محل جديدة» واكتب الصنف والكمية والسعر بالكيبورد.')
+                subtitle: c.isManager
+                    ? 'دوس «فاتورة محل جديدة»، اختار المندوب اللي هيحصّل، واكتب الصنف والكمية والسعر بالكيبورد.'
+                    : 'المدير لسه ما أسندش ليك فاتورة محل في اليوم ده — لما يعمل واحدة ويختارك هتظهر هنا للتحصيل.')
           else
             for (final inv in invoices) ...[
+              if (!c.isManager &&
+                  inv.isUnsettled &&
+                  inv.status != InvoiceStatus.cancelled &&
+                  inv.status != InvoiceStatus.rejected)
+                const Padding(
+                  padding: EdgeInsetsDirectional.only(start: 4, bottom: 4),
+                  child: Text('فاتورة محل للتحصيل',
+                      style: TextStyle(
+                          fontWeight: FontWeight.bold, color: AppColors.amber)),
+                ),
               if (shopInvoiceSheetCount(inv) > 1)
                 Padding(
                   padding:
@@ -245,8 +264,20 @@ class _ShopInvoiceEditorPageState extends State<ShopInvoiceEditorPage> {
   final note = TextEditingController();
   final photoTotal = TextEditingController();
   String? customerId;
+  String? assignedRepId;
   Uint8List? imageBytes;
   bool busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    // المندوب الممرّر (المختار في القسم/اليوم) متعلم جاهز، والمدير
+    // يقدر يغيّره — بس لازم مندوب نشط مختار قبل الحفظ.
+    if (widget.c.reps
+        .any((r) => r.userId == widget.repId && r.active)) {
+      assignedRepId = widget.repId;
+    }
+  }
 
   @override
   void dispose() {
@@ -274,6 +305,11 @@ class _ShopInvoiceEditorPageState extends State<ShopInvoiceEditorPage> {
 
   Future<void> _save(List<Customer> customers) async {
     if (busy) return;
+    if (assignedRepId == null) {
+      showMsg(context, 'اختار المندوب اللي هيحصّل الفاتورة الأول',
+          error: true);
+      return;
+    }
     final customer = customers.where((cu) => cu.id == customerId).firstOrNull;
     if (customer == null) {
       showMsg(context, 'اختار العميل/المحل الأول', error: true);
@@ -305,7 +341,7 @@ class _ShopInvoiceEditorPageState extends State<ShopInvoiceEditorPage> {
     ];
     setState(() => busy = true);
     final err = await widget.c.submitInvoice(
-      repId: widget.repId,
+      repId: assignedRepId!,
       date: widget.date,
       shopName: customer.name,
       customerId: customer.id,
@@ -321,7 +357,7 @@ class _ShopInvoiceEditorPageState extends State<ShopInvoiceEditorPage> {
       showMsg(context, err, error: true);
     } else {
       showMsg(context,
-          'اتسجلت فاتورة المحل ليوم ${fmtDate(widget.date)}${sheets.length > 1 ? ' مدمجة من ${sheets.length} ورق' : ''} — سوّيها كاش/تحويل/آجل من قسم فواتير المحل');
+          'اتسجلت فاتورة المحل ليوم ${fmtDate(widget.date)}${sheets.length > 1 ? ' مدمجة من ${sheets.length} ورق' : ''} وأُسندت لـ${widget.c.memberName(assignedRepId!)} — هو اللي هيحصّلها ويسجّل كاش/تحويل/آجل');
       Navigator.pop(context);
     }
   }
@@ -329,9 +365,19 @@ class _ShopInvoiceEditorPageState extends State<ShopInvoiceEditorPage> {
   @override
   Widget build(BuildContext context) {
     final c = widget.c;
-    final customers = c.customers
-        .where((cu) => cu.active && (c.isManager || cu.belongsTo(widget.repId)))
-        .toList()
+    if (!c.isManager) {
+      return Scaffold(
+        appBar: AppBar(title: Text('فاتورة محل — ${fmtDate(widget.date)}')),
+        body: const EmptyState(
+          icon: Icons.lock_outline,
+          title: 'فاتورة المحل المدير بس هو اللي يعملها ويختار المندوب',
+          subtitle:
+              'انت دورك تحصّل الفاتورة اللي المدير يسندها ليك وتسجّلها كاش/تحويل/آجل من قسم فواتير المحل.',
+        ),
+      );
+    }
+    final activeReps = c.reps.where((r) => r.active).toList();
+    final customers = c.customers.where((cu) => cu.active).toList()
       ..sort((a, b) => a.name.compareTo(b.name));
     final customerName =
         customers.where((cu) => cu.id == customerId).firstOrNull?.name;
@@ -382,6 +428,31 @@ class _ShopInvoiceEditorPageState extends State<ShopInvoiceEditorPage> {
         padding: EdgeInsetsDirectional.fromSTEB(
             context.pagePadding, 12, context.pagePadding, 32),
         children: [
+          DropdownButtonFormField<String>(
+            // مندوب اتوقف والصفحة مفتوحة: القيمة بره القائمة بتوقع
+            // الـ Dropdown، فتتصفّر ويختار المدير من جديد.
+            value: activeReps.any((r) => r.userId == assignedRepId)
+                ? assignedRepId
+                : null,
+            isExpanded: true,
+            decoration: const InputDecoration(
+                labelText: 'المندوب اللي هيحصّل *',
+                helperText: 'المدير يعمل الفاتورة ويختار المندوب — هو اللي هيحصّل ويسجّل.',
+                prefixIcon: Icon(Icons.person_outline)),
+            items: [
+              for (final r in activeReps)
+                DropdownMenuItem(value: r.userId, child: Text(r.displayName)),
+            ],
+            onChanged:
+                busy ? null : (v) => setState(() => assignedRepId = v),
+          ),
+          if (activeReps.isEmpty)
+            const Padding(
+              padding: EdgeInsets.only(top: 8),
+              child: Text(
+                  'مفيش مندوب نشط — فعّل أو ضيف مندوب الأول عشان تسند له الفاتورة.'),
+            ),
+          const SizedBox(height: 14),
           DropdownButtonFormField<String>(
             value: customerId,
             isExpanded: true,

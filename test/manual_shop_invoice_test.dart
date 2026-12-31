@@ -1,50 +1,65 @@
-// فاتورة محل يدوية: بنود بإيد المندوب، لا تخصم عهدة، تسوية مرة واحدة.
+// فاتورة محل: المدير يعملها ويختار المندوب، والمندوب المسندة له
+// بيحصّل ويسجّل. لا تخصم عهدة، والتسوية مرة واحدة.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ohda/data/local_db/app_database.dart';
 import 'package:ohda/models.dart';
 import 'package:ohda/store.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+const _items = [
+  {
+    'description': 'كرتونة من المحل',
+    'quantity': 2,
+    'unit_price_piasters': 15000,
+    'line_total_piasters': 30000
+  },
+];
+
+Future<AppController> _demo(Role role) async {
+  SharedPreferences.setMockInitialValues({});
+  final c = AppController(database: AppDatabase.memory());
+  await c.enterDemoForTest(role);
+  return c;
+}
+
+void _become(AppController c, String userId) {
+  c.me = c.members.firstWhere((m) => m.userId == userId);
+  c.isSuperAdmin = false;
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  test('manual shop invoice settles partial once, debt once, no custody',
+  test('manager creates for rep, rep collects partial once, no custody',
       () async {
-    SharedPreferences.setMockInitialValues({});
-    final c = AppController(database: AppDatabase.memory());
-    await c.enterDemoForTest(Role.rep);
-    final customer = c.customers.firstWhere((cu) => cu.belongsTo(c.me!.userId),
-        orElse: () => c.customers.first);
+    final c = await _demo(Role.supplier);
+    final customer =
+        c.customers.firstWhere((cu) => cu.belongsTo('demo-rep'));
     final debtBefore = customer.currentDebtPiasters;
     final movementsBefore = c.movements.length;
-    final summaryBefore = c.todaySummary(c.me!.userId);
-    final totalsBefore = c.dayTotals(c.me!.userId, cairoNow());
+    final summaryBefore = c.todaySummary('demo-rep');
+    final totalsBefore = c.dayTotals('demo-rep', cairoNow());
 
     final err = await c.submitInvoice(
-      repId: c.me!.userId,
+      repId: 'demo-rep',
       date: cairoNow(),
       shopName: customer.name,
       customerId: customer.id,
-      manualItems: const [
-        {
-          'description': 'كرتونة من المحل',
-          'quantity': 2,
-          'unit_price_piasters': 15000,
-          'line_total_piasters': 30000
-        },
-      ],
+      manualItems: _items,
       totalPiasters: 30000,
     );
     expect(err, isNull);
     final inv = c.invoices.first;
+    expect(inv.repId, 'demo-rep', reason: 'مسندة للمندوب اللي المدير اختاره');
     expect(inv.isUnsettled, isTrue);
     expect(inv.paidPiasters, 0);
     expect(c.movements.length, movementsBefore,
         reason: 'فاتورة المحل لا تخصم عهدة العربية');
-    expect(
-        c.todaySummary(c.me!.userId)['collected'], summaryBefore['collected'],
+    expect(c.todaySummary('demo-rep')['collected'], summaryBefore['collected'],
         reason: 'غير المسوّاة لا تدخل التحصيل');
 
+    // المندوب المسندة له هو اللي بيحصّل ويسجّل.
+    _become(c, 'demo-rep');
     final settleErr = await c.settleInvoice(inv, 10000, 'cash');
     expect(settleErr, isNull);
     final settled = c.invoices.firstWhere((i) => i.id == inv.id);
@@ -52,12 +67,12 @@ void main() {
     expect(settled.remainingPiasters, 20000);
     expect(
         c.customerById(customer.id)!.currentDebtPiasters, debtBefore + 20000);
-    final summary = c.todaySummary(c.me!.userId);
+    final summary = c.todaySummary('demo-rep');
     expect(summary['collected'], (summaryBefore['collected'] ?? 0) + 10000);
     expect(summary['debt_added'], (summaryBefore['debt_added'] ?? 0) + 20000);
     // التقفيل بيحسب كاش فاتورة المحل المسوّاة زي السيرفر وملخص
     // الرئيسية — كان بيطلب من المندوب كاش أقل من اللي المدير شايفه.
-    final totals = c.dayTotals(c.me!.userId, cairoNow());
+    final totals = c.dayTotals('demo-rep', cairoNow());
     expect(totals['cash_piasters'],
         (totalsBefore['cash_piasters'] ?? 0) + 10000);
     expect(totals['closing_cash_piasters'],
@@ -78,10 +93,11 @@ void main() {
         reason: 'الدين لا يتضاعف بالنسخة القديمة');
 
     // فاتورة اتلغت بعد ما الشاشة خدت نسختها: التسوية بالنسخة
-    // القديمة مرفوضة والدين ما يتغيرش.
+    // القديمة مرفوضة والدين ما يتغيرش. الإلغاء للمدير بس.
+    _become(c, 'demo-supplier');
     expect(
         await c.submitInvoice(
-          repId: c.me!.userId,
+          repId: 'demo-rep',
           date: cairoNow(),
           shopName: customer.name,
           customerId: customer.id,
@@ -97,7 +113,12 @@ void main() {
         ),
         isNull);
     final toCancel = c.invoices.first;
+    _become(c, 'demo-rep');
+    expect(await c.cancelInvoice(toCancel, 'غلط'), isNotNull,
+        reason: 'المندوب ما يلغيش فاتورة المحل');
+    _become(c, 'demo-supplier');
     expect(await c.cancelInvoice(toCancel, 'غلط'), isNull);
+    _become(c, 'demo-rep');
     expect(await c.settleInvoice(toCancel, 0, 'cash'), isNotNull,
         reason: 'الملغاة ما تتسوش بنسخة قديمة');
     expect(c.customerById(customer.id)!.currentDebtPiasters, debtBefore + 20000,
@@ -105,13 +126,83 @@ void main() {
     c.dispose();
   });
 
-  test('manual shop invoice requires customer and items or photo', () async {
-    SharedPreferences.setMockInitialValues({});
-    final c = AppController(database: AppDatabase.memory());
-    await c.enterDemoForTest(Role.rep);
+  test('rep cannot create a shop invoice, manager can', () async {
+    final c = await _demo(Role.rep);
+    final customer =
+        c.customers.firstWhere((cu) => cu.belongsTo(c.me!.userId));
+    final before = c.invoices.length;
+    final err = await c.submitInvoice(
+      repId: c.me!.userId,
+      date: cairoNow(),
+      shopName: customer.name,
+      customerId: customer.id,
+      manualItems: _items,
+      totalPiasters: 30000,
+    );
+    expect(err, 'فاتورة المحل المدير بس هو اللي يعملها ويختار المندوب');
+    expect(c.invoices.length, before, reason: 'ما اتعملتش فاتورة محلية');
+
+    _become(c, 'demo-supplier');
     expect(
         await c.submitInvoice(
-            repId: c.me!.userId,
+          repId: 'demo-rep',
+          date: cairoNow(),
+          shopName: customer.name,
+          customerId: customer.id,
+          manualItems: _items,
+          totalPiasters: 30000,
+        ),
+        isNull);
+    expect(c.invoices.first.repId, 'demo-rep');
+    c.dispose();
+  });
+
+  test('only assigned rep (or manager) settles; reassign is manager-only',
+      () async {
+    final c = await _demo(Role.supplier);
+    final customer = c.customers.firstWhere((cu) => cu.active);
+    expect(
+        await c.submitInvoice(
+          repId: 'demo-rep',
+          date: cairoNow(),
+          shopName: customer.name,
+          customerId: customer.id,
+          manualItems: _items,
+          totalPiasters: 30000,
+        ),
+        isNull);
+    final inv = c.invoices.first;
+
+    // مندوب تاني ما يحصّلش فاتورة مش مسندة له.
+    _become(c, 'demo-rep2');
+    expect(await c.settleInvoice(inv, 30000, 'cash'), isNotNull);
+    expect(c.invoices.first.isUnsettled, isTrue);
+    // ولا ينقلها لنفسه.
+    expect(await c.reassignInvoice(inv, 'demo-rep2'), isNotNull);
+    expect(c.invoices.first.repId, 'demo-rep');
+
+    // المدير ينقلها، فالتحصيل يبقى للمندوب الجديد بس.
+    _become(c, 'demo-supplier');
+    expect(await c.reassignInvoice(inv, 'demo-rep2'), isNull);
+    expect(c.invoices.first.repId, 'demo-rep2');
+    _become(c, 'demo-rep');
+    expect(await c.settleInvoice(c.invoices.first, 30000, 'cash'), isNotNull,
+        reason: 'المندوب القديم ما يحصّلش بعد النقل');
+    _become(c, 'demo-rep2');
+    expect(await c.settleInvoice(c.invoices.first, 30000, 'cash'), isNull);
+
+    // بعد التحصيل ما فيش نقل.
+    _become(c, 'demo-supplier');
+    expect(await c.reassignInvoice(c.invoices.first, 'demo-rep'), isNotNull);
+    expect(c.invoices.first.repId, 'demo-rep2');
+    c.dispose();
+  });
+
+  test('manual shop invoice requires customer and items or photo', () async {
+    final c = await _demo(Role.supplier);
+    expect(
+        await c.submitInvoice(
+            repId: 'demo-rep',
             date: cairoNow(),
             shopName: 'محل',
             totalPiasters: 1000,
@@ -120,7 +211,7 @@ void main() {
     final customer = c.customers.first;
     expect(
         await c.submitInvoice(
-            repId: c.me!.userId,
+            repId: 'demo-rep',
             date: cairoNow(),
             shopName: customer.name,
             customerId: customer.id,
@@ -131,11 +222,8 @@ void main() {
 
   test('shop invoice rejects stale customer/rep/date/items mismatch',
       () async {
-    SharedPreferences.setMockInitialValues({});
-    final c = AppController(database: AppDatabase.memory());
-    await c.enterDemoForTest(Role.rep);
-    final mine = c.customers.firstWhere((cu) => cu.belongsTo(c.me!.userId));
-    final other = c.customers.firstWhere((cu) => !cu.belongsTo(c.me!.userId));
+    final c = await _demo(Role.supplier);
+    final mine = c.customers.firstWhere((cu) => cu.belongsTo('demo-rep'));
     final before = c.invoices.length;
     const items = [
       {
@@ -145,12 +233,12 @@ void main() {
         'line_total_piasters': 5000
       },
     ];
-    // عميل اتمسح / مش في خط سير المندوب / تاريخ بكرة / مجموع
+    // عميل اتمسح / مندوب مش نشط أو مش موجود / تاريخ بكرة / مجموع
     // البنود غير الإجمالي: كلها كانت بتتعمل محليًا والسيرفر
     // يرفضها في المزامنة.
     expect(
         await c.submitInvoice(
-            repId: c.me!.userId,
+            repId: 'demo-rep',
             date: cairoNow(),
             shopName: 'محل',
             customerId: 'deleted-customer',
@@ -159,16 +247,26 @@ void main() {
         isNotNull);
     expect(
         await c.submitInvoice(
-            repId: c.me!.userId,
+            repId: 'demo-supplier',
             date: cairoNow(),
-            shopName: other.name,
-            customerId: other.id,
+            shopName: mine.name,
+            customerId: mine.id,
+            manualItems: items,
+            totalPiasters: 5000),
+        isNotNull,
+        reason: 'المسند له لازم مندوب نشط، مش المدير نفسه');
+    expect(
+        await c.submitInvoice(
+            repId: 'no-such-rep',
+            date: cairoNow(),
+            shopName: mine.name,
+            customerId: mine.id,
             manualItems: items,
             totalPiasters: 5000),
         isNotNull);
     expect(
         await c.submitInvoice(
-            repId: c.me!.userId,
+            repId: 'demo-rep',
             date: cairoNow().add(const Duration(days: 1)),
             shopName: mine.name,
             customerId: mine.id,
@@ -177,7 +275,7 @@ void main() {
         isNotNull);
     expect(
         await c.submitInvoice(
-            repId: c.me!.userId,
+            repId: 'demo-rep',
             date: cairoNow(),
             shopName: mine.name,
             customerId: mine.id,

@@ -153,8 +153,11 @@ void main() {
     await tester.tap(find.text('المزيد').last);
     await shot('41-rep-more-no-management.png', large);
 
-    await tester.pumpWidget(wrap(rep,
-        AddInvoicePage(c: rep, repId: rep.me!.userId, date: DateTime.now())));
+    // فاتورة المحل للمدير بس: اللقطات دي بدور المدير مسندة لمندوب.
+    final repMe = rep.me;
+    rep.me = rep.members.firstWhere((m) => m.role == Role.supplier);
+    await tester.pumpWidget(wrap(
+        rep, AddInvoicePage(c: rep, repId: 'demo-rep', date: DateTime.now())));
     await shot('42-manual-shop-invoice.png', large);
     await shot('43-manual-shop-invoice-small.png', small);
 
@@ -164,9 +167,10 @@ void main() {
     await tester.pumpWidget(wrap(
         rep,
         ShopInvoiceEditorPage(
-            c: rep, repId: rep.me!.userId, date: DateTime.now())));
+            c: rep, repId: 'demo-rep', date: DateTime.now())));
     await shot('45-shop-invoice-sheet.png', large);
-    await tester.tap(find.byType(DropdownButtonFormField<String>));
+    // القائمة الأولى المندوب، والتانية العميل
+    await tester.tap(find.byType(DropdownButtonFormField<String>).last);
     await tester.pump(const Duration(milliseconds: 800));
     await tester.tap(find.byType(DropdownMenuItem<String>).last);
     await tester.pump(const Duration(milliseconds: 800));
@@ -174,6 +178,7 @@ void main() {
     await tester.tap(find.text('ادمج معاها فاتورة جديدة'));
     await tester.pump(const Duration(milliseconds: 800));
     await shot('46-shop-invoice-merged.png', large);
+    rep.me = repMe;
 
     await tester.pumpWidget(wrap(rep, const CustomerInvoiceScreen()));
     await tester.tap(find.text('زبون جديد — سجّله'));

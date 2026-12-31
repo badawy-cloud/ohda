@@ -307,7 +307,8 @@ void main() {
   test('فواتير اليوم: إضافة واعتماد ورفض وإلغاء', () async {
     SharedPreferences.setMockInitialValues({});
     final c = AppController();
-    await c.enterDemoForTest(Role.rep);
+    // المدير يعمل فاتورة المحل ويسندها للمندوب؛ الإلغاء له بس.
+    await c.enterDemoForTest(Role.supplier);
     final today = DateTime.now();
     expect(c.invoicesForDay('demo-rep', today).length, 2);
     final err = await c.submitInvoice(

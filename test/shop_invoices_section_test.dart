@@ -1,4 +1,5 @@
-// قسم فواتير المحل: ورقة مسطّرة + دمج فاتورة تانية لنفس الشخص.
+// قسم فواتير المحل: المدير يعمل ويسند، والمندوب يحصّل. ورقة
+// مسطّرة + دمج فاتورة تانية لنفس الشخص.
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -28,9 +29,9 @@ void main() {
       (tester) async {
     SharedPreferences.setMockInitialValues({});
     final c = AppController(database: AppDatabase.memory());
-    await tester.runAsync(() => c.enterDemoForTest(Role.rep));
+    await tester.runAsync(() => c.enterDemoForTest(Role.supplier));
     final customer = c.customers.firstWhere(
-        (cu) => cu.active && cu.belongsTo(c.me!.userId),
+        (cu) => cu.active && cu.belongsTo('demo-rep'),
         orElse: () => c.customers.first);
     final movementsBefore = c.movements.length;
 
@@ -38,11 +39,15 @@ void main() {
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(wrap(
-        ShopInvoiceEditorPage(c: c, repId: c.me!.userId, date: cairoNow())));
+        ShopInvoiceEditorPage(c: c, repId: 'demo-rep', date: cairoNow())));
     await tester.pumpAndSettle();
 
-    // اختيار العميل
-    await tester.tap(find.byType(DropdownButtonFormField<String>));
+    // المندوب الممرّر متعلم جاهز في قائمة «المندوب اللي هيحصّل»
+    expect(find.text('المندوب اللي هيحصّل *'), findsOneWidget);
+    expect(find.text(c.memberName('demo-rep')), findsOneWidget);
+
+    // اختيار العميل (القائمة التانية بعد قائمة المندوب)
+    await tester.tap(find.byType(DropdownButtonFormField<String>).last);
     await tester.pumpAndSettle();
     await tester.tap(find.text(customer.name).last);
     await tester.pumpAndSettle();
@@ -77,6 +82,7 @@ void main() {
     await tester.pumpAndSettle();
 
     final inv = c.invoices.first;
+    expect(inv.repId, 'demo-rep', reason: 'مسندة للمندوب المختار');
     expect(inv.customerId, customer.id);
     expect(inv.totalPiasters, 13000);
     expect(shopInvoiceSheetCount(inv), 2);
@@ -87,14 +93,77 @@ void main() {
     c.dispose();
   });
 
-  testWidgets('section lists today invoices with day summary', (tester) async {
+  testWidgets('rep sees assigned invoices to collect, no create button',
+      (tester) async {
     SharedPreferences.setMockInitialValues({});
     final c = AppController(database: AppDatabase.memory());
     await tester.runAsync(() => c.enterDemoForTest(Role.rep));
+    c.invoices = [
+      Invoice(
+        id: 'assigned-1',
+        repId: c.me!.userId,
+        shopName: 'محل للتحصيل',
+        settlementStatus: 'unsettled',
+        date: cairoNow(),
+        totalPiasters: 10000,
+        paidPiasters: 0,
+      ),
+    ];
+    tester.view.physicalSize = const Size(700, 2600);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
     await tester.pumpWidget(wrap(ShopInvoicesScreen(c: c)));
     await tester.pumpAndSettle();
     expect(find.text('فواتير المحل'), findsWidgets);
+    expect(find.text('فاتورة محل جديدة'), findsNothing,
+        reason: 'المندوب ما يعملش فاتورة محل');
+    expect(find.text('فاتورة محل للتحصيل'), findsWidgets);
+    expect(find.textContaining('بانتظار التحصيل'), findsWidgets);
+    expect(find.text('تحصيل وتسجيل — كاش/تحويل/آجل'), findsOneWidget);
+    expect(find.text('تغيير المندوب'), findsNothing);
+    c.dispose();
+  });
+
+  testWidgets('manager sees create button and reassign action',
+      (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final c = AppController(database: AppDatabase.memory());
+    await tester.runAsync(() => c.enterDemoForTest(Role.supplier));
+    c.invoices = [
+      Invoice(
+        id: 'assigned-2',
+        repId: 'demo-rep',
+        shopName: 'محل مسند',
+        settlementStatus: 'unsettled',
+        date: cairoNow(),
+        totalPiasters: 10000,
+        paidPiasters: 0,
+      ),
+    ];
+    tester.view.physicalSize = const Size(700, 2600);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(wrap(ShopInvoicesScreen(c: c)));
+    await tester.pumpAndSettle();
     expect(find.text('فاتورة محل جديدة'), findsOneWidget);
+    expect(find.textContaining('المندوب: ${c.memberName('demo-rep')}'),
+        findsWidgets);
+    expect(find.text('تغيير المندوب'), findsOneWidget);
+    c.dispose();
+  });
+
+  testWidgets('rep opening the editor gets the lock message',
+      (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final c = AppController(database: AppDatabase.memory());
+    await tester.runAsync(() => c.enterDemoForTest(Role.rep));
+    await tester.pumpWidget(wrap(
+        ShopInvoiceEditorPage(c: c, repId: c.me!.userId, date: cairoNow())));
+    await tester.pumpAndSettle();
+    expect(
+        find.text('فاتورة المحل المدير بس هو اللي يعملها ويختار المندوب'),
+        findsOneWidget);
+    expect(find.text('سجّل الفاتورة'), findsNothing);
     c.dispose();
   });
 

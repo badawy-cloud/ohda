@@ -621,7 +621,8 @@ class Invoice {
         'pending_sync': pendingSync,
       };
   Invoice copyWith(
-          {InvoiceStatus? status,
+          {String? repId,
+          InvoiceStatus? status,
           String? reviewNote,
           bool? pendingSync,
           String? imagePath,
@@ -631,7 +632,7 @@ class Invoice {
           DateTime? settledAt}) =>
       Invoice(
         id: id,
-        repId: repId,
+        repId: repId ?? this.repId,
         shopName: shopName,
         customerId: customerId,
         manualItems: manualItems,
