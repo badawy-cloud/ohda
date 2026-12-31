@@ -564,6 +564,12 @@ class Invoice {
     this.imageBytes,
   });
   int get remainingPiasters => totalPiasters - paidPiasters;
+
+  /// المرفوضة/الملغاة تفضل ظاهرة في القوائم بسببها، بس ما تدخلش
+  /// إجماليات اليوم ولا «لسه ما اتسوتش» — زي حساب التقفيل بالظبط،
+  /// وهي أصلًا ما تتسواش (canSettle بيستبعد المرفوضة).
+  bool get countsInTotals =>
+      status != InvoiceStatus.cancelled && status != InvoiceStatus.rejected;
   bool get isSettled => settlementStatus == 'settled';
   bool get isUnsettled => settlementStatus == 'unsettled';
   factory Invoice.fromJson(Map<String, dynamic> j) => Invoice(

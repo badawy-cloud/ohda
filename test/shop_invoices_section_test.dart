@@ -37,8 +37,8 @@ void main() {
     tester.view.physicalSize = const Size(412, 2600);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
-    await tester.pumpWidget(wrap(ShopInvoiceEditorPage(
-        c: c, repId: c.me!.userId, date: cairoNow())));
+    await tester.pumpWidget(wrap(
+        ShopInvoiceEditorPage(c: c, repId: c.me!.userId, date: cairoNow())));
     await tester.pumpAndSettle();
 
     // اختيار العميل
@@ -95,6 +95,47 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('فواتير المحل'), findsWidgets);
     expect(find.text('فاتورة محل جديدة'), findsOneWidget);
+    c.dispose();
+  });
+
+  testWidgets('rejected shop invoice stays listed but out of day totals',
+      (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final c = AppController(database: AppDatabase.memory());
+    await tester.runAsync(() => c.enterDemoForTest(Role.rep));
+    final today = cairoNow();
+    Invoice inv(String id, String shop, int total,
+            {int paid = 0,
+            String settlement = 'unsettled',
+            InvoiceStatus status = InvoiceStatus.pending}) =>
+        Invoice(
+          id: id,
+          repId: c.me!.userId,
+          shopName: shop,
+          settlementStatus: settlement,
+          date: today,
+          totalPiasters: total,
+          paidPiasters: paid,
+          status: status,
+        );
+    c.invoices = [
+      inv('ok', 'محل محسوب', 10000),
+      inv('rej-open', 'محل مرفوض مفتوح', 50000, status: InvoiceStatus.rejected),
+      inv('rej-settled', 'محل مرفوض مسوّى', 40000,
+          paid: 30000, settlement: 'settled', status: InvoiceStatus.rejected),
+    ];
+    tester.view.physicalSize = const Size(700, 2600);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(wrap(ShopInvoicesScreen(c: c)));
+    await tester.pumpAndSettle();
+    // المرفوضة ظاهرة بسببها في القائمة...
+    expect(find.text('محل مرفوض مفتوح'), findsOneWidget);
+    // ...بس الإجمالي و«لسه ما اتسوتش» من المحسوبة بس، زي التقفيل.
+    expect(
+        find.textContaining(
+            '1 فاتورة • الإجمالي 100 ج • اتسوى مدفوع 0 ج • لسه ما اتسوتش 100 ج'),
+        findsOneWidget);
     c.dispose();
   });
 }

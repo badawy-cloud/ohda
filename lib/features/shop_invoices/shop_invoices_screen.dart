@@ -65,11 +65,15 @@ class _ShopInvoicesScreenState extends State<ShopInvoicesScreen> {
     final rid = _effectiveRepId;
     final isToday = sameDay(day, cairoNow());
     final invoices = c.invoicesForDay(rid, day);
-    final total = invoices.fold(0, (s, i) => s + i.totalPiasters);
+    // الإجماليات من المحسوبة بس: المرفوضة ظاهرة تحت بسببها، بس
+    // داخلة في الإجمالي كانت بتزوّد «لسه ما اتسوتش» بفلوس ما تتسواش.
+    final counted = invoices.where((i) => i.countsInTotals).toList();
+    final total = counted.fold(0, (s, i) => s + i.totalPiasters);
     final settledPaid =
-        invoices.where((i) => i.isSettled).fold(0, (s, i) => s + i.paidPiasters);
-    final unsettled =
-        invoices.where((i) => i.isUnsettled).fold(0, (s, i) => s + i.totalPiasters);
+        counted.where((i) => i.isSettled).fold(0, (s, i) => s + i.paidPiasters);
+    final unsettled = counted
+        .where((i) => i.isUnsettled)
+        .fold(0, (s, i) => s + i.totalPiasters);
 
     return Scaffold(
       appBar: AppBar(title: const Text('فواتير المحل')),
@@ -107,8 +111,8 @@ class _ShopInvoicesScreenState extends State<ShopInvoicesScreen> {
                       lastDate: cairoNow().add(const Duration(days: 1)),
                     );
                     if (picked != null) {
-                      setState(() =>
-                          day = DateTime(picked.year, picked.month, picked.day));
+                      setState(() => day =
+                          DateTime(picked.year, picked.month, picked.day));
                     }
                   },
                 ),
@@ -152,7 +156,7 @@ class _ShopInvoicesScreenState extends State<ShopInvoicesScreen> {
                           fontSize: 16)),
                   const SizedBox(height: 6),
                   Text(
-                    '${invoices.length} فاتورة • الإجمالي ${fmtMoney(total)} • '
+                    '${counted.length} فاتورة • الإجمالي ${fmtMoney(total)} • '
                     'اتسوى مدفوع ${fmtMoney(settledPaid)} • '
                     'لسه ما اتسوتش ${fmtMoney(unsettled)}',
                     style: const TextStyle(color: Color(0xFFF5C86B)),
@@ -175,7 +179,8 @@ class _ShopInvoicesScreenState extends State<ShopInvoicesScreen> {
             for (final inv in invoices) ...[
               if (shopInvoiceSheetCount(inv) > 1)
                 Padding(
-                  padding: const EdgeInsetsDirectional.only(start: 4, bottom: 4),
+                  padding:
+                      const EdgeInsetsDirectional.only(start: 4, bottom: 4),
                   child: Text(
                       'فاتورة مدمجة: ${shopInvoiceSheetCount(inv)} ورق لنفس الشخص — إجماليها ${fmtMoney(inv.totalPiasters)}',
                       style: const TextStyle(
@@ -256,7 +261,8 @@ class _ShopInvoiceEditorPageState extends State<ShopInvoiceEditorPage> {
 
   int get _combined => sheets.fold(0, (s, sh) => s + sh.subtotal);
   bool get _hasItems => sheets.any((s) => s.hasFilled);
-  int get _total => _hasItems ? _combined : (parsePiasters(photoTotal.text) ?? 0);
+  int get _total =>
+      _hasItems ? _combined : (parsePiasters(photoTotal.text) ?? 0);
 
   Future<void> _pick(ImageSource source) async {
     final file = await ImagePicker().pickImage(
@@ -274,8 +280,8 @@ class _ShopInvoiceEditorPageState extends State<ShopInvoiceEditorPage> {
       return;
     }
     // سطر مكتوب نصه ومش كامل ما يضيعش بصمت.
-    final incomplete = sheets.any(
-        (s) => s.rows.any((r) => r.touched && !r.filled));
+    final incomplete =
+        sheets.any((s) => s.rows.any((r) => r.touched && !r.filled));
     if (incomplete) {
       showMsg(context, 'فيه سطر ناقص — كمّل الصنف والكمية والسعر أو امسحه',
           error: true);
@@ -337,8 +343,8 @@ class _ShopInvoiceEditorPageState extends State<ShopInvoiceEditorPage> {
           padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
           decoration: BoxDecoration(
             color: Theme.of(context).colorScheme.surface,
-            border: Border(
-                top: BorderSide(color: Theme.of(context).dividerColor)),
+            border:
+                Border(top: BorderSide(color: Theme.of(context).dividerColor)),
           ),
           child: Row(
             children: [
@@ -414,7 +420,8 @@ class _ShopInvoiceEditorPageState extends State<ShopInvoiceEditorPage> {
                 ? null
                 : () {
                     if (customerId == null) {
-                      showMsg(context, 'اختار العميل/المحل الأول عشان الفاتورة التانية تبقى لنفس الشخص',
+                      showMsg(context,
+                          'اختار العميل/المحل الأول عشان الفاتورة التانية تبقى لنفس الشخص',
                           error: true);
                       return;
                     }
@@ -568,7 +575,8 @@ class _InvoiceSheet extends StatelessWidget {
                   ),
                 ),
                 Text(fmtDate(date),
-                    style: const TextStyle(color: Colors.white70, fontSize: 12)),
+                    style:
+                        const TextStyle(color: Colors.white70, fontSize: 12)),
                 if (onRemoveSheet != null)
                   IconButton(
                     tooltip: 'شيل الورقة دي',
@@ -584,15 +592,21 @@ class _InvoiceSheet extends StatelessWidget {
                 border: Border(bottom: BorderSide(color: line, width: 1.4))),
             child: Row(
               children: [
-                cell(const Padding(
-                    padding: EdgeInsets.symmetric(vertical: 8),
-                    child: Text('الصنف', style: headerStyle)), 5),
-                cell(const Padding(
-                    padding: EdgeInsets.symmetric(vertical: 8),
-                    child: Text('الكمية', style: headerStyle)), 2),
-                cell(const Padding(
-                    padding: EdgeInsets.symmetric(vertical: 8),
-                    child: Text('السعر', style: headerStyle)), 3),
+                cell(
+                    const Padding(
+                        padding: EdgeInsets.symmetric(vertical: 8),
+                        child: Text('الصنف', style: headerStyle)),
+                    5),
+                cell(
+                    const Padding(
+                        padding: EdgeInsets.symmetric(vertical: 8),
+                        child: Text('الكمية', style: headerStyle)),
+                    2),
+                cell(
+                    const Padding(
+                        padding: EdgeInsets.symmetric(vertical: 8),
+                        child: Text('السعر', style: headerStyle)),
+                    3),
                 Expanded(
                   flex: 3,
                   child: const Padding(
@@ -622,8 +636,8 @@ class _InvoiceSheet extends StatelessWidget {
                       TextField(
                         controller: sheet.rows[i].qty,
                         enabled: !busy,
-                        keyboardType:
-                            const TextInputType.numberWithOptions(decimal: true),
+                        keyboardType: const TextInputType.numberWithOptions(
+                            decimal: true),
                         onChanged: (_) => onChanged(),
                         decoration: fieldDeco('0'),
                       ),
@@ -632,8 +646,8 @@ class _InvoiceSheet extends StatelessWidget {
                       TextField(
                         controller: sheet.rows[i].price,
                         enabled: !busy,
-                        keyboardType:
-                            const TextInputType.numberWithOptions(decimal: true),
+                        keyboardType: const TextInputType.numberWithOptions(
+                            decimal: true),
                         onChanged: (_) => onChanged(),
                         decoration: fieldDeco('0'),
                       ),

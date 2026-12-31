@@ -1978,6 +1978,8 @@ class _DailyPageState extends State<DailyPage> {
     final closing = c.closings
         .where((x) => x.repId == rid && sameDay(x.date, day))
         .fold<DayClosing?>(null, (a, b) => a ?? b);
+    final dayInvoices =
+        c.invoicesForDay(rid, day).where((i) => i.countsInTotals).toList();
     return [
       'سجل يوم ${fmtDate(day)} — ${c.memberName(rid)}',
       'النشاط: ${c.business?.name ?? ''}',
@@ -1986,7 +1988,7 @@ class _DailyPageState extends State<DailyPage> {
       'مرتجع عملاء: ${fmtQty(t['customer_return']!)} • مرتجع للمورد: ${fmtQty(t['supplier_return']!)} • تالف: ${fmtQty(t['damaged']!)}',
       'باقي في العربية آخر اليوم: ${fmtQty(_remainingAtDayEnd(rid))} قطعة',
       'نقدي: ${fmtMoney((t['cash_piasters'] ?? 0).toInt())} • آجل: ${fmtMoney((t['credit_piasters'] ?? 0).toInt())} • تحصيل: ${fmtMoney((t['collected_piasters'] ?? 0).toInt())}',
-      'فواتير المحلات اليدوية: ${c.invoicesForDay(rid, day).length} فاتورة، إجمالي ${fmtMoney(c.invoicesForDay(rid, day).fold(0, (s, i) => s + i.totalPiasters))}، اتسوى مدفوع ${fmtMoney(c.invoicesForDay(rid, day).where((i) => i.isSettled).fold(0, (s, i) => s + i.paidPiasters))}، آجل بعد التسوية ${fmtMoney(c.invoicesForDay(rid, day).where((i) => i.isSettled).fold(0, (s, i) => s + i.remainingPiasters))}، لسه ما اتسوتش ${fmtMoney(c.invoicesForDay(rid, day).where((i) => i.isUnsettled).fold(0, (s, i) => s + i.totalPiasters))}',
+      'فواتير المحلات اليدوية: ${dayInvoices.length} فاتورة، إجمالي ${fmtMoney(dayInvoices.fold(0, (s, i) => s + i.totalPiasters))}، اتسوى مدفوع ${fmtMoney(dayInvoices.where((i) => i.isSettled).fold(0, (s, i) => s + i.paidPiasters))}، آجل بعد التسوية ${fmtMoney(dayInvoices.where((i) => i.isSettled).fold(0, (s, i) => s + i.remainingPiasters))}، لسه ما اتسوتش ${fmtMoney(dayInvoices.where((i) => i.isUnsettled).fold(0, (s, i) => s + i.totalPiasters))}',
       'الإقفال: ${closing?.status.label ?? 'لسه ما اتقفلش'}',
     ].join('\n');
   }
@@ -2021,6 +2023,8 @@ class _DailyPageState extends State<DailyPage> {
         .where((x) => x.repId == rid && sameDay(x.date, day))
         .fold<DayClosing?>(null, (a, b) => a ?? b);
     final approved = closing?.status == ClosingStatus.approved;
+    final countedInvoices =
+        c.invoicesForDay(rid, day).where((i) => i.countsInTotals).toList();
 
     return ListView(
       padding: const EdgeInsets.all(16),
@@ -2201,10 +2205,10 @@ class _DailyPageState extends State<DailyPage> {
               child: Padding(
                 padding: const EdgeInsets.all(14),
                 child: Text(
-                  'إجمالي ${fmtMoney(c.invoicesForDay(rid, day).fold(0, (s, i) => s + i.totalPiasters))} • '
-                  'اتسوى مدفوع ${fmtMoney(c.invoicesForDay(rid, day).where((i) => i.isSettled).fold(0, (s, i) => s + i.paidPiasters))} • '
-                  'آجل بعد التسوية ${fmtMoney(c.invoicesForDay(rid, day).where((i) => i.isSettled).fold(0, (s, i) => s + i.remainingPiasters))} • '
-                  'لسه ما اتسوتش ${fmtMoney(c.invoicesForDay(rid, day).where((i) => i.isUnsettled).fold(0, (s, i) => s + i.totalPiasters))}',
+                  'إجمالي ${fmtMoney(countedInvoices.fold(0, (s, i) => s + i.totalPiasters))} • '
+                  'اتسوى مدفوع ${fmtMoney(countedInvoices.where((i) => i.isSettled).fold(0, (s, i) => s + i.paidPiasters))} • '
+                  'آجل بعد التسوية ${fmtMoney(countedInvoices.where((i) => i.isSettled).fold(0, (s, i) => s + i.remainingPiasters))} • '
+                  'لسه ما اتسوتش ${fmtMoney(countedInvoices.where((i) => i.isUnsettled).fold(0, (s, i) => s + i.totalPiasters))}',
                   style: const TextStyle(fontWeight: FontWeight.bold),
                 ),
               ),

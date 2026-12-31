@@ -129,11 +129,13 @@ class _State extends ConsumerState<HistoryScreen> {
         inv.date,
         Icons.description_outlined,
         'فاتورة محل يدوية — ${inv.shopName} • ${fmtMoney2(inv.totalPiasters)}',
-        inv.isUnsettled
-            ? 'لسه ما اتسوتش — اضغط للتسوية'
-            : inv.isSettled
-                ? 'اتسوت • مدفوع ${fmtMoney2(inv.paidPiasters)} • آجل ${fmtMoney2(inv.remainingPiasters)}'
-                : '${inv.status.label} • مدفوع ${fmtMoney2(inv.paidPiasters)}',
+        !inv.countsInTotals
+            ? '${inv.status.label}${inv.reviewNote != null && inv.reviewNote!.isNotEmpty ? ' — ${inv.reviewNote}' : ''}'
+            : inv.isUnsettled
+                ? 'لسه ما اتسوتش — اضغط للتسوية'
+                : inv.isSettled
+                    ? 'اتسوت • مدفوع ${fmtMoney2(inv.paidPiasters)} • آجل ${fmtMoney2(inv.remainingPiasters)}'
+                    : '${inv.status.label} • مدفوع ${fmtMoney2(inv.paidPiasters)}',
         inv.pendingSync,
         kind: 'invoices',
         onTap: () => showModalBottomSheet<void>(
