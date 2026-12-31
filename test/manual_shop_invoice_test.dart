@@ -314,7 +314,7 @@ void main() {
         c.customerById(customer.id)!.currentDebtPiasters, debtBefore + 20000);
 
     // السيرفر رفض التسوية رفضًا دائمًا (اتلغت أو اتسوّت من المدير).
-    c.sync.onRejected!(
+    c.handleSyncRejectedForTest(
       SyncOp(
         clientOpId: 'settle-rejected-1',
         type: SyncOpTypes.invoiceSettle,

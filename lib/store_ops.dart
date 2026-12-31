@@ -237,7 +237,7 @@ extension OhdaOps on AppController {
                 inv.customerId!, -(inv.totalPiasters - inv.paidPiasters));
           }
         }
-        unawaited(_loadFromSupabase());
+        if (!demoMode) unawaited(_loadFromSupabase());
       case SyncOpTypes.noPurchase:
         routeVisits = routeVisits
             .map((v) => v.clientOpId == op.clientOpId

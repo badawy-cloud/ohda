@@ -888,6 +888,10 @@ class AppController extends ChangeNotifier {
   @visibleForTesting
   Future<void> enterDemoForTest(Role? role) => _enterDemo(role);
 
+  /// للاختبارات: محاكاة رفض دائم من السيرفر لعملية مزامنة.
+  void handleSyncRejectedForTest(SyncOp op, Object error) =>
+      _onSyncRejected(op, error);
+
   Future<void> _enterDemo(Role? role) async {
     demoMode = true;
     signedIn = true;
