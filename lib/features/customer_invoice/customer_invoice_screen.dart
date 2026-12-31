@@ -50,6 +50,7 @@ String buildCustomerInvoiceShareText({
   required int paidPiasters,
   required DateTime date,
   int sheets = 1,
+  int oldDebtCollectedPiasters = 0,
 }) {
   final b = StringBuffer()
     ..writeln('فاتورة — $customerName')
@@ -63,6 +64,13 @@ String buildCustomerInvoiceShareText({
     ..writeln('——————————')
     ..writeln('الإجمالي: ${fmtMoney(totalPiasters)}')
     ..writeln('المدفوع: ${fmtMoney(paidPiasters)}');
+  if (oldDebtCollectedPiasters > 0) {
+    b
+      ..writeln(
+          'تحصيل آجل قديم: ${fmtMoney(oldDebtCollectedPiasters)}')
+      ..writeln(
+          'إجمالي المتحصل دلوقتي: ${fmtMoney(paidPiasters + oldDebtCollectedPiasters)}');
+  }
   final rest = totalPiasters - paidPiasters;
   if (rest > 0) b.writeln('الباقي آجل: ${fmtMoney(rest)}');
   if (sheets > 1) b.writeln('(فاتورة مدمجة من $sheets ورق)');
@@ -234,11 +242,12 @@ class _State extends ConsumerState<CustomerInvoiceScreen> {
     final online = c.sync.state.online;
     showMsg(context,
         online ? 'اتحفظت الفاتورة واتخصمت من العربية ✅' : 'اتحفظت الفاتورة ⏳ وهيتزامن لما النت يرجع');
-    await _shareSheet(customer);
+    await _shareSheet(customer, oldCollection);
     if (mounted && Navigator.of(context).canPop()) Navigator.of(context).pop();
   }
 
-  Future<void> _shareSheet(Customer customer) async {
+  Future<void> _shareSheet(
+      Customer customer, int oldDebtCollectedPiasters) async {
     final text = buildCustomerInvoiceShareText(
       customerName: customer.name,
       items: _items,
@@ -246,6 +255,7 @@ class _State extends ConsumerState<CustomerInvoiceScreen> {
       paidPiasters: _paid,
       date: cairoNow(),
       sheets: sheets.length,
+      oldDebtCollectedPiasters: oldDebtCollectedPiasters,
     );
     final phone = customer.whatsapp ?? customer.phone;
     await showAppSheet<void>(

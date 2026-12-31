@@ -55,9 +55,12 @@ void main() {
       paidPiasters: 10000,
       date: DateTime(2026, 12, 28),
       sheets: 2,
+      oldDebtCollectedPiasters: 5000,
     );
     expect(text, contains('محل النور'));
     expect(text, contains('مياه × 2 كرتونة = 190 ج'));
+    expect(text, contains('تحصيل آجل قديم: 50 ج'));
+    expect(text, contains('إجمالي المتحصل دلوقتي: 150 ج'));
     expect(text, contains('الباقي آجل: 90 ج'));
     expect(text, contains('مدمجة من 2 ورق'));
   });

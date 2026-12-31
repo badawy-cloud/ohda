@@ -222,7 +222,11 @@ class OrderDetailScreen extends ConsumerWidget {
       for (final i in order.items)
         '${i.productName}: ${fmtQty2(i.quantity)} ${i.unitName} = ${fmtMoney2(i.lineTotalPiasters)}',
       'الإجمالي: ${fmtMoney2(order.totalPiasters)}',
-      'المدفوع: ${fmtMoney2(order.cashCollectedPiasters)}',
+      'المدفوع من الفاتورة: ${fmtMoney2(order.paidPiasters)}',
+      if (order.oldDebtCollectedPiasters > 0) ...[
+        'تحصيل آجل قديم: ${fmtMoney2(order.oldDebtCollectedPiasters)}',
+        'إجمالي المتحصل دلوقتي: ${fmtMoney2(order.cashCollectedPiasters)}',
+      ],
       'آجل من الفاتورة: ${fmtMoney2(order.debtAddedPiasters)}',
       if (currentDebt != null)
         'الآجل الحالي على العميل: ${fmtMoney2(currentDebt)}',
