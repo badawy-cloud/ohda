@@ -2641,6 +2641,23 @@ class AppController extends ChangeNotifier {
       return null;
     }
     if (!isManagerOnly) return 'إلغاء العهدة لمدير النشاط بس';
+    // تحميل لسه ما وصلش السيرفر (صرفه معلّق في الطابور): الإلغاء
+    // المباشر على السيرفر بيحدّث صفر صف وينجح شكليًا، وبعدين عملية
+    // الصرف تتزامن فيرجع التحميل حي والمندوب يقدر يأكّد استلامه رغم
+    // إلغائه. نشيل عملية الصرف من الطابور بدل كده.
+    if (sync.pending.any((o) =>
+        o.clientOpId == current.id && o.type == SyncOpTypes.custody)) {
+      if (!sync.removePendingNow(current.id)) {
+        return 'التحميل بيتبعت دلوقتي — استنى لحظة وحاول تاني';
+      }
+      loads = loads
+          .map((l) =>
+              l.id == load.id ? l.copyWith(status: LoadStatus.cancelled) : l)
+          .toList();
+      _cacheSnapshot();
+      notifyListeners();
+      return null;
+    }
     final oldLoads = loads;
     return runOptimistic(
       key: 'load-cancel-${load.id}',

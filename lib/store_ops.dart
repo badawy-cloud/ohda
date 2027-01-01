@@ -1488,6 +1488,24 @@ extension OhdaOps on AppController {
       await _afterLocalOp();
       return null;
     }
+    // طلب لسه ما وصلش السيرفر (إنشاؤه معلّق في الطابور): الإلغاء
+    // المباشر على السيرفر بيحدّث صفر صف وينجح شكليًا، وبعدين عملية
+    // الإنشاء تتزامن فيرجع الطلب حي للمندوب رغم إلغائه. نشيل عملية
+    // الإنشاء من الطابور بدل كده فما يوصلش السيرفر أصلًا.
+    if (current.pendingSync &&
+        current.clientOpId != null &&
+        sync.isPending(current.clientOpId!)) {
+      if (!sync.removePendingNow(current.clientOpId!)) {
+        return 'طلب التوصيل بيتبعت دلوقتي — استنى لحظة وحاول تاني';
+      }
+      deliveryOrders = deliveryOrders
+          .map((d) => d.id == order.id
+              ? d.copyWith(status: 'cancelled', pendingSync: false)
+              : d)
+          .toList();
+      await _afterLocalOp();
+      return null;
+    }
     final oldOrders = deliveryOrders;
     return runOptimistic(
       key: 'delivery-cancel-${order.id}',

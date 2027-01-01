@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ohda/core/constants/app_constants.dart';
 import 'package:ohda/core/services/providers.dart';
 import 'package:ohda/core/theme/app_theme.dart';
 import 'package:ohda/data/local_db/app_database.dart';
@@ -323,6 +324,44 @@ void main() {
     expect(order.items.single.customUnitPricePiasters, 8000);
     expect(order.items.single.baseUnitPricePiasters, 9500);
     expect(c.productUnits.firstWhere((u) => u.id == 'u1').pricePiasters, 9500);
+  });
+
+  test('cancelling a not-yet-synced delivery/load drops its create op',
+      () async {
+    final c = await demo(Role.supplier);
+    // توصيل اتعمل أوفلاين ولسه عملية إنشائه في الطابور: إلغاؤه
+    // المباشر على السيرفر بيحدّث صفر صف، وبعدين الإنشاء يتزامن
+    // فيرجع الطلب حي للمندوب رغم إن المدير لغاه.
+    final delivery = c.deliveryOrders.firstWhere((d) => d.isOpen);
+    c.deliveryOrders = c.deliveryOrders
+        .map((d) => d.id == delivery.id
+            ? d.copyWith(pendingSync: true, clientOpId: 'op-delivery-1')
+            : d)
+        .toList();
+    c.sync.enqueueNow(
+        type: SyncOpTypes.deliveryCreate,
+        clientOpId: 'op-delivery-1',
+        payload: const {});
+    // وتحميل عهدة اتصرف أوفلاين ولسه عملية إنشائه في الطابور.
+    final load = c.loads.firstWhere((l) => l.status == LoadStatus.pending);
+    c.sync.enqueueNow(
+        type: SyncOpTypes.custody, clientOpId: load.id, payload: const {});
+    c.demoMode = false;
+
+    expect(await c.cancelDeliveryOrder(delivery), isNull);
+    final cancelledDelivery =
+        c.deliveryOrders.firstWhere((d) => d.id == delivery.id);
+    expect(cancelledDelivery.isCancelled, isTrue);
+    expect(cancelledDelivery.pendingSync, isFalse);
+    expect(c.sync.isPending('op-delivery-1'), isFalse,
+        reason: 'عملية إنشاء التوصيل الملغي ما تتزامنش وترجّعه حي');
+
+    expect(await c.cancelLoad(load), isNull);
+    expect(c.loads.firstWhere((l) => l.id == load.id).status,
+        LoadStatus.cancelled);
+    expect(c.sync.isPending(load.id), isFalse,
+        reason: 'عملية صرف العهدة الملغية ما تتزامنش وترجّع التحميل');
+    c.dispose();
   });
 
   testWidgets('responsive: موبايل صغير وتابلت بلا overflow', (tester) async {
