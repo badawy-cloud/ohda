@@ -885,6 +885,64 @@ void main() {
       gate.complete();
     });
 
+    test('إلغاء طلب أوفلاين اتعدّل يشيل إنشاءه وتعديله من الطابور',
+        () async {
+      final c = await demo(Role.rep);
+      c.demoMode = false;
+      // عملية واقفة في أول الطابور (أوفلاين) فإنشاء الطلب وتعديله
+      // يفضلوا معلّقين وراها وما يوصلوا السيرفر.
+      final gate = Completer<void>();
+      c.sync.setExecutor((_) => gate.future);
+      c.sync.enqueueNow(type: 'first', payload: const {}, clientOpId: 'blk');
+      final customer = c.customerById('c3')!;
+      final debtBefore = customer.currentDebtPiasters;
+      const item = OrderItem(
+        productId: 'p1',
+        productUnitId: 'u3',
+        unitName: 'قطعة',
+        quantity: 1,
+        piecesPerUnit: 1,
+        unitPricePiasters: 500,
+      );
+      expect(
+          await c.submitCustomerOrder(
+              customer: customer,
+              items: [item],
+              paymentChannel: PaymentTypes.cash,
+              paidPiasters: 0),
+          isNull);
+      final order = c.orders.first;
+      expect(
+          await c.editCustomerOrder(
+              order: order,
+              items: [item],
+              paymentChannel: PaymentTypes.cash,
+              paidPiasters: 200,
+              note: 'تصحيح المدفوع'),
+          isNull);
+      expect(
+          c.sync.pending.where((o) =>
+              o.type == SyncOpTypes.order ||
+              o.type == SyncOpTypes.orderEdit),
+          hasLength(2));
+      // الإلغاء كان يشيل عملية الإنشاء بس ويسيب التعديل: يتزامن
+      // على طلب مش موجود فيترفض، ورفضه يرجّع الطلب حي غير ملغي
+      // ويبوّظ الدين.
+      expect(await c.cancelCustomerOrder(c.orders.first), isNull);
+      expect(c.orders.first.isCancelled, isTrue);
+      expect(c.orders.first.pendingSync, isFalse);
+      expect(
+          c.sync.pending.where((o) =>
+              o.type == SyncOpTypes.order ||
+              o.type == SyncOpTypes.orderEdit ||
+              o.type == SyncOpTypes.orderCancel),
+          isEmpty,
+          reason: 'لا إنشاء ولا تعديل ولا إلغاء يوصلوا السيرفر لطلب '
+              'ما اتزامنش أصلًا');
+      expect(c.customerById('c3')!.currentDebtPiasters, debtBefore);
+      gate.complete();
+    });
+
     test('إرسال التقفيل يقفل اليوم والمصاريف من الكاش', () async {
       final c = await demo(Role.rep);
       final totals = c.dayTotals('demo-rep', cairoNow());

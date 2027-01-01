@@ -1171,6 +1171,17 @@ extension OhdaOps on AppController {
       refreshUi();
       final removed = sync.removePendingNow(order.clientOpId!);
       if (removed) {
+        // تعديلات الطلب المعلّقة ورا إنشائه لازم تتشال معاه: لو
+        // فضلت، تتزامن على طلب ما وصلش السيرفر أصلًا فتترفض،
+        // ورفضها يرجّع نسخة ما قبل التعديل حيّة (غير ملغية)
+        // ويبوّظ دين العميل رغم إن المندوب لغى الطلب.
+        for (final op in sync.pending
+            .where((o) =>
+                o.type == SyncOpTypes.orderEdit &&
+                o.payload['order_id'] == order.id)
+            .toList()) {
+          sync.removePendingNow(op.clientOpId);
+        }
         orders = orders
             .map((o) => o.id == order.id
                 ? o.copyWith(status: 'cancelled', pendingSync: false)
