@@ -330,6 +330,35 @@ class SyncService extends ChangeNotifier {
   Future<bool> removePending(String clientOpId) async =>
       removePendingNow(clientOpId);
 
+  /// تعديل حقول عملية معلّقة لسه ما اتبعتتش (تعديل عميل إنشاؤه
+  /// في الطابور): التعديل يركب على عملية الإنشاء نفسها بدل تحديث
+  /// مباشر على صف مش موجود على السيرفر لسه فيضيع بصمت. بيرجع
+  /// false لو العملية بتتبعت دلوقتي أو مش في الطابور.
+  bool updatePendingPayload(
+      String clientOpId, Map<String, dynamic> fields) {
+    if (_inFlightOpId == clientOpId) return false;
+    final i = _queue.indexWhere((o) => o.clientOpId == clientOpId);
+    if (i < 0) return false;
+    final old = _queue[i];
+    final updated = SyncOp(
+      clientOpId: old.clientOpId,
+      type: old.type,
+      payload: {...old.payload, ...fields},
+      createdAt: old.createdAt,
+      seq: old.seq,
+      attempts: old.attempts,
+      lastError: old.lastError,
+      status: old.status,
+    );
+    _queue[i] = updated;
+    _publish();
+    unawaited(() async {
+      await _persisting[clientOpId];
+      await _db.upsertSyncOp(updated);
+    }());
+    return true;
+  }
+
   bool isPending(String clientOpId) =>
       _queue.any((o) => o.clientOpId == clientOpId);
 

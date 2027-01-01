@@ -1885,6 +1885,34 @@ extension OhdaOps on AppController {
       await _afterLocalOp();
       return null;
     }
+    if (!isNew &&
+        sync.pending.any((o) =>
+            o.type == SyncOpTypes.customer && o.clientOpId == customer.id)) {
+      // العميل نفسه لسه ما وصلش السيرفر وإنشاؤه في الطابور:
+      // التحديث المباشر كان بيحدّث صفر صف وينجح شكليًا، وبعدين
+      // عملية الإنشاء تتزامن بالبيانات القديمة فيرجع الاسم/الرقم
+      // القديم ويضيع التعديل بصمت. نعدّل عملية الإنشاء نفسها.
+      if (!customer.active) {
+        return 'العميل لسه ما اتزامنش — استنى المزامنة تخلص وبعدين وقّفه';
+      }
+      final edited = customer.copyWith(name: customer.name.trim());
+      if (!sync.updatePendingPayload(customer.id, {
+        'name': edited.name,
+        'phone': edited.phone,
+        'whatsapp': edited.whatsapp,
+        'address': edited.address,
+        'route_order': edited.routeOrder,
+        'assigned_rep_id': edited.assignedRepId,
+      })) {
+        return 'العميل بيتبعت دلوقتي — استنى لحظة وحاول تاني';
+      }
+      customers = customers
+          .map((c) => c.id == edited.id ? edited : c)
+          .toList()
+        ..sort((a, b) => a.routeOrder.compareTo(b.routeOrder));
+      await _afterLocalOp();
+      return null;
+    }
     if (!isNew) {
       // تعديل موجود: يظهر محليًا فورًا، والسيرفر يؤكد في الخلفية.
       final oldCustomers = customers;

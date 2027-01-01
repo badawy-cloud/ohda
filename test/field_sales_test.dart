@@ -853,6 +853,38 @@ void main() {
       expect(manager.customerById('c1')!.name, 'اسم بعد الوقف');
     });
 
+    test('تعديل عميل إنشاؤه لسه في طابور المزامنة يعدّل عملية الإنشاء',
+        () async {
+      final c = await demo(Role.rep);
+      c.demoMode = false;
+      // عملية واقفة في أول الطابور (أوفلاين) فإنشاء العميل يفضل
+      // معلّق وراها وما يوصلش السيرفر.
+      final gate = Completer<void>();
+      c.sync.setExecutor((_) => gate.future);
+      c.sync.enqueueNow(type: 'first', payload: const {}, clientOpId: 'blk');
+      expect(
+          await c.saveCustomer(const Customer(
+              id: '',
+              businessId: 'demo-biz',
+              name: 'اسم قديم',
+              phone: '01000000000')),
+          isNull);
+      final created = c.customers.firstWhere((cu) => cu.name == 'اسم قديم');
+      expect(created.pendingSync, isTrue);
+      // التعديل قبل المزامنة كان تحديثًا مباشرًا على صف مش موجود
+      // على السيرفر: ينجح شكليًا وبعدين الإنشاء يتزامن بالقديم.
+      expect(
+          await c.saveCustomer(
+              created.copyWith(name: 'اسم جديد', phone: '01111111111')),
+          isNull);
+      final op = c.sync.pending
+          .firstWhere((o) => o.type == SyncOpTypes.customer);
+      expect(op.payload['name'], 'اسم جديد');
+      expect(op.payload['phone'], '01111111111');
+      expect(c.customerById(created.id)!.name, 'اسم جديد');
+      gate.complete();
+    });
+
     test('إرسال التقفيل يقفل اليوم والمصاريف من الكاش', () async {
       final c = await demo(Role.rep);
       final totals = c.dayTotals('demo-rep', cairoNow());
