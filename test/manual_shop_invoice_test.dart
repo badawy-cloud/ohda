@@ -334,6 +334,65 @@ void main() {
     c.dispose();
   });
 
+
+  test('queued debt adjust shifts when settlement before it is rejected',
+      () async {
+    final c = await _demo(Role.supplier);
+    final customer = c.customers.firstWhere((cu) => cu.belongsTo('demo-rep'));
+    final debtBefore = customer.currentDebtPiasters;
+    expect(debtBefore, greaterThan(500));
+    expect(
+        await c.submitInvoice(
+          repId: 'demo-rep',
+          date: cairoNow(),
+          shopName: customer.name,
+          customerId: customer.id,
+          manualItems: _items,
+          totalPiasters: 30000,
+        ),
+        isNull);
+    final inv = c.invoices.first;
+    _become(c, 'demo-rep');
+    expect(await c.settleInvoice(inv, 10000, 'cash'), isNull);
+    // المدير أوفلاين عدّل الدين بعد التسوية: خصم 500 من الدين الشامل
+    // الجزء غير المدفوع، وهدف التعديل رقم مطلق معلّق ورا التسوية.
+    _become(c, 'demo-supplier');
+    expect(
+        await c.adjustCustomerDebt(
+            customer: c.customerById(customer.id)!,
+            newDebtPiasters: debtBefore + 19500),
+        isNull);
+    expect(
+        c.sync.pending
+            .where((o) => o.type == SyncOpTypes.debtAdjust)
+            .single
+            .payload['new_debt_piasters'],
+        debtBefore + 19500);
+
+    // التسوية اترفضت (الفاتورة اتلغت على السيرفر): هدف التعديل لازم
+    // ينقص بنفس الجزء غير المدفوع، وإلا هيتزامن ويرجّع دين وهمي.
+    c.handleSyncRejectedForTest(
+      SyncOp(
+        clientOpId: 'settle-rejected-2',
+        type: SyncOpTypes.invoiceSettle,
+        payload: {'invoice_id': inv.id, 'paid_piasters': 10000},
+        createdAt: DateTime.now(),
+      ),
+      const SyncRejectedException('الفاتورة اتلغت'),
+    );
+
+    expect(c.customerById(customer.id)!.currentDebtPiasters, debtBefore - 500,
+        reason: 'خصم المدير يفضل، ودين الفاتورة الملغية يتشال');
+    expect(
+        c.sync.pending
+            .where((o) => o.type == SyncOpTypes.debtAdjust)
+            .single
+            .payload['new_debt_piasters'],
+        debtBefore - 500,
+        reason: 'هدف تعديل الدين المعلّق يتحرك مع رجوع التسوية');
+    c.dispose();
+  });
+
   test('rejected invoice creation drops queued settle and rolls back',
       () async {
     final c = await _demo(Role.supplier);

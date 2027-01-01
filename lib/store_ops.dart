@@ -106,7 +106,7 @@ extension OhdaOps on AppController {
             .toList();
         final customerId = op.payload['customer_id']?.toString();
         if (customerId != null) {
-          _applyDebtDelta(customerId, -(total - paid));
+          _revertDebtOnRejection(customerId, -(total - paid));
         }
       case SyncOpTypes.deliveryCreate:
         // تسليم معلّق ورا الإنشاء المرفوض لازم يتشال معاه ويرجع
@@ -128,7 +128,7 @@ extension OhdaOps on AppController {
                   (queued.payload['paid_piasters'] as num?)?.toInt() ?? 0;
               final total =
                   (queued.payload['total_piasters'] as num?)?.toInt() ?? 0;
-              _applyDebtDelta(rejectedDelivery.customerId, -(total - paid));
+              _revertDebtOnRejection(rejectedDelivery.customerId, -(total - paid));
             }
           }
         }
@@ -152,7 +152,7 @@ extension OhdaOps on AppController {
                 : o)
             .toList();
         if (rejectedOrder != null && !rejectedOrder.isCancelled) {
-          _applyDebtDelta(
+          _revertDebtOnRejection(
               rejectedOrder.customerId,
               -(rejectedOrder.debtAddedPiasters -
                   rejectedOrder.oldDebtCollectedPiasters));
@@ -203,7 +203,7 @@ extension OhdaOps on AppController {
                         pendingSync: false, syncError: message)
                     : o)
                 .toList();
-            _applyDebtDelta(original.customerId, -delta);
+            _revertDebtOnRejection(original.customerId, -delta);
           }
         }
       case SyncOpTypes.orderCancel:
@@ -216,7 +216,7 @@ extension OhdaOps on AppController {
                 : o)
             .toList();
         if (cancelledOrder != null && cancelledOrder.isCancelled) {
-          _applyDebtDelta(
+          _revertDebtOnRejection(
               cancelledOrder.customerId,
               cancelledOrder.debtAddedPiasters -
                   cancelledOrder.oldDebtCollectedPiasters);
@@ -230,7 +230,7 @@ extension OhdaOps on AppController {
       case SyncOpTypes.collection:
         final cid = op.payload['customer_id']?.toString();
         final amt = (op.payload['amount_piasters'] as num?)?.toInt() ?? 0;
-        if (cid != null) _applyDebtDelta(cid, amt);
+        if (cid != null) _revertDebtOnRejection(cid, amt);
         // حركة التحصيل المحلية وزيارتها لازم يتعلموا مرفوضين زي
         // أي حركة: من غير كده يفضلوا «مستنيين مزامنة» ويتحسب
         // مبلغهم في كاش التقفيل وملخص اليوم رغم إن السيرفر رفضه
@@ -325,7 +325,7 @@ extension OhdaOps on AppController {
             sync.removePendingNow(queued.clientOpId);
           }
           if (rejectedInvoice.customerId != null) {
-            _applyDebtDelta(
+            _revertDebtOnRejection(
                 rejectedInvoice.customerId!,
                 -(rejectedInvoice.totalPiasters -
                     rejectedInvoice.paidPiasters));
@@ -361,7 +361,7 @@ extension OhdaOps on AppController {
                   : i)
               .toList();
           if (inv.customerId != null) {
-            _applyDebtDelta(
+            _revertDebtOnRejection(
                 inv.customerId!, -(inv.totalPiasters - inv.paidPiasters));
           }
         }
@@ -1100,6 +1100,46 @@ extension OhdaOps on AppController {
                     (c.currentDebtPiasters + deltaPiasters).clamp(0, 1 << 62))
             : c)
         .toList();
+  }
+
+
+  /// رجوع أثر دين بسبب رفض مزامنة: تعديل الدين المعلّق ورا العملية
+  /// المرفوضة هدفه رقم مطلق اتحسب والدين شامل أثرها، فلو فضل زي ما
+  /// هو هيتزامن بعد الرفض ويرجّع الدين الوهمي على السيرفر (مثلًا
+  /// تسوية فاتورة اتلغت وبعدها تعديل دين أوفلاين). نحرّك هدفه بنفس
+  /// مقدار الرجوع فيفضل فرق التعديل اللي المدير قصده زي ما هو.
+  void _revertDebtOnRejection(String customerId, int deltaPiasters) {
+    _applyDebtDelta(customerId, deltaPiasters);
+    if (deltaPiasters == 0) return;
+    for (final queued in sync.pending
+        .where((o) =>
+            o.type == SyncOpTypes.debtAdjust &&
+            o.payload['customer_id']?.toString() == customerId)
+        .toList()) {
+      final target =
+          (queued.payload['new_debt_piasters'] as num?)?.toInt() ?? 0;
+      final corrected = (target + deltaPiasters).clamp(0, 1 << 62);
+      if (!sync.updatePendingPayload(
+          queued.clientOpId, {'new_debt_piasters': corrected})) {
+        continue;
+      }
+      ledger = ledger
+          .map((e) => e.id == 'local-${queued.clientOpId}'
+              ? LedgerEntry(
+                  id: e.id,
+                  customerId: e.customerId,
+                  customerName: e.customerName,
+                  type: e.type,
+                  amountPiasters: e.amountPiasters +
+                      (corrected - target - deltaPiasters),
+                  balanceAfterPiasters: corrected,
+                  note: e.note,
+                  createdBy: e.createdBy,
+                  createdAt: e.createdAt,
+                )
+              : e)
+          .toList();
+    }
   }
 
   Future<void> _afterLocalOp() async {
