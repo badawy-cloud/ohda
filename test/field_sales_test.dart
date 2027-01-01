@@ -1364,6 +1364,64 @@ void main() {
       gate.complete();
     });
 
+    test('بيع آجل بعد التحصيل ما يخبيش تحصيل الدين الوهمي', () async {
+      final c = await demo(Role.rep);
+      c.demoMode = false;
+      final gate = Completer<void>();
+      c.sync.setExecutor((_) => gate.future);
+      c.sync.enqueueNow(type: 'first', payload: const {}, clientOpId: 'blk');
+      final customer = c.customerById('c3')!;
+      expect(customer.currentDebtPiasters, 0);
+      const item = OrderItem(
+        productId: 'p1',
+        productUnitId: 'u3',
+        unitName: 'قطعة',
+        quantity: 1,
+        piecesPerUnit: 1,
+        unitPricePiasters: 500,
+      );
+      // فاتورة آجلة، تحصيل دينها، وبعدين فاتورة آجلة تانية:
+      // الدين النهائي 500 شكله سليم، بس التحصيل اللي في النص
+      // اتحصّل من دين الأولى الوهمي لو الأولى اترفضت.
+      expect(
+          await c.submitCustomerOrder(
+              customer: customer,
+              items: [item],
+              paymentChannel: PaymentTypes.cash,
+              paidPiasters: 0),
+          isNull);
+      final firstOp =
+          c.sync.pending.singleWhere((o) => o.type == SyncOpTypes.order);
+      expect(
+          await c.collectCustomerDebt(
+              customer: c.customerById('c3')!, amountPiasters: 500),
+          isNull);
+      expect(
+          await c.submitCustomerOrder(
+              customer: c.customerById('c3')!,
+              items: [item],
+              paymentChannel: PaymentTypes.cash,
+              paidPiasters: 0),
+          isNull);
+      expect(c.customerById('c3')!.currentDebtPiasters, 500);
+      final cashBefore = c.dayTotals(c.me!.userId, cairoNow())['cash_piasters'];
+
+      expect(c.sync.removePendingNow(firstOp.clientOpId), isTrue);
+      c.handleSyncRejectedForTest(
+          firstOp, const SyncRejectedException('الفاتورة مرفوضة'));
+      expect(
+          c.sync.pending.where((o) => o.type == SyncOpTypes.collection),
+          isEmpty,
+          reason: 'التحصيل الوهمي يتشال رغم البيع اللي بعده');
+      expect(c.customerById('c3')!.currentDebtPiasters, 500,
+          reason: 'دين الفاتورة التانية يفضل كامل');
+      expect(c.orders.where((o) => o.isCancelled), hasLength(1),
+          reason: 'الأولى بس اللي اتلغت والتانية عايشة');
+      expect(c.dayTotals(c.me!.userId, cairoNow())['cash_piasters'],
+          (cashBefore as int) - 500);
+      gate.complete();
+    });
+
     test('إرسال التقفيل يقفل اليوم والمصاريف من الكاش', () async {
       final c = await demo(Role.rep);
       final totals = c.dayTotals('demo-rep', cairoNow());

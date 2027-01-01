@@ -1191,69 +1191,126 @@ extension OhdaOps on AppController {
   /// هو هيتزامن بعد الرفض ويرجّع الدين الوهمي على السيرفر (مثلًا
   /// تسوية فاتورة اتلغت وبعدها تعديل دين أوفلاين). نحرّك هدفه بنفس
   /// مقدار الرجوع فيفضل فرق التعديل اللي المدير قصده زي ما هو.
+  /// أثر عملية معلّقة على دين عميل بعينه، عشان نرجّع الدين لما
+  /// كان عليه عند موضع العملية دي في الطابور.
+  int _pendingDebtDelta(SyncOp op, String customerId) {
+    int p(String key) => (op.payload[key] as num?)?.toInt() ?? 0;
+    final mine = op.payload['customer_id']?.toString() == customerId;
+    switch (op.type) {
+      case SyncOpTypes.collection:
+        return mine ? -p('amount_piasters') : 0;
+      case SyncOpTypes.order:
+        if (!mine) return 0;
+        final queuedOrder =
+            orders.where((o) => o.clientOpId == op.clientOpId).firstOrNull;
+        return queuedOrder != null
+            ? queuedOrder.debtAddedPiasters -
+                queuedOrder.oldDebtCollectedPiasters
+            : p('total_piasters') -
+                p('paid_piasters') -
+                p('old_debt_collection_piasters');
+      case SyncOpTypes.orderEdit:
+      case SyncOpTypes.debtAdjust:
+        return mine ? p('_debt_delta') : 0;
+      case SyncOpTypes.orderCancel:
+        if (!mine) return 0;
+        final cancelled = orders
+            .where((o) => o.id == op.payload['order_id']?.toString())
+            .firstOrNull;
+        return cancelled == null
+            ? 0
+            : -(cancelled.debtAddedPiasters -
+                cancelled.oldDebtCollectedPiasters);
+      case SyncOpTypes.delivery:
+        return mine ? p('total_piasters') - p('paid_piasters') : 0;
+      case SyncOpTypes.invoiceSettle:
+        if (!mine) return 0;
+        final inv = invoices
+            .where((i) => i.id == op.payload['invoice_id']?.toString())
+            .firstOrNull;
+        return inv == null ? 0 : inv.totalPiasters - p('paid_piasters');
+      default:
+        return 0;
+    }
+  }
+
+  /// الدين المحلي زي ما كان قبل عملية معلّقة بعينها: الدين الحالي
+  /// ناقص أثرها وأثر كل اللي بعدها في الطابور.
+  int _debtBeforePending(SyncOp target, String customerId) {
+    var debt = customerById(customerId)?.currentDebtPiasters ?? 0;
+    var seen = false;
+    for (final op in sync.pending) {
+      if (op.clientOpId == target.clientOpId) seen = true;
+      if (seen) debt -= _pendingDebtDelta(op, customerId);
+    }
+    return debt;
+  }
+
   void _revertDebtOnRejection(String customerId, int deltaPiasters) {
-    // رجوع دين أكبر من الدين المحلي الحالي معناه إن تحصيل معلّق
-    // ورا العملية المرفوضة اتحصّل من الدين الوهمي نفسه (فاتورة
-    // آجلة أوفلاين وبعدها تحصيل دينها، والإنشاء اترفض): التحصيل
-    // ده هيتزامن على دين سيرفر أقل منه فيترفض، ورفضه يرجّع
-    // مبلغه كامل فوق الصفر فيبقى دين وهمي على العميل وكاشه محسوب
-    // في التقفيل لحد الرفض التاني. نشيل التحصيلات المعلّقة
-    // الزايدة عن الدين الحقيقي (الأحدث الأول) ونرجّع أثرها،
-    // ونفس الحكم لطلب معلّق حصّل دين قديم أكبر من دينه الجديد.
+    // تحصيل معلّق ورا العملية المرفوضة ممكن يكون اتحصّل من
+    // الدين الوهمي نفسه (فاتورة آجلة أوفلاين وبعدها تحصيل
+    // دينها، والإنشاء اترفض): التحصيل ده هيتزامن على دين سيرفر
+    // أقل منه فيترفض، ورفضه يرجّع مبلغه كامل فوق الصفر فيبقى
+    // دين وهمي على العميل وكاشه محسوب في التقفيل لحد الرفض
+    // التاني. الحكم عند موضع كل تحصيل في الطابور مش بالدين
+    // النهائي: بيع آجل بعد التحصيل كان بيخبي الوهمي (الدين
+    // النهائي شكله سليم) فيفضل التحصيل الغلط عايش وكاشه محسوب
+    // والدين ناقص بقيمة البيع الجديد. نشيل التحصيلات المعلّقة
+    // الزايدة عن الدين الحقيقي عند موضعها (الأحدث الأول)
+    // ونرجّع أثرها، ونفس الحكم لطلب معلّق حصّل دين قديم أكبر
+    // من الدين الحقيقي عند موضعه.
     if (deltaPiasters < 0) {
-      var excess =
-          -((customerById(customerId)?.currentDebtPiasters ?? 0) +
-              deltaPiasters);
-      if (excess > 0) {
-        for (final queued in sync.pending.reversed
-            .where((o) =>
-                o.type == SyncOpTypes.collection &&
-                o.payload['customer_id']?.toString() == customerId)
-            .toList()) {
-          if (excess <= 0) break;
-          if (!sync.removePendingNow(queued.clientOpId)) continue;
-          final amt =
-              (queued.payload['amount_piasters'] as num?)?.toInt() ?? 0;
-          excess -= amt;
-          _markCollectionOpRejected(
-              queued.clientOpId, 'اتحصّل من دين عملية اترفضت في المزامنة');
-          _revertDebtOnRejection(customerId, amt);
-        }
+      for (final queued in sync.pending.reversed
+          .where((o) =>
+              o.type == SyncOpTypes.collection &&
+              o.payload['customer_id']?.toString() == customerId)
+          .toList()) {
+        final amt =
+            (queued.payload['amount_piasters'] as num?)?.toInt() ?? 0;
+        final realBefore = _debtBeforePending(queued, customerId) +
+            deltaPiasters;
+        if (amt <= (realBefore < 0 ? 0 : realBefore)) continue;
+        if (!sync.removePendingNow(queued.clientOpId)) continue;
+        _markCollectionOpRejected(
+            queued.clientOpId, 'اتحصّل من دين عملية اترفضت في المزامنة');
+        _revertDebtOnRejection(customerId, amt);
       }
-      if (excess > 0) {
-        for (final queued in sync.pending.reversed
-            .where((o) =>
-                o.type == SyncOpTypes.order &&
-                o.payload['customer_id']?.toString() == customerId)
-            .toList()) {
-          if (excess <= 0) break;
-          final queuedOrder = orders
-              .where((o) => o.clientOpId == queued.clientOpId)
-              .firstOrNull;
-          if (queuedOrder == null || queuedOrder.isCancelled) continue;
-          final net = queuedOrder.debtAddedPiasters -
-              queuedOrder.oldDebtCollectedPiasters;
-          if (net >= 0) continue;
-          if (!sync.removePendingNow(queued.clientOpId)) continue;
-          excess += net;
-          orders = orders
-              .map((o) => o.id == queuedOrder.id
-                  ? o.copyWith(
-                      status: 'cancelled',
-                      pendingSync: false,
-                      syncError: 'حصّل دين عملية اترفضت في المزامنة')
-                  : o)
-              .toList();
-          for (final dependent in sync.pending
-              .where((o) =>
-                  (o.type == SyncOpTypes.orderEdit ||
-                      o.type == SyncOpTypes.orderCancel) &&
-                  o.payload['order_id'] == queuedOrder.id)
-              .toList()) {
-            sync.removePendingNow(dependent.clientOpId);
-          }
-          _revertDebtOnRejection(customerId, -net);
+      for (final queued in sync.pending.reversed
+          .where((o) =>
+              o.type == SyncOpTypes.order &&
+              o.payload['customer_id']?.toString() == customerId)
+          .toList()) {
+        final queuedOrder = orders
+            .where((o) => o.clientOpId == queued.clientOpId)
+            .firstOrNull;
+        if (queuedOrder == null || queuedOrder.isCancelled) continue;
+        final net = queuedOrder.debtAddedPiasters -
+            queuedOrder.oldDebtCollectedPiasters;
+        if (net >= 0) continue;
+        final realBefore = _debtBeforePending(queued, customerId) +
+            deltaPiasters;
+        if (queuedOrder.oldDebtCollectedPiasters <=
+            (realBefore < 0 ? 0 : realBefore)) {
+          continue;
         }
+        if (!sync.removePendingNow(queued.clientOpId)) continue;
+        orders = orders
+            .map((o) => o.id == queuedOrder.id
+                ? o.copyWith(
+                    status: 'cancelled',
+                    pendingSync: false,
+                    syncError: 'حصّل دين عملية اترفضت في المزامنة')
+                : o)
+            .toList();
+        for (final dependent in sync.pending
+            .where((o) =>
+                (o.type == SyncOpTypes.orderEdit ||
+                    o.type == SyncOpTypes.orderCancel) &&
+                o.payload['order_id'] == queuedOrder.id)
+            .toList()) {
+          sync.removePendingNow(dependent.clientOpId);
+        }
+        _revertDebtOnRejection(customerId, -net);
       }
     }
     _applyDebtDelta(customerId, deltaPiasters);
