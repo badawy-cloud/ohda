@@ -362,6 +362,11 @@ class SyncService extends ChangeNotifier {
   bool isPending(String clientOpId) =>
       _queue.any((o) => o.clientOpId == clientOpId);
 
+  /// العملية بتتبعت للسيرفر دلوقتي: حذفها أو تعديلها مستحيل لحد
+  /// ما تخلص، فاللي هيشيل مجموعة عمليات يتحقق الأول قبل ما يشيل
+  /// أي واحدة منها.
+  bool isInFlight(String clientOpId) => _inFlightOpId == clientOpId;
+
   /// إعادة محاولة عملية مرفوضة يدويًا (بعد تصحيح السبب).
   Future<void> retryRejected(String clientOpId) async {
     final i = _rejected.indexWhere((o) => o.clientOpId == clientOpId);

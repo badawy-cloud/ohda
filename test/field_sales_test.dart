@@ -943,6 +943,60 @@ void main() {
       gate.complete();
     });
 
+    test('إلغاء طلب متزامن له تعديل معلّق يشيل التعديل ويرجع الأصلي',
+        () async {
+      final c = await demo(Role.rep);
+      c.demoMode = false;
+      final gate = Completer<void>();
+      c.sync.setExecutor((_) => gate.future);
+      c.sync.enqueueNow(type: 'first', payload: const {}, clientOpId: 'blk');
+      final customer = c.customerById('c3')!;
+      final debtBefore = customer.currentDebtPiasters;
+      const item = OrderItem(
+        productId: 'p1',
+        productUnitId: 'u3',
+        unitName: 'قطعة',
+        quantity: 1,
+        piecesPerUnit: 1,
+        unitPricePiasters: 500,
+      );
+      expect(
+          await c.submitCustomerOrder(
+              customer: customer,
+              items: [item],
+              paymentChannel: PaymentTypes.cash,
+              paidPiasters: 0),
+          isNull);
+      final order = c.orders.first;
+      // الإنشاء وصل السيرفر خلاص، والتعديل هو اللي لسه معلّق.
+      expect(c.sync.removePendingNow(order.clientOpId!), isTrue);
+      expect(
+          await c.editCustomerOrder(
+              order: order,
+              items: [item],
+              paymentChannel: PaymentTypes.cash,
+              paidPiasters: 200,
+              note: 'تصحيح المدفوع'),
+          isNull);
+      expect(
+          c.sync.pending.where((o) => o.type == SyncOpTypes.orderEdit),
+          hasLength(1));
+      // الإلغاء كان يسيب التعديل في الطابور: لو اترفض بعد الإلغاء
+      // يرجّع الطلب حي فوق الملغي ويبوّظ الدين.
+      expect(await c.cancelCustomerOrder(c.orders.first), isNull);
+      expect(
+          c.sync.pending.where((o) => o.type == SyncOpTypes.orderEdit),
+          isEmpty);
+      expect(
+          c.sync.pending.where((o) => o.type == SyncOpTypes.orderCancel),
+          hasLength(1));
+      expect(c.orders.first.isCancelled, isTrue);
+      expect(c.orders.first.paidPiasters, 0,
+          reason: 'الملغي هو نسخة السيرفر الأصلية مش المعدّلة');
+      expect(c.customerById('c3')!.currentDebtPiasters, debtBefore);
+      gate.complete();
+    });
+
     test('إرسال التقفيل يقفل اليوم والمصاريف من الكاش', () async {
       final c = await demo(Role.rep);
       final totals = c.dayTotals('demo-rep', cairoNow());

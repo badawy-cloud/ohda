@@ -1149,6 +1149,36 @@ extension OhdaOps on AppController {
     if (closingSubmittedToday(order.repId)) {
       return 'اليوم اتقفل خلاص — لازم المدير يرجّع التقفيل الأول';
     }
+    // طلب متزامن وله تعديلات لسه في الطابور: لو الإلغاء اتبعت
+    // وراها واترفض التعديل، رفضه كان يرجّع نسخة ما قبل التعديل
+    // حيّة فوق الملغي ويبوّظ الدين. نشيل التعديلات المعلّقة
+    // ونرجّع الطلب والدين لنسخة السيرفر الأصلية، وبعدين الإلغاء
+    // يشتغل عليها هي بس. (إنشاء لسه في الطابور له مساره تحت.)
+    if (!demoMode &&
+        !(order.clientOpId != null && sync.isPending(order.clientOpId!))) {
+      final queuedEdits = sync.pending
+          .where((o) =>
+              o.type == SyncOpTypes.orderEdit &&
+              o.payload['order_id'] == order.id)
+          .toList();
+      final restore = queuedEdits.firstOrNull?.payload['_restore_order'];
+      if (queuedEdits.isNotEmpty && restore is Map) {
+        if (queuedEdits.any((o) => sync.isInFlight(o.clientOpId))) {
+          return 'تعديل الفاتورة بيتبعت دلوقتي — استنى لحظة وحاول تاني';
+        }
+        var debtDelta = 0;
+        for (final op in queuedEdits) {
+          debtDelta += (op.payload['_debt_delta'] as num?)?.toInt() ?? 0;
+          sync.removePendingNow(op.clientOpId);
+        }
+        final original =
+            CustomerOrder.fromJson(Map<String, dynamic>.from(restore));
+        orders =
+            orders.map((o) => o.id == order.id ? original : o).toList();
+        _applyDebtDelta(order.customerId, -debtDelta);
+        order = original;
+      }
+    }
     // إلغاء طلب دينه اتحصّل بعده: يرفض لو الدين هيبقى سالب
     final customer = customerById(order.customerId);
     if (customer != null &&
