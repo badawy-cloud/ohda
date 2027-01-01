@@ -1312,6 +1312,71 @@ extension OhdaOps on AppController {
         }
         _revertDebtOnRejection(customerId, -net);
       }
+      // ونفس الحكم لتعديل فاتورة معلّق حصّل «دين قديم» من الدين
+      // الوهمي: التعديل هيتزامن على دين سيرفر أقل من تحصيله
+      // فيترفض، ورفضه يرجّع فرقه كامل فوق الصفر (الرجوع هنا
+      // اتاكل في clamp الصفر) فيبقى دين وهمي وكاش التعديل محسوب
+      // في التقفيل لحد الرفض التاني. نشيل التعديل ونرجّع الفاتورة
+      // لنسخة السيرفر فورًا؛ المستخدم يعدّل تاني بالأرقام الصح.
+      for (final queued in sync.pending.reversed
+          .where((o) =>
+              o.type == SyncOpTypes.orderEdit &&
+              o.payload['customer_id']?.toString() == customerId)
+          .toList()) {
+        final oldColl =
+            (queued.payload['old_debt_collection_piasters'] as num?)
+                    ?.toInt() ??
+                0;
+        if (oldColl <= 0) continue;
+        final restore = queued.payload['_restore_order'];
+        if (restore is! Map) continue;
+        final original =
+            CustomerOrder.fromJson(Map<String, dynamic>.from(restore));
+        final restoreNet =
+            original.debtAddedPiasters - original.oldDebtCollectedPiasters;
+        // الدين الحقيقي قبل الفاتورة المعدّلة عند موضع التعديل:
+        // الحالي قبل التعديل ناقص أثر الفاتورة نفسها وناقص الوهمي.
+        final realExcl = _debtBeforePending(queued, customerId) +
+            deltaPiasters -
+            restoreNet;
+        if (oldColl <= (realExcl < 0 ? 0 : realExcl)) continue;
+        final pos =
+            sync.pending.indexWhere((o) => o.clientOpId == queued.clientOpId);
+        if (pos < 0) continue;
+        final after = sync.pending.skip(pos + 1).toList();
+        final editDelta =
+            (queued.payload['_debt_delta'] as num?)?.toInt() ?? 0;
+        if (!sync.removePendingNow(queued.clientOpId)) continue;
+        // تعديل تاني معلّق وراه على نفس الفاتورة: حالته المحلية
+        // مطلقة فتفضل، بس لقطة استرجاعه تنتقل لنسخة السيرفر
+        // وفرق الدين يتجمع — زي رفض التعديل نفسه بالظبط.
+        final nextEdit = after
+            .where((o) =>
+                o.type == SyncOpTypes.orderEdit &&
+                o.payload['order_id'] == original.id)
+            .firstOrNull;
+        final chained = nextEdit != null &&
+            sync.updatePendingPayload(nextEdit.clientOpId, {
+              '_restore_order': restore,
+              '_debt_delta': editDelta +
+                  ((nextEdit.payload['_debt_delta'] as num?)?.toInt() ?? 0),
+            });
+        if (chained) continue;
+        final cancelQueued = after.any((o) =>
+            o.type == SyncOpTypes.orderCancel &&
+            o.payload['order_id'] == original.id);
+        orders = orders
+            .map((o) => o.id == original.id
+                ? original.copyWith(
+                    status: cancelQueued ? 'cancelled' : original.status,
+                    pendingSync: cancelQueued,
+                    syncError: 'حصّل دين عملية اترفضت في المزامنة')
+                : o)
+            .toList();
+        if (!cancelQueued) {
+          _revertDebtOnRejection(customerId, -editDelta);
+        }
+      }
     }
     _applyDebtDelta(customerId, deltaPiasters);
     if (deltaPiasters == 0) return;

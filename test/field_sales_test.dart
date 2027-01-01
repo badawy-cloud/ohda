@@ -1422,6 +1422,77 @@ void main() {
       gate.complete();
     });
 
+    test('تعديل فاتورة حصّل دين وهمي يتشال مع رفض الفاتورة الآجلة',
+        () async {
+      final c = await demo(Role.rep);
+      c.demoMode = false;
+      final gate = Completer<void>();
+      c.sync.setExecutor((_) => gate.future);
+      c.sync.enqueueNow(type: 'first', payload: const {}, clientOpId: 'blk');
+      final customer = c.customerById('c3')!;
+      expect(customer.currentDebtPiasters, 0);
+      const item = OrderItem(
+        productId: 'p1',
+        productUnitId: 'u3',
+        unitName: 'قطعة',
+        quantity: 1,
+        piecesPerUnit: 1,
+        unitPricePiasters: 500,
+      );
+      // فاتورة مدفوعة متزامنة (نشيل عملية إنشائها من الطابور).
+      expect(
+          await c.submitCustomerOrder(
+              customer: customer,
+              items: [item],
+              paymentChannel: PaymentTypes.cash,
+              paidPiasters: 500),
+          isNull);
+      final paidOrder = c.orders.first;
+      expect(c.sync.removePendingNow(paidOrder.clientOpId!), isTrue);
+      // فاتورة آجلة أوفلاين: الدين المحلي بقى 500 وهمي لسه.
+      expect(
+          await c.submitCustomerOrder(
+              customer: c.customerById('c3')!,
+              items: [item],
+              paymentChannel: PaymentTypes.cash,
+              paidPiasters: 0),
+          isNull);
+      final creditOp =
+          c.sync.pending.singleWhere((o) => o.type == SyncOpTypes.order);
+      expect(c.customerById('c3')!.currentDebtPiasters, 500);
+      // تعديل المدفوعة لتحصيل الدين الوهمي كله كدين قديم.
+      expect(
+          await c.editCustomerOrder(
+              order: c.orders.firstWhere((o) => o.id == paidOrder.id),
+              items: [item],
+              paymentChannel: PaymentTypes.cash,
+              paidPiasters: 500,
+              oldDebtCollectionPiasters: 500,
+              note: 'تحصيل قديم'),
+          isNull);
+      expect(c.customerById('c3')!.currentDebtPiasters, 0);
+      final cashBefore = c.dayTotals(c.me!.userId, cairoNow())['cash_piasters'];
+
+      // السيرفر رفض الآجلة: التعديل المعلّق وراها لازم يتشال
+      // وترجع المدفوعة لأصلها، وإلا هيترفض هو كمان ويرجّع
+      // 500 دين وهمي على عميل دينه صفر.
+      expect(c.sync.removePendingNow(creditOp.clientOpId), isTrue);
+      c.handleSyncRejectedForTest(
+          creditOp, const SyncRejectedException('الفاتورة مرفوضة'));
+      expect(
+          c.sync.pending.where((o) => o.type == SyncOpTypes.orderEdit),
+          isEmpty,
+          reason: 'تعديل حصّل دين وهمي ما يفضلش في الطابور');
+      final restored = c.orders.firstWhere((o) => o.id == paidOrder.id);
+      expect(restored.oldDebtCollectedPiasters, 0);
+      expect(restored.isCancelled, isFalse);
+      expect(c.customerById('c3')!.currentDebtPiasters, 0);
+      expect(c.dayTotals(c.me!.userId, cairoNow())['cash_piasters'],
+          (cashBefore as int) - 500,
+          reason: 'كاش تحصيل الدين الوهمي يخرج من التقفيل');
+      gate.complete();
+    });
+
     test('إرسال التقفيل يقفل اليوم والمصاريف من الكاش', () async {
       final c = await demo(Role.rep);
       final totals = c.dayTotals('demo-rep', cairoNow());
