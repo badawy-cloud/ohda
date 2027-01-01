@@ -5,6 +5,7 @@ import 'package:ohda/core/constants/app_constants.dart';
 import 'package:ohda/core/services/sync_service.dart';
 import 'package:ohda/data/local_db/app_database.dart';
 import 'package:ohda/data/models/sync_op.dart';
+import 'package:ohda/data/repositories/ohda_repository.dart';
 import 'package:ohda/models.dart';
 import 'package:ohda/store.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -382,6 +383,47 @@ void main() {
     ];
     expect(await c.settleInvoice(inv, 10000, 'cash'), isNull);
     expect(c.invoices.firstWhere((i) => i.id == inv.id).isSettled, isTrue);
+    c.dispose();
+  });
+
+  test('pending settlement survives server reload before sync', () async {
+    final c = await _demo(Role.supplier);
+    final customer =
+        c.customers.firstWhere((cu) => cu.belongsTo('demo-rep'));
+    final debtBefore = customer.currentDebtPiasters;
+    expect(
+        await c.submitInvoice(
+          repId: 'demo-rep',
+          date: cairoNow(),
+          shopName: customer.name,
+          customerId: customer.id,
+          manualItems: _items,
+          totalPiasters: 30000,
+        ),
+        isNull);
+    final inv = c.invoices.first;
+    _become(c, 'demo-rep');
+    expect(await c.settleInvoice(inv, 10000, 'cash'), isNull);
+    // عملية التسوية في الطابور (من غير customer_id زي العمليات
+    // القديمة) والسيرفر لسه شايف الفاتورة غير مسوّاة والدين قديم.
+    c.sync.enqueueNow(
+      type: SyncOpTypes.invoiceSettle,
+      payload: {'invoice_id': inv.id, 'paid_piasters': 10000},
+    );
+    final serverInv = inv.copyWith(
+        paidPiasters: 0, settlementStatus: 'unsettled', pendingSync: false);
+    c.invoices = c.mergeServerInvoices([serverInv]);
+    final merged = c.invoices.firstWhere((i) => i.id == inv.id);
+    expect(merged.isSettled, isTrue,
+        reason: 'التحديث قبل المزامنة ما يرجّعش الفاتورة غير مسوّاة');
+    expect(merged.paidPiasters, 10000);
+    c.applySnapshotForTest(OhdaSnapshot(
+        customers: [customer.copyWith(currentDebtPiasters: debtBefore)]));
+    expect(c.customerById(customer.id)!.currentDebtPiasters,
+        debtBefore + 20000,
+        reason: 'دين التسوية المعلّقة يفضل محلي لحد المزامنة');
+    // وتسوية تانية مرفوضة لأنها لسه مسوّاة محليًا.
+    expect(await c.settleInvoice(merged, 30000, 'cash'), isNotNull);
     c.dispose();
   });
 }

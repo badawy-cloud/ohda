@@ -959,6 +959,9 @@ class AppController extends ChangeNotifier {
   void handleSyncRejectedForTest(SyncOp op, Object error) =>
       _onSyncRejected(op, error);
 
+  /// للاختبارات: محاكاة وصول لقطة سيرفر ودمجها مع المحلي المعلّق.
+  void applySnapshotForTest(OhdaSnapshot snap) => _applySnapshot(snap);
+
   Future<void> _enterDemo(Role? role) async {
     demoMode = true;
     signedIn = true;
@@ -1563,14 +1566,7 @@ class AppController extends ChangeNotifier {
             !nextClosings.any((n) => n.clientOpId == c.clientOpId)),
         ...nextClosings,
       ];
-      invoices = [
-        ...invoices.where((i) =>
-            i.pendingSync &&
-            i.clientOpId != null &&
-            pendingIds.contains(i.clientOpId) &&
-            !nextInvoices.any((n) => n.clientOpId == i.clientOpId)),
-        ...nextInvoices,
-      ];
+      invoices = mergeServerInvoices(nextInvoices);
       online = true;
       error = null;
       _subscribeRealtime(bizId);
@@ -2905,6 +2901,30 @@ class AppController extends ChangeNotifier {
     );
   }
 
+  /// دمج فواتير السيرفر مع المحلي المعلّق: إنشاء لسه في الطابور
+  /// يفضل ظاهر، وتسوية لسه في الطابور تفضل مسوّاة محليًا — عملية
+  /// التسوية ليها opId جديد غير opId إنشاء الفاتورة، فمن غير كده
+  /// أي تحديث قبل المزامنة كان بيرجّع الفاتورة غير مسوّاة،
+  /// وكاشها يطلع من التقفيل، والمندوب يقدر يسوّيها تاني.
+  List<Invoice> mergeServerInvoices(List<Invoice> nextInvoices) {
+    final pendingIds = sync.pending.map((o) => o.clientOpId).toSet();
+    final pendingSettleIds = sync.pending
+        .where((o) => o.type == SyncOpTypes.invoiceSettle)
+        .map((o) => o.payload['invoice_id']?.toString())
+        .whereType<String>()
+        .toSet();
+    final localById = {for (final i in invoices) i.id: i};
+    return [
+      ...invoices.where((i) =>
+          i.pendingSync &&
+          i.clientOpId != null &&
+          pendingIds.contains(i.clientOpId) &&
+          !nextInvoices.any((n) => n.clientOpId == i.clientOpId)),
+      ...nextInvoices.map((n) =>
+          pendingSettleIds.contains(n.id) ? (localById[n.id] ?? n) : n),
+    ];
+  }
+
   List<Invoice> invoicesForDay(String repId, DateTime day) => invoices
       .where((i) =>
           i.repId == repId &&
@@ -3121,6 +3141,9 @@ class AppController extends ChangeNotifier {
       payload: {
         'invoice_id': inv.id,
         'invoice_client_op_id': inv.clientOpId,
+        // محلي بس (البوابة ما تبعتوش): عشان دين العميل المحلي
+        // يفضل محفوظ في الدمج لحد ما التسوية تتزامن.
+        'customer_id': inv.customerId,
         'paid_piasters': paidPiasters,
         'paid_method': paidMethod,
         'client_created_at': cairoNow().toUtc().toIso8601String(),

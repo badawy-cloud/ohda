@@ -405,6 +405,20 @@ extension OhdaOps on AppController {
         .map((o) => o.payload['customer_id']?.toString())
         .whereType<String>()
         .toSet();
+    // تسوية فاتورة محل معلّقة زوّدت دين عميلها محليًا: عمليات
+    // قديمة في الطابور مافيهاش customer_id، فنجيب العميل من
+    // الفاتورة المحلية نفسها وإلا الدين يرجع لرقم السيرفر قبل
+    // ما التسوية تتزامن وبعدين يقفز تاني.
+    final pendingSettleIds = sync.pending
+        .where((o) => o.type == SyncOpTypes.invoiceSettle)
+        .map((o) => o.payload['invoice_id']?.toString())
+        .whereType<String>()
+        .toSet();
+    for (final inv in invoices) {
+      if (pendingSettleIds.contains(inv.id) && inv.customerId != null) {
+        pendingCustomerIds.add(inv.customerId!);
+      }
+    }
 
     final localDebt = {for (final c in customers) c.id: c.currentDebtPiasters};
     final serverCustomerIds = snap.customers.map((c) => c.id).toSet();
