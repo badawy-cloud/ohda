@@ -514,11 +514,18 @@ class AppController extends ChangeNotifier {
     // التقفيل كانت بتطلب من المندوب كاش أقل من اللي المدير شايفه،
     // وملخص الرئيسية بيحسبها والتقفيل لأ.
     for (final inv in invoices) {
+      // التسوية تتحسب بيوم التحصيل مش يوم الفاتورة: فاتورة من يوم
+      // تقفيله اتعتمد واتحصّلت النهارده كاشها مع المندوب النهارده،
+      // ولو اتحسبت بيوم الفاتورة كانت هتبقى مستحيلة التسوية أصلًا
+      // (التقفيل المعتمد ما بيترجعش) وكاشها ما يدخلش أي تقفيل.
+      final settledOnDay = inv.settledAt != null
+          ? onCairoDay(inv.settledAt!, day)
+          : sameDay(inv.date, day);
       if (inv.repId != repId ||
           !inv.isSettled ||
           inv.status == InvoiceStatus.cancelled ||
           inv.status == InvoiceStatus.rejected ||
-          !sameDay(inv.date, day)) {
+          !settledOnDay) {
         continue;
       }
       if (inv.paidMethod == 'transfer') {
@@ -3116,17 +3123,20 @@ class AppController extends ChangeNotifier {
     if (!isManager && inv.repId != me?.userId) {
       return 'تحصيل فاتورة المحل للمندوب المسندة له أو المدير بس';
     }
-    // السيرفر بيرفض تسوية فاتورة يوم تقفيله معتمد
+    // السيرفر بيرفض تسوية في يوم تقفيله معتمد
     // (closing_already_approved): من غير الحارس ده التسوية
     // بتتطبق محليًا وتزوّد دين العميل، وبعدين ترجع عند رفض
-    // المزامنة بعد ما المندوب حصّل فعلًا. التقفيل المقدّم بس
-    // أو المعتمد ومستني إعادة اعتماد التسوية عليه مسموحة.
+    // المزامنة بعد ما المندوب حصّل فعلًا. الحارس على يوم
+    // التحصيل (النهارده) مش يوم الفاتورة: فاتورة قديمة يومها
+    // اتقفل واتعتمد تتحصّل النهارده وتدخل تقفيل النهارده.
+    // التقفيل المقدّم بس أو المعتمد ومستني إعادة اعتماد
+    // التسوية عليه مسموحة.
     if (closings.any((cl) =>
         cl.repId == inv.repId &&
-        sameDay(cl.date, inv.date) &&
+        sameDay(cl.date, cairoNow()) &&
         cl.status == ClosingStatus.approved &&
         !cl.needsReapproval)) {
-      return 'تقفيل يوم الفاتورة ده معتمد خلاص — التسوية محتاجة المدير يرجّع التقفيل أو يعيد اعتماده الأول';
+      return 'تقفيل النهارده معتمد خلاص — التسوية محتاجة المدير يعيد اعتماد تقفيل النهارده الأول';
     }
     final debt = inv.totalPiasters - paidPiasters;
     invoices = invoices

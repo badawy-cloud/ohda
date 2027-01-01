@@ -1049,7 +1049,11 @@ extension OhdaOps on AppController {
           inv.status == InvoiceStatus.rejected) {
         continue;
       }
-      if (!sameDay(inv.date, today)) continue;
+      // بيوم التحصيل زي dayTotals وتقفيل السيرفر، مش يوم الفاتورة.
+      final settledToday = inv.settledAt != null
+          ? sameCairoDay(inv.settledAt!, DateTime.now())
+          : sameDay(inv.date, today);
+      if (!settledToday) continue;
       if (!isManager && inv.repId != repId) continue;
       sales += inv.totalPiasters;
       collected += inv.paidPiasters;

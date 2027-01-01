@@ -492,6 +492,52 @@ void main() {
     c.dispose();
   });
 
+  test('old invoice settles after its day closing approved, counts today',
+      () async {
+    final c = await _demo(Role.supplier);
+    final customer = c.customers.firstWhere((cu) => cu.belongsTo('demo-rep'));
+    final debtBefore = customer.currentDebtPiasters;
+    final yesterday = cairoNow().subtract(const Duration(days: 1));
+    expect(
+        await c.submitInvoice(
+          repId: 'demo-rep',
+          date: yesterday,
+          shopName: customer.name,
+          customerId: customer.id,
+          manualItems: _items,
+          totalPiasters: 30000,
+        ),
+        isNull);
+    final inv = c.invoices.first;
+    // يوم الفاتورة اتقفل واتعتمد وهي لسه ما اتحصّلتش: التحصيل
+    // النهارده لازم يمشي وكاشه يدخل تقفيل النهارده مش امبارح.
+    c.closings = [
+      DayClosing(
+          id: 'closing-yesterday',
+          repId: 'demo-rep',
+          date: yesterday,
+          status: ClosingStatus.approved,
+          totals: const {}),
+    ];
+    final todayBefore = c.dayTotals('demo-rep', cairoNow());
+    final yesterdayBefore = c.dayTotals('demo-rep', yesterday);
+    final summaryBefore = c.todaySummary('demo-rep');
+    _become(c, 'demo-rep');
+    expect(await c.settleInvoice(inv, 10000, 'cash'), isNull,
+        reason: 'فاتورة قديمة ما تبقاش مستحيلة التسوية بعد اعتماد يومها');
+    expect(c.customerById(customer.id)!.currentDebtPiasters,
+        debtBefore + 20000);
+    expect(c.dayTotals('demo-rep', cairoNow())['cash_piasters'],
+        (todayBefore['cash_piasters'] as int) + 10000,
+        reason: 'كاش التحصيل يدخل يوم التحصيل');
+    expect(c.dayTotals('demo-rep', yesterday)['cash_piasters'],
+        yesterdayBefore['cash_piasters'],
+        reason: 'يوم الفاتورة المعتمد ما يتغيّرش');
+    expect(c.todaySummary('demo-rep')['cash_collected'],
+        summaryBefore['cash_collected']! + 10000);
+    c.dispose();
+  });
+
   test('pending settlement survives server reload before sync', () async {
     final c = await _demo(Role.supplier);
     final customer = c.customers.firstWhere((cu) => cu.belongsTo('demo-rep'));
