@@ -3042,6 +3042,18 @@ class AppController extends ChangeNotifier {
     if (!isManager && inv.repId != me?.userId) {
       return 'تحصيل فاتورة المحل للمندوب المسندة له أو المدير بس';
     }
+    // السيرفر بيرفض تسوية فاتورة يوم تقفيله معتمد
+    // (closing_already_approved): من غير الحارس ده التسوية
+    // بتتطبق محليًا وتزوّد دين العميل، وبعدين ترجع عند رفض
+    // المزامنة بعد ما المندوب حصّل فعلًا. التقفيل المقدّم بس
+    // أو المعتمد ومستني إعادة اعتماد التسوية عليه مسموحة.
+    if (closings.any((cl) =>
+        cl.repId == inv.repId &&
+        sameDay(cl.date, inv.date) &&
+        cl.status == ClosingStatus.approved &&
+        !cl.needsReapproval)) {
+      return 'تقفيل يوم الفاتورة ده معتمد خلاص — التسوية محتاجة المدير يرجّع التقفيل أو يعيد اعتماده الأول';
+    }
     final debt = inv.totalPiasters - paidPiasters;
     invoices = invoices
         .map((i) => i.id == inv.id

@@ -336,4 +336,52 @@ void main() {
         reason: 'كاش التسوية المرفوضة ما يدخلش تقفيل اليوم');
     c.dispose();
   });
+
+  test('settle blocked on approved closing day, allowed if reapproval',
+      () async {
+    final c = await _demo(Role.supplier);
+    final customer =
+        c.customers.firstWhere((cu) => cu.belongsTo('demo-rep'));
+    final debtBefore = customer.currentDebtPiasters;
+    expect(
+        await c.submitInvoice(
+          repId: 'demo-rep',
+          date: cairoNow(),
+          shopName: customer.name,
+          customerId: customer.id,
+          manualItems: _items,
+          totalPiasters: 30000,
+        ),
+        isNull);
+    final inv = c.invoices.first;
+    // المدير اعتمد تقفيل اليوم والفاتورة لسه غير مسوّاة.
+    c.closings = [
+      DayClosing(
+          id: 'closing-approved',
+          repId: 'demo-rep',
+          date: cairoNow(),
+          status: ClosingStatus.approved,
+          totals: const {}),
+      ...c.closings,
+    ];
+    _become(c, 'demo-rep');
+    expect(await c.settleInvoice(inv, 10000, 'cash'), isNotNull,
+        reason: 'السيرفر بيرفضها closing_already_approved');
+    expect(c.invoices.firstWhere((i) => i.id == inv.id).isUnsettled, isTrue);
+    expect(c.customerById(customer.id)!.currentDebtPiasters, debtBefore,
+        reason: 'دين العميل ما يزيدش على تسوية هتترفض');
+    // تقفيل معتمد ومستني إعادة اعتماد: التسوية مسموحة زي السيرفر.
+    c.closings = [
+      DayClosing(
+          id: 'closing-approved',
+          repId: 'demo-rep',
+          date: cairoNow(),
+          status: ClosingStatus.approved,
+          totals: const {},
+          needsReapproval: true),
+    ];
+    expect(await c.settleInvoice(inv, 10000, 'cash'), isNull);
+    expect(c.invoices.firstWhere((i) => i.id == inv.id).isSettled, isTrue);
+    c.dispose();
+  });
 }
