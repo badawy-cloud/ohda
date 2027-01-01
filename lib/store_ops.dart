@@ -381,6 +381,48 @@ extension OhdaOps on AppController {
         // الحالة الحقيقية بدل ما يفضل ظاهر «بانتظار التأكيد».
         unawaited(_loadFromSupabase());
       case SyncOpTypes.customer:
+        // طلب معلّق ورا إنشاء العميل المرفوض لازم يتشال معاه
+        // ويرجع أثره فورًا: العميل ما وصلش السيرفر أصلًا (مندوب
+        // عمل عميل سريع من الفاتورة وباع له أوفلاين)، فلو فضل
+        // الطلب هيتزامن على عميل مش موجود فيترفض، ولحد لحظة
+        // الرفض التاني كاشه محسوب في تقفيل اليوم ودينه زايد
+        // والعربية ناقصة على بيع لعميل مرفوض إنشاؤه.
+        final rejectedCustomerId = op.payload['customer_id']?.toString();
+        if (rejectedCustomerId != null) {
+          for (final queued in sync.pending
+              .where((o) =>
+                  o.type == SyncOpTypes.order &&
+                  o.payload['customer_id']?.toString() == rejectedCustomerId)
+              .toList()) {
+            if (!sync.removePendingNow(queued.clientOpId)) continue;
+            final queuedOrder = orders
+                .where((o) => o.clientOpId == queued.clientOpId)
+                .firstOrNull;
+            if (queuedOrder == null) continue;
+            if (!queuedOrder.isCancelled) {
+              _applyDebtDelta(
+                  rejectedCustomerId,
+                  -(queuedOrder.debtAddedPiasters -
+                      queuedOrder.oldDebtCollectedPiasters));
+            }
+            orders = orders
+                .map((o) => o.id == queuedOrder.id
+                    ? o.copyWith(
+                        status: 'cancelled',
+                        pendingSync: false,
+                        syncError: message)
+                    : o)
+                .toList();
+            for (final dependent in sync.pending
+                .where((o) =>
+                    (o.type == SyncOpTypes.orderEdit ||
+                        o.type == SyncOpTypes.orderCancel) &&
+                    o.payload['order_id'] == queuedOrder.id)
+                .toList()) {
+              sync.removePendingNow(dependent.clientOpId);
+            }
+          }
+        }
         customers = customers
             .map((c) => c.id == op.payload['customer_id']
                 ? c.copyWith(pendingSync: false, syncError: message)

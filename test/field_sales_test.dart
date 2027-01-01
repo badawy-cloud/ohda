@@ -885,6 +885,63 @@ void main() {
       gate.complete();
     });
 
+    test('رفض إنشاء عميل يشيل طلبه المعلّق ويرجع دينه وكاشه', () async {
+      final c = await demo(Role.rep);
+      c.demoMode = false;
+      // عملية واقفة في أول الطابور (أوفلاين) فإنشاء العميل وطلبه
+      // يفضلوا معلّقين وراها وما يوصلوا السيرفر.
+      final gate = Completer<void>();
+      c.sync.setExecutor((_) => gate.future);
+      c.sync.enqueueNow(type: 'first', payload: const {}, clientOpId: 'blk');
+      expect(
+          await c.saveCustomer(const Customer(
+              id: '', businessId: 'demo-biz', name: 'عميل سريع')),
+          isNull);
+      final created = c.customers.firstWhere((cu) => cu.name == 'عميل سريع');
+      const item = OrderItem(
+        productId: 'p1',
+        productUnitId: 'u3',
+        unitName: 'قطعة',
+        quantity: 1,
+        piecesPerUnit: 1,
+        unitPricePiasters: 500,
+      );
+      expect(
+          await c.submitCustomerOrder(
+              customer: created,
+              items: [item],
+              paymentChannel: PaymentTypes.cash,
+              paidPiasters: 200),
+          isNull);
+      final order = c.orders.first;
+      expect(c.customerById(created.id)!.currentDebtPiasters, 300);
+      final totalsBefore = c.dayTotals('demo-rep', cairoNow());
+
+      // السيرفر رفض إنشاء العميل نفسه رفضًا دائمًا.
+      c.handleSyncRejectedForTest(
+        SyncOp(
+          clientOpId: created.id,
+          type: SyncOpTypes.customer,
+          payload: {'customer_id': created.id},
+          createdAt: DateTime.now(),
+        ),
+        const SyncRejectedException('العميل مرفوض'),
+      );
+
+      expect(
+          c.sync.pending.where((o) => o.type == SyncOpTypes.order), isEmpty,
+          reason: 'طلب عميل ما وصلش السيرفر ما يتزامنش وراه');
+      final cancelled = c.orders.firstWhere((o) => o.id == order.id);
+      expect(cancelled.isCancelled, isTrue);
+      expect(cancelled.pendingSync, isFalse);
+      expect(c.customerById(created.id)!.currentDebtPiasters, 0,
+          reason: 'دين الطلب يتشال مع رفض إنشاء العميل فورًا');
+      expect(c.dayTotals('demo-rep', cairoNow())['cash_piasters'],
+          (totalsBefore['cash_piasters'] as int) - 200,
+          reason: 'كاش طلب عميل مرفوض إنشاؤه ما يدخلش تقفيل اليوم');
+      gate.complete();
+    });
+
     test('إلغاء طلب أوفلاين اتعدّل يشيل إنشاءه وتعديله من الطابور',
         () async {
       final c = await demo(Role.rep);
