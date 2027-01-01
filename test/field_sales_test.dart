@@ -281,8 +281,7 @@ void main() {
       expect(sync.pending, isEmpty);
     });
 
-    test('صورة فاتورة مندوب ما تترفعش ولا تظهر تحت حساب مندوب تاني',
-        () async {
+    test('صورة فاتورة مندوب ما تترفعش ولا تظهر تحت حساب مندوب تاني', () async {
       final tempDir =
           await Directory.systemTemp.createTemp('ohda-image-owner-');
       addTearDown(() async {
@@ -364,6 +363,44 @@ void main() {
       await c.enterDemoForTest(role);
       return c;
     }
+
+    test('تحصيل اترفض في المزامنة: الدين يرجع والكاش ما يزيدش', () async {
+      final c = await demo(Role.rep);
+      final customer =
+          c.customers.firstWhere((cu) => cu.currentDebtPiasters >= 1000);
+      final debtBefore = customer.currentDebtPiasters;
+      final totalsBefore = c.dayTotals(c.me!.userId, cairoNow());
+      final summaryBefore = c.todaySummary(c.me!.userId);
+
+      expect(
+          await c.collectCustomerDebt(customer: customer, amountPiasters: 1000),
+          isNull);
+      final movement = c.movements.first;
+      expect(movement.type, MovementType.collection);
+      expect(
+          c.customerById(customer.id)!.currentDebtPiasters, debtBefore - 1000);
+
+      c.handleSyncRejectedForTest(
+        SyncOp(
+          clientOpId: movement.clientOpId!,
+          type: SyncOpTypes.collection,
+          payload: {'customer_id': customer.id, 'amount_piasters': 1000},
+          createdAt: DateTime.now(),
+        ),
+        const SyncRejectedException('التحصيل أكبر من الدين'),
+      );
+
+      expect(c.customerById(customer.id)!.currentDebtPiasters, debtBefore);
+      final rejected =
+          c.movements.firstWhere((m) => m.clientOpId == movement.clientOpId);
+      expect(rejected.isSyncRejected, isTrue);
+      expect(rejected.pendingSync, isFalse);
+      expect(c.dayTotals(c.me!.userId, cairoNow())['cash_piasters'],
+          totalsBefore['cash_piasters'],
+          reason: 'كاش تحصيل مرفوض ما يدخلش تقفيل اليوم');
+      expect(c.todaySummary(c.me!.userId)['collected'],
+          summaryBefore['collected']);
+    });
 
     test('تحصيل لا يتجاوز الدين وطلب جزئي وتحصيل قديم منفصل', () async {
       final c = await demo(Role.rep);
@@ -468,8 +505,7 @@ void main() {
       // تحصيل بحد نسخة قديمة قبل ما الدين يقل ما يعدّيش الدين الحالي.
       expect(
           await c.collectCustomerDebt(
-              customer: customerWithOrder,
-              amountPiasters: debtWithOrder),
+              customer: customerWithOrder, amountPiasters: debtWithOrder),
           isNotNull);
       expect(c.customerById('c3')!.currentDebtPiasters, debtAfterCancel);
     });
@@ -515,8 +551,7 @@ void main() {
           isNotNull);
       // إسناد العميل اتغيّر بعد فتح الشاشة: التوصيل لصاحبه الحالي بس.
       manager.customers = manager.customers
-          .map((e) =>
-              e.id == 'c4' ? e.copyWith(assignedRepId: 'demo-rep') : e)
+          .map((e) => e.id == 'c4' ? e.copyWith(assignedRepId: 'demo-rep') : e)
           .toList();
       expect(
           await manager.createDeliveryOrder(
@@ -604,14 +639,13 @@ void main() {
           quantityUnits: 2);
       final loadsBefore = manager.loads.length;
       // مندوب مش موجود في النشاط.
-      expect(await manager.createLoad('ghost-rep', [loadItem], null),
-          isNotNull);
+      expect(
+          await manager.createLoad('ghost-rep', [loadItem], null), isNotNull);
       // مندوب اتوقف بعد فتح الشاشة.
       manager.members = manager.members
           .map((m) => m.userId == 'demo-rep' ? m.copyWith(active: false) : m)
           .toList();
-      expect(await manager.createLoad('demo-rep', [loadItem], null),
-          isNotNull);
+      expect(await manager.createLoad('demo-rep', [loadItem], null), isNotNull);
       manager.members = manager.members
           .map((m) => m.userId == 'demo-rep' ? m.copyWith(active: true) : m)
           .toList();
@@ -620,11 +654,9 @@ void main() {
       manager.products = manager.products
           .map((p) => p.id == 'p1' ? p.copyWith(active: false) : p)
           .toList();
-      expect(await manager.createLoad('demo-rep', [loadItem], null),
-          isNotNull);
-      manager.products = manager.products
-          .map((p) => p.id == 'p1' ? p1 : p)
-          .toList();
+      expect(await manager.createLoad('demo-rep', [loadItem], null), isNotNull);
+      manager.products =
+          manager.products.map((p) => p.id == 'p1' ? p1 : p).toList();
       expect(
           await manager.createLoad(
               'demo-rep',
@@ -649,7 +681,7 @@ void main() {
                     unitName: 'كرتونة',
                     quantityUnits: 2)
               ],
-          null),
+              null),
           isNotNull);
       expect(manager.loads.length, loadsBefore);
       // التحميل الصح لسه بيعدي.
@@ -756,8 +788,7 @@ void main() {
           isNotNull);
       // تعديل بيانات العميل بنسخة قديمة ما يرجّعش الدين لرقمه
       // القديم، وعميل اتمسح ما يرجعش للحياة بالتعديل.
-      expect(
-          await manager.saveCustomer(stale.copyWith(name: 'السلام الجديد')),
+      expect(await manager.saveCustomer(stale.copyWith(name: 'السلام الجديد')),
           isNull);
       expect(manager.customerById('c1')!.name, 'السلام الجديد');
       expect(manager.customerById('c1')!.currentDebtPiasters, 90000);
@@ -774,8 +805,7 @@ void main() {
               ? cu.copyWith(assignedRepId: 'demo-rep2', active: false)
               : cu)
           .toList();
-      expect(
-          await rep.saveCustomer(repStale.copyWith(name: 'اسم من المندوب')),
+      expect(await rep.saveCustomer(repStale.copyWith(name: 'اسم من المندوب')),
           isNull);
       expect(rep.customerById('c1')!.name, 'اسم من المندوب');
       expect(rep.customerById('c1')!.assignedRepId, 'demo-rep2');
@@ -812,16 +842,13 @@ void main() {
       // تغيير الإسناد يعدّي حتى لو المندوب الحالي اتوقف.
       final c1 = manager.customerById('c1')!;
       expect(
-          await manager
-              .saveCustomer(c1.copyWith(assignedRepId: 'demo-rep2')),
+          await manager.saveCustomer(c1.copyWith(assignedRepId: 'demo-rep2')),
           isNotNull);
       manager.members = manager.members
-          .map((m) => m.userId == c1.assignedRepId
-              ? m.copyWith(active: false)
-              : m)
+          .map((m) =>
+              m.userId == c1.assignedRepId ? m.copyWith(active: false) : m)
           .toList();
-      expect(
-          await manager.saveCustomer(c1.copyWith(name: 'اسم بعد الوقف')),
+      expect(await manager.saveCustomer(c1.copyWith(name: 'اسم بعد الوقف')),
           isNull);
       expect(manager.customerById('c1')!.name, 'اسم بعد الوقف');
     });

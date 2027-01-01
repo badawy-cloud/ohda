@@ -172,6 +172,49 @@ extension OhdaOps on AppController {
         final cid = op.payload['customer_id']?.toString();
         final amt = (op.payload['amount_piasters'] as num?)?.toInt() ?? 0;
         if (cid != null) _applyDebtDelta(cid, amt);
+        // حركة التحصيل المحلية وزيارتها لازم يتعلموا مرفوضين زي
+        // أي حركة: من غير كده يفضلوا «مستنيين مزامنة» ويتحسب
+        // مبلغهم في كاش التقفيل وملخص اليوم رغم إن السيرفر رفضه
+        // والدين رجع — لحد ما تحديث ناجح يمسحهم.
+        movements = movements
+            .map((m) => m.clientOpId == op.clientOpId
+                ? Movement(
+                    id: m.id,
+                    repId: m.repId,
+                    productId: m.productId,
+                    type: m.type,
+                    quantity: m.quantity,
+                    unitPricePiasters: m.unitPricePiasters,
+                    totalPiasters: m.totalPiasters,
+                    paymentType: m.paymentType,
+                    customerName: m.customerName,
+                    note: '${m.note ?? ''} [اترفضت: $message]'.trim(),
+                    reversesId: m.reversesId,
+                    clientOpId: m.clientOpId,
+                    orderId: m.orderId,
+                    customerId: m.customerId,
+                    deliveryOrderId: m.deliveryOrderId,
+                    createdAt: m.createdAt,
+                    pendingSync: false,
+                  )
+                : m)
+            .toList();
+        routeVisits = routeVisits
+            .map((v) => v.clientOpId == op.clientOpId
+                ? RouteVisit(
+                    id: v.id,
+                    customerId: v.customerId,
+                    customerName: v.customerName,
+                    repId: v.repId,
+                    outcome: v.outcome,
+                    reason: message,
+                    note: v.note,
+                    clientOpId: v.clientOpId,
+                    createdAt: v.createdAt,
+                    pendingSync: false,
+                  )
+                : v)
+            .toList();
       case SyncOpTypes.debtAdjust:
         unawaited(_loadFromSupabase());
       case SyncOpTypes.closing:
@@ -495,8 +538,8 @@ extension OhdaOps on AppController {
       final uid = _sb?.auth.currentUser?.id;
       final sessionCache =
           await db.getCache<Map<String, dynamic>>(CacheKeys.session);
-      final snapOwner = await db.getCache<Map<String, dynamic>>(
-          CacheKeys.snapshot);
+      final snapOwner =
+          await db.getCache<Map<String, dynamic>>(CacheKeys.snapshot);
       final owner = sessionCache?['user_id']?.toString() ??
           snapOwner?['user_id']?.toString();
       if (uid == null || owner == null || owner != uid) {
@@ -645,9 +688,11 @@ extension OhdaOps on AppController {
 
   bool visitedToday(String customerId) =>
       routeVisits.any((v) =>
-          v.customerId == customerId && sameCairoDay(v.createdAt, DateTime.now())) ||
+          v.customerId == customerId &&
+          sameCairoDay(v.createdAt, DateTime.now())) ||
       orders.any((o) =>
-          o.customerId == customerId && sameCairoDay(o.createdAt, DateTime.now()));
+          o.customerId == customerId &&
+          sameCairoDay(o.createdAt, DateTime.now()));
 
   bool closingSubmittedToday(String repId) => closings.any((c) =>
       c.repId == repId &&
