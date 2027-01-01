@@ -132,6 +132,20 @@ extension OhdaOps on AppController {
               -(rejectedOrder.debtAddedPiasters -
                   rejectedOrder.oldDebtCollectedPiasters));
         }
+        // تعديل/إلغاء معلّق ورا الإنشاء المرفوض لازم يتشال معاه:
+        // الطلب ما وصلش السيرفر أصلًا، فلو فضل هيتزامن على طلب
+        // مش موجود فيترفض، ورفضه يرجّع نسخة ما قبل التعديل حيّة
+        // (أو يفك الإلغاء) ويبوّظ دين العميل رغم رفض الإنشاء.
+        if (rejectedOrder != null) {
+          for (final queued in sync.pending
+              .where((o) =>
+                  (o.type == SyncOpTypes.orderEdit ||
+                      o.type == SyncOpTypes.orderCancel) &&
+                  o.payload['order_id'] == rejectedOrder.id)
+              .toList()) {
+            sync.removePendingNow(queued.clientOpId);
+          }
+        }
       case SyncOpTypes.orderEdit:
         // رفض تعديل فاتورة: نرجّع الفاتورة والدين لما قبل التعديل،
         // والسبب يظهر على الفاتورة نفسها.
