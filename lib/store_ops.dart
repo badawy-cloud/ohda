@@ -275,7 +275,27 @@ extension OhdaOps on AppController {
                 : v)
             .toList();
       case SyncOpTypes.debtAdjust:
-        unawaited(_loadFromSupabase());
+        // تعديل دين تاني معلّق ورا المرفوض هدفه المطلق اتحسب
+        // والدين شامل فرق المرفوض، فلو فضل زي ما هو هيتزامن
+        // ويرجّع الدين الوهمي على السيرفر. نرجّع فرق المرفوض
+        // محليًا (وده بيحرّك هدف اللي وراه بنفس المقدار) ونشيل
+        // قيده من الدفتر، وبعدين نجيب حالة السيرفر الحقيقية.
+        final adjustCustomerId = op.payload['customer_id']?.toString();
+        final adjustEntry = ledger
+            .where((e) => e.id == 'local-${op.clientOpId}')
+            .firstOrNull;
+        final adjustDelta =
+            (op.payload['_debt_delta'] as num?)?.toInt() ??
+                adjustEntry?.amountPiasters;
+        if (adjustEntry != null) {
+          ledger = ledger.where((e) => e.id != adjustEntry.id).toList();
+        }
+        if (adjustCustomerId != null &&
+            adjustDelta != null &&
+            adjustDelta != 0) {
+          _revertDebtOnRejection(adjustCustomerId, -adjustDelta);
+        }
+        if (!demoMode) unawaited(_loadFromSupabase());
       case SyncOpTypes.closing:
         closings = closings
             .map((cl) =>
@@ -2138,6 +2158,7 @@ extension OhdaOps on AppController {
         'customer_id': customer.id,
         'customer_name': customer.name,
         'new_debt_piasters': newDebtPiasters,
+        '_debt_delta': delta,
         'note': note ?? 'رصيد افتتاحي',
       },
     );

@@ -573,4 +573,49 @@ void main() {
         reason: 'عملية إنشاء الفاتورة الملغية ما تتزامنش وترجّعها حيّة');
     c.dispose();
   });
+
+  test('second queued debt adjust shifts when first adjust is rejected',
+      () async {
+    final c = await _demo(Role.supplier);
+    final customer = c.customers.firstWhere((cu) => cu.belongsTo('demo-rep'));
+    final debtBefore = customer.currentDebtPiasters;
+    expect(debtBefore, greaterThan(500));
+    // تعديلين دين أوفلاين ورا بعض: الأول +10000، والتاني خصم 500
+    // من الرقم الشامل الأول، وهدفه المطلق معلّق ورا الأول.
+    expect(
+        await c.adjustCustomerDebt(
+            customer: c.customerById(customer.id)!,
+            newDebtPiasters: debtBefore + 10000),
+        isNull);
+    expect(
+        await c.adjustCustomerDebt(
+            customer: c.customerById(customer.id)!,
+            newDebtPiasters: debtBefore + 9500),
+        isNull);
+    final adjusts = c.sync.pending
+        .where((o) => o.type == SyncOpTypes.debtAdjust)
+        .toList();
+    expect(adjusts.length, 2);
+    final first = adjusts.first;
+
+    // السيرفر رفض التعديل الأول رفضًا دائمًا (اتشال من الطابور قبل
+    // ما معالج الرفض يشتغل زي ما خدمة المزامنة بتعمل).
+    expect(c.sync.removePendingNow(first.clientOpId), isTrue);
+    c.handleSyncRejectedForTest(
+        first, const SyncRejectedException('العميل اتحذف'));
+
+    expect(c.customerById(customer.id)!.currentDebtPiasters, debtBefore - 500,
+        reason: 'خصم المدير التاني يفضل، وزيادة التعديل المرفوض تتشال');
+    expect(
+        c.sync.pending
+            .where((o) => o.type == SyncOpTypes.debtAdjust)
+            .single
+            .payload['new_debt_piasters'],
+        debtBefore - 500,
+        reason: 'هدف التعديل التاني يتحرك مع رفض الأول وإلا يرجّع دين وهمي');
+    expect(
+        c.ledger.any((e) => e.id == 'local-${first.clientOpId}'), isFalse,
+        reason: 'قيد التعديل المرفوض ما يفضلش في دفتر العميل');
+    c.dispose();
+  });
 }
