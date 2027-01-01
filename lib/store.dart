@@ -350,7 +350,10 @@ class AppController extends ChangeNotifier {
   Map<Product, int> balancesFor(String repId) {
     final available = availablePiecesMap(repId);
     final out = <Product, int>{};
-    for (final p in activeProducts) {
+    // الصنف الموقوف لسه في عهدة المندوب لو فيه رصيد: إيقافه يمنع
+    // بيعه بس، مش يخفيه من العربية والتقفيل — وإلا العهدة تختفي
+    // من كل الشاشات وهي لسه معاه فعليًا.
+    for (final p in products) {
       final b = available[p.id] ?? 0;
       if (b != 0) out[p] = b;
     }

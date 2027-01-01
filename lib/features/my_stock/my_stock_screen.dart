@@ -39,6 +39,11 @@ class _MyStockState extends ConsumerState<MyStockScreen> {
         ? c.reps
             .fold(0, (sum, rep) => sum + c.pendingLoadsFor(rep.userId).length)
         : 0;
+    // صنف موقوف لسه في عربية المندوب يفضل ظاهر في عهدته لحد ما
+    // يرجع/يتصفّى — الإيقاف يمنع البيع بس، مش يخفي العهدة.
+    final custodyProducts = c.products
+        .where((p) => p.active || c.balance(repId, p.id) != 0)
+        .toList();
 
     return ContentWidth(
       child: ListView(
@@ -130,7 +135,7 @@ class _MyStockState extends ConsumerState<MyStockScreen> {
                 ).staggerIn(i),
                 const SizedBox(height: 10),
               ],
-          ] else if (c.activeProducts.isEmpty)
+          ] else if (custodyProducts.isEmpty)
             const EmptyView(
                 icon: Icons.local_shipping_outlined,
                 title: 'العربية فاضية',
@@ -161,7 +166,7 @@ class _MyStockState extends ConsumerState<MyStockScreen> {
                 style: TextStyle(fontSize: 12.5)),
             const SizedBox(height: 10),
             Builder(builder: (context) {
-              final list = c.activeProducts.where((pr) {
+              final list = custodyProducts.where((pr) {
                 if (!pr.matches(query)) return false;
                 final a = c.availablePieces(repId, pr.id);
                 return switch (filter) {
@@ -373,6 +378,12 @@ class _StockTile extends ConsumerWidget {
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: Theme.of(context).textTheme.titleMedium),
+                  if (!product.active)
+                    const Text('موقوف — ما يتباعش، بس لسه في عهدتك',
+                        style: TextStyle(
+                            color: AppColors.amber,
+                            fontWeight: FontWeight.w700,
+                            fontSize: 12.5)),
                   const SizedBox(height: 4),
                   Wrap(
                     spacing: 6,

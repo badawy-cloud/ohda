@@ -925,7 +925,12 @@ class _RecordMovementPageState extends State<RecordMovementPage> {
     final c = widget.c;
     final repId = c.me!.userId;
     final q = search.text.trim();
-    final products = c.activeProducts.where((p) => p.matches(q)).toList();
+    // المرتجع/التالف/التسوية مسموحة على صنف موقوف لسه في العربية
+    // (السيرفر يمنع بيعه بس) — إخفاؤه هنا كان يقفل باب إرجاعه.
+    final products = c.products
+        .where((p) =>
+            (p.active || c.balance(repId, p.id) != 0) && p.matches(q))
+        .toList();
     return Scaffold(
       appBar: AppBar(title: const Text('تسجيل حركة')),
       body: ListView(
@@ -973,6 +978,7 @@ class _RecordMovementPageState extends State<RecordMovementPage> {
                       style: const TextStyle(fontWeight: FontWeight.bold)),
                   subtitle: Text(
                       'في العربية ${fmtQty(c.balance(repId, p.id))} قطعة'
+                      '${p.active ? '' : ' • موقوف — ما يتباعش'}'
                       '${p.salePricePiasters != null ? ' • ${fmtMoney(p.salePricePiasters!)}' : ''}'),
                   trailing: product?.id == p.id
                       ? const Icon(Icons.check_circle)
@@ -1999,7 +2005,9 @@ class _DailyPageState extends State<DailyPage> {
     final end =
         day.add(const Duration(days: 1)).subtract(const Duration(seconds: 1));
     var total = 0;
-    for (final p in widget.c.activeProducts) {
+    // كل الأصناف مش النشطة بس: صنف اتوقف بعد اليوم ده كان لسه
+    // في العربية آخر اليوم، وحذفه ينقّص باقي اليوم في السجل.
+    for (final p in widget.c.products) {
       total += widget.c.balanceAt(rid, p.id, end);
     }
     return total;

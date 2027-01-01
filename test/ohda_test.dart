@@ -354,6 +354,33 @@ void main() {
     expect(c.balanceAt('demo-rep', 'p1', yesterday), 0);
   });
 
+  test('صنف موقوف لسه في العربية يفضل في العهدة وينفع يرجع', () async {
+    SharedPreferences.setMockInitialValues({});
+    final c = AppController();
+    await c.enterDemoForTest(Role.rep);
+    expect(c.balance('demo-rep', 'p1'), 672);
+    // المدير وقف الصنف وهو لسه في عربية المندوب: الإيقاف يمنع
+    // البيع بس، العهدة ما تختفيش من الأرصدة والتقفيل.
+    c.products = c.products
+        .map((p) => p.id == 'p1' ? p.copyWith(active: false) : p)
+        .toList();
+    expect(c.activeProducts.any((p) => p.id == 'p1'), isFalse);
+    final balances = c.balancesFor('demo-rep');
+    expect(balances.entries.firstWhere((e) => e.key.id == 'p1').value, 672);
+    expect(c.dayTotals('demo-rep', cairoNow())['remaining'],
+        balances.values.fold(0, (s, v) => s + v));
+    // ومرتجع للمورد عليه يشتغل عشان العهدة تتصفّى.
+    final err = await c.recordMovement(
+      repId: 'demo-rep',
+      product: c.productById('p1')!,
+      type: MovementType.supplierReturn,
+      quantity: 672,
+    );
+    expect(err, isNull);
+    expect(c.balance('demo-rep', 'p1'), 0);
+    expect(c.balancesFor('demo-rep').keys.any((p) => p.id == 'p1'), isFalse);
+  });
+
   test('فواتير اليوم: إضافة واعتماد ورفض وإلغاء', () async {
     SharedPreferences.setMockInitialValues({});
     final c = AppController();
