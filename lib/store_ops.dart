@@ -109,11 +109,36 @@ extension OhdaOps on AppController {
           _applyDebtDelta(customerId, -(total - paid));
         }
       case SyncOpTypes.deliveryCreate:
+        // تسليم معلّق ورا الإنشاء المرفوض لازم يتشال معاه ويرجع
+        // أثره: الطلب ما وصلش السيرفر أصلًا، فلو فضل هيتزامن على
+        // طلب مش موجود فيترفض، ورفضه يرجّع الطلب «مستني» حي
+        // (مش ملغي) ويفضل دينه محسوب لحد لحظة الرفض التاني.
+        final rejectedDelivery = deliveryOrders
+                .where((d) => d.clientOpId == op.clientOpId)
+                .firstOrNull ??
+            deliveryOrders.where((d) => d.id == op.clientOpId).firstOrNull;
+        if (rejectedDelivery != null) {
+          for (final queued in sync.pending
+              .where((o) =>
+                  o.type == SyncOpTypes.delivery &&
+                  o.payload['delivery_order_id'] == rejectedDelivery.id)
+              .toList()) {
+            if (sync.removePendingNow(queued.clientOpId)) {
+              final paid =
+                  (queued.payload['paid_piasters'] as num?)?.toInt() ?? 0;
+              final total =
+                  (queued.payload['total_piasters'] as num?)?.toInt() ?? 0;
+              _applyDebtDelta(rejectedDelivery.customerId, -(total - paid));
+            }
+          }
+        }
         deliveryOrders = deliveryOrders
-            .map((d) => d.clientOpId == op.clientOpId
+            .map((d) => d.id == rejectedDelivery?.id
                 ? d.copyWith(
                     status: 'cancelled',
+                    paidPiasters: 0,
                     pendingSync: false,
+                    clearDeliveredAt: true,
                     conflictError: message)
                 : d)
             .toList();
@@ -264,11 +289,37 @@ extension OhdaOps on AppController {
                 : m)
             .toList();
       case SyncOpTypes.invoice:
+        // تسوية معلّقة ورا إنشاء الفاتورة المرفوض لازم تتشال معاه
+        // ويرجع أثرها فورًا: الفاتورة ما وصلتش السيرفر أصلًا، فلو
+        // فضلت التسوية هتتزامن على فاتورة مش موجودة فتترفض،
+        // ولحد لحظة الرفض التاني الكاش محسوب في تقفيل اليوم ودين
+        // العميل زايد على فاتورة مرفوضة أصلًا.
+        final rejectedInvoice =
+            invoices.where((i) => i.clientOpId == op.clientOpId).firstOrNull;
+        if (rejectedInvoice != null && rejectedInvoice.isSettled) {
+          for (final queued in sync.pending
+              .where((o) =>
+                  o.type == SyncOpTypes.invoiceSettle &&
+                  o.payload['invoice_id'] == rejectedInvoice.id)
+              .toList()) {
+            sync.removePendingNow(queued.clientOpId);
+          }
+          if (rejectedInvoice.customerId != null) {
+            _applyDebtDelta(
+                rejectedInvoice.customerId!,
+                -(rejectedInvoice.totalPiasters -
+                    rejectedInvoice.paidPiasters));
+          }
+        }
         invoices = invoices
             .map((i) => i.clientOpId == op.clientOpId
                 ? i.copyWith(
                     status: InvoiceStatus.rejected,
+                    paidPiasters: 0,
+                    settlementStatus: 'unsettled',
                     pendingSync: false,
+                    clearPaidMethod: true,
+                    clearSettledAt: true,
                     reviewNote: message)
                 : i)
             .toList();
@@ -1187,8 +1238,7 @@ extension OhdaOps on AppController {
         }
         final original =
             CustomerOrder.fromJson(Map<String, dynamic>.from(restore));
-        orders =
-            orders.map((o) => o.id == order.id ? original : o).toList();
+        orders = orders.map((o) => o.id == order.id ? original : o).toList();
         _applyDebtDelta(order.customerId, -debtDelta);
         order = original;
       }
@@ -1961,9 +2011,7 @@ extension OhdaOps on AppController {
       })) {
         return 'العميل بيتبعت دلوقتي — استنى لحظة وحاول تاني';
       }
-      customers = customers
-          .map((c) => c.id == edited.id ? edited : c)
-          .toList()
+      customers = customers.map((c) => c.id == edited.id ? edited : c).toList()
         ..sort((a, b) => a.routeOrder.compareTo(b.routeOrder));
       await _afterLocalOp();
       return null;

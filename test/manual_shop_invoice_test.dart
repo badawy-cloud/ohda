@@ -37,8 +37,7 @@ void main() {
   test('manager creates for rep, rep collects partial once, no custody',
       () async {
     final c = await _demo(Role.supplier);
-    final customer =
-        c.customers.firstWhere((cu) => cu.belongsTo('demo-rep'));
+    final customer = c.customers.firstWhere((cu) => cu.belongsTo('demo-rep'));
     final debtBefore = customer.currentDebtPiasters;
     final movementsBefore = c.movements.length;
     final summaryBefore = c.todaySummary('demo-rep');
@@ -77,12 +76,12 @@ void main() {
     // التقفيل بيحسب كاش فاتورة المحل المسوّاة زي السيرفر وملخص
     // الرئيسية — كان بيطلب من المندوب كاش أقل من اللي المدير شايفه.
     final totals = c.dayTotals('demo-rep', cairoNow());
-    expect(totals['cash_piasters'],
-        (totalsBefore['cash_piasters'] ?? 0) + 10000);
+    expect(
+        totals['cash_piasters'], (totalsBefore['cash_piasters'] ?? 0) + 10000);
     expect(totals['closing_cash_piasters'],
         (totalsBefore['closing_cash_piasters'] ?? 0) + 10000);
-    expect(
-        totals['credit_piasters'], (totalsBefore['credit_piasters'] ?? 0) + 20000);
+    expect(totals['credit_piasters'],
+        (totalsBefore['credit_piasters'] ?? 0) + 20000);
 
     final again = await c.settleInvoice(settled, 30000, 'cash');
     expect(again, isNotNull, reason: 'التسوية مرة واحدة بس');
@@ -132,8 +131,7 @@ void main() {
 
   test('rep cannot create a shop invoice, manager can', () async {
     final c = await _demo(Role.rep);
-    final customer =
-        c.customers.firstWhere((cu) => cu.belongsTo(c.me!.userId));
+    final customer = c.customers.firstWhere((cu) => cu.belongsTo(c.me!.userId));
     final before = c.invoices.length;
     final err = await c.submitInvoice(
       repId: c.me!.userId,
@@ -224,8 +222,7 @@ void main() {
     c.dispose();
   });
 
-  test('shop invoice rejects stale customer/rep/date/items mismatch',
-      () async {
+  test('shop invoice rejects stale customer/rep/date/items mismatch', () async {
     final c = await _demo(Role.supplier);
     final mine = c.customers.firstWhere((cu) => cu.belongsTo('demo-rep'));
     final before = c.invoices.length;
@@ -292,8 +289,7 @@ void main() {
 
   test('rejected settlement sync rolls back invoice and debt', () async {
     final c = await _demo(Role.supplier);
-    final customer =
-        c.customers.firstWhere((cu) => cu.belongsTo('demo-rep'));
+    final customer = c.customers.firstWhere((cu) => cu.belongsTo('demo-rep'));
     final debtBefore = customer.currentDebtPiasters;
     final totalsBefore = c.dayTotals('demo-rep', cairoNow());
 
@@ -338,11 +334,62 @@ void main() {
     c.dispose();
   });
 
+  test('rejected invoice creation drops queued settle and rolls back',
+      () async {
+    final c = await _demo(Role.supplier);
+    final customer = c.customers.firstWhere((cu) => cu.belongsTo('demo-rep'));
+    final debtBefore = customer.currentDebtPiasters;
+    final totalsBefore = c.dayTotals('demo-rep', cairoNow());
+    expect(
+        await c.submitInvoice(
+          repId: 'demo-rep',
+          date: cairoNow(),
+          shopName: customer.name,
+          customerId: customer.id,
+          manualItems: _items,
+          totalPiasters: 30000,
+        ),
+        isNull);
+    final inv = c.invoices.first;
+    _become(c, 'demo-rep');
+    // اتسوّت قبل ما إنشاؤها يتزامن: التسوية معلّقة ورا الإنشاء.
+    expect(await c.settleInvoice(inv, 10000, 'cash'), isNull);
+    c.sync.enqueueNow(
+      type: SyncOpTypes.invoiceSettle,
+      payload: {'invoice_id': inv.id, 'paid_piasters': 10000},
+    );
+    expect(
+        c.customerById(customer.id)!.currentDebtPiasters, debtBefore + 20000);
+
+    // السيرفر رفض إنشاء الفاتورة نفسه رفضًا دائمًا.
+    c.handleSyncRejectedForTest(
+      SyncOp(
+        clientOpId: inv.clientOpId!,
+        type: SyncOpTypes.invoice,
+        payload: const {},
+        createdAt: DateTime.now(),
+      ),
+      const SyncRejectedException('اليوم اتقفل'),
+    );
+
+    final rejected = c.invoices.firstWhere((i) => i.id == inv.id);
+    expect(rejected.status, InvoiceStatus.rejected);
+    expect(rejected.isUnsettled, isTrue);
+    expect(rejected.paidPiasters, 0);
+    expect(c.sync.pending.where((o) => o.type == SyncOpTypes.invoiceSettle),
+        isEmpty,
+        reason: 'تسوية فاتورة ما وصلتش السيرفر ما تتزامنش وراها');
+    expect(c.customerById(customer.id)!.currentDebtPiasters, debtBefore,
+        reason: 'دين التسوية يتشال مع رفض الإنشاء فورًا');
+    expect(c.dayTotals('demo-rep', cairoNow())['cash'], totalsBefore['cash'],
+        reason: 'كاش تسوية فاتورة مرفوضة ما يدخلش تقفيل اليوم');
+    c.dispose();
+  });
+
   test('settle blocked on approved closing day, allowed if reapproval',
       () async {
     final c = await _demo(Role.supplier);
-    final customer =
-        c.customers.firstWhere((cu) => cu.belongsTo('demo-rep'));
+    final customer = c.customers.firstWhere((cu) => cu.belongsTo('demo-rep'));
     final debtBefore = customer.currentDebtPiasters;
     expect(
         await c.submitInvoice(
@@ -388,8 +435,7 @@ void main() {
 
   test('pending settlement survives server reload before sync', () async {
     final c = await _demo(Role.supplier);
-    final customer =
-        c.customers.firstWhere((cu) => cu.belongsTo('demo-rep'));
+    final customer = c.customers.firstWhere((cu) => cu.belongsTo('demo-rep'));
     final debtBefore = customer.currentDebtPiasters;
     expect(
         await c.submitInvoice(
@@ -419,8 +465,7 @@ void main() {
     expect(merged.paidPiasters, 10000);
     c.applySnapshotForTest(OhdaSnapshot(
         customers: [customer.copyWith(currentDebtPiasters: debtBefore)]));
-    expect(c.customerById(customer.id)!.currentDebtPiasters,
-        debtBefore + 20000,
+    expect(c.customerById(customer.id)!.currentDebtPiasters, debtBefore + 20000,
         reason: 'دين التسوية المعلّقة يفضل محلي لحد المزامنة');
     // وتسوية تانية مرفوضة لأنها لسه مسوّاة محليًا.
     expect(await c.settleInvoice(merged, 30000, 'cash'), isNotNull);
@@ -430,8 +475,7 @@ void main() {
   test('cancelling a not-yet-synced shop invoice drops its create op',
       () async {
     final c = await _demo(Role.supplier);
-    final customer =
-        c.customers.firstWhere((cu) => cu.belongsTo('demo-rep'));
+    final customer = c.customers.firstWhere((cu) => cu.belongsTo('demo-rep'));
     expect(
         await c.submitInvoice(
           repId: 'demo-rep',
@@ -447,9 +491,7 @@ void main() {
     // المباشر على السيرفر بيترفض «مش موجودة»، وبعدين الإنشاء
     // يتزامن فترجع حيّة للمندوب رغم إن المدير لغاها.
     c.invoices = c.invoices
-        .map((i) => i.id == inv.id
-            ? i.copyWith(pendingSync: true)
-            : i)
+        .map((i) => i.id == inv.id ? i.copyWith(pendingSync: true) : i)
         .toList();
     c.sync.enqueueNow(
         type: SyncOpTypes.invoice,
