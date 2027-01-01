@@ -1307,6 +1307,63 @@ void main() {
       gate.complete();
     });
 
+    test('رفض فاتورة آجلة اتحصّل دينها أوفلاين ما يسيبش دين وهمي',
+        () async {
+      final c = await demo(Role.rep);
+      c.demoMode = false;
+      final gate = Completer<void>();
+      c.sync.setExecutor((_) => gate.future);
+      c.sync.enqueueNow(type: 'first', payload: const {}, clientOpId: 'blk');
+      final customer = c.customerById('c3')!;
+      expect(customer.currentDebtPiasters, 0);
+      const item = OrderItem(
+        productId: 'p1',
+        productUnitId: 'u3',
+        unitName: 'قطعة',
+        quantity: 1,
+        piecesPerUnit: 1,
+        unitPricePiasters: 500,
+      );
+      expect(
+          await c.submitCustomerOrder(
+              customer: customer,
+              items: [item],
+              paymentChannel: PaymentTypes.cash,
+              paidPiasters: 0),
+          isNull);
+      final orderOp = c.sync.pending
+          .singleWhere((o) => o.type == SyncOpTypes.order);
+      expect(c.customerById('c3')!.currentDebtPiasters, 500);
+      // تحصيل دين الفاتورة نفسها وهي لسه معلّقة أوفلاين.
+      expect(
+          await c.collectCustomerDebt(
+              customer: c.customerById('c3')!, amountPiasters: 500),
+          isNull);
+      expect(c.customerById('c3')!.currentDebtPiasters, 0);
+      final cashBefore = c.dayTotals(c.me!.userId, cairoNow())['cash_piasters'];
+
+      // السيرفر رفض إنشاء الفاتورة: التحصيل المعلّق وراها لازم
+      // يتشال معاها، وإلا هيترفض هو كمان ويرجّع 500 دين وهمي.
+      expect(c.sync.removePendingNow(orderOp.clientOpId), isTrue);
+      c.handleSyncRejectedForTest(
+          orderOp, const SyncRejectedException('الفاتورة مرفوضة'));
+      expect(
+          c.sync.pending.where((o) => o.type == SyncOpTypes.collection),
+          isEmpty,
+          reason: 'تحصيل الدين الوهمي ما يفضلش في الطابور');
+      expect(c.customerById('c3')!.currentDebtPiasters, 0);
+      expect(c.orders.first.isCancelled, isTrue);
+      expect(
+          c.movements
+              .where((m) => m.type == MovementType.collection)
+              .every((m) => m.note?.contains('[اترفضت:') ?? false),
+          isTrue,
+          reason: 'حركة التحصيل تتعلم مرفوضة فكاشها يخرج من التقفيل');
+      expect(c.dayTotals(c.me!.userId, cairoNow())['cash_piasters'],
+          (cashBefore as int) - 500);
+      gate.complete();
+    });
+
     test('إرسال التقفيل يقفل اليوم والمصاريف من الكاش', () async {
       final c = await demo(Role.rep);
       final totals = c.dayTotals('demo-rep', cairoNow());

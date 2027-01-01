@@ -1130,6 +1130,51 @@ extension OhdaOps on AppController {
     };
   }
 
+  /// تعليم حركة تحصيل وزيارتها مرفوضين: من غير كده يفضلوا
+  /// «مستنيين مزامنة» ويتحسب مبلغهم في كاش التقفيل وملخص اليوم
+  /// رغم إن السيرفر رفضه والدين رجع.
+  void _markCollectionOpRejected(String clientOpId, String message) {
+    movements = movements
+        .map((m) => m.clientOpId == clientOpId
+            ? Movement(
+                id: m.id,
+                repId: m.repId,
+                productId: m.productId,
+                type: m.type,
+                quantity: m.quantity,
+                unitPricePiasters: m.unitPricePiasters,
+                totalPiasters: m.totalPiasters,
+                paymentType: m.paymentType,
+                customerName: m.customerName,
+                note: '${m.note ?? ''} [اترفضت: $message]'.trim(),
+                reversesId: m.reversesId,
+                clientOpId: m.clientOpId,
+                orderId: m.orderId,
+                customerId: m.customerId,
+                deliveryOrderId: m.deliveryOrderId,
+                createdAt: m.createdAt,
+                pendingSync: false,
+              )
+            : m)
+        .toList();
+    routeVisits = routeVisits
+        .map((v) => v.clientOpId == clientOpId
+            ? RouteVisit(
+                id: v.id,
+                customerId: v.customerId,
+                customerName: v.customerName,
+                repId: v.repId,
+                outcome: v.outcome,
+                reason: message,
+                note: v.note,
+                clientOpId: v.clientOpId,
+                createdAt: v.createdAt,
+                pendingSync: false,
+              )
+            : v)
+        .toList();
+  }
+
   void _applyDebtDelta(String customerId, int deltaPiasters) {
     customers = customers
         .map((c) => c.id == customerId
@@ -1147,6 +1192,70 @@ extension OhdaOps on AppController {
   /// تسوية فاتورة اتلغت وبعدها تعديل دين أوفلاين). نحرّك هدفه بنفس
   /// مقدار الرجوع فيفضل فرق التعديل اللي المدير قصده زي ما هو.
   void _revertDebtOnRejection(String customerId, int deltaPiasters) {
+    // رجوع دين أكبر من الدين المحلي الحالي معناه إن تحصيل معلّق
+    // ورا العملية المرفوضة اتحصّل من الدين الوهمي نفسه (فاتورة
+    // آجلة أوفلاين وبعدها تحصيل دينها، والإنشاء اترفض): التحصيل
+    // ده هيتزامن على دين سيرفر أقل منه فيترفض، ورفضه يرجّع
+    // مبلغه كامل فوق الصفر فيبقى دين وهمي على العميل وكاشه محسوب
+    // في التقفيل لحد الرفض التاني. نشيل التحصيلات المعلّقة
+    // الزايدة عن الدين الحقيقي (الأحدث الأول) ونرجّع أثرها،
+    // ونفس الحكم لطلب معلّق حصّل دين قديم أكبر من دينه الجديد.
+    if (deltaPiasters < 0) {
+      var excess =
+          -((customerById(customerId)?.currentDebtPiasters ?? 0) +
+              deltaPiasters);
+      if (excess > 0) {
+        for (final queued in sync.pending.reversed
+            .where((o) =>
+                o.type == SyncOpTypes.collection &&
+                o.payload['customer_id']?.toString() == customerId)
+            .toList()) {
+          if (excess <= 0) break;
+          if (!sync.removePendingNow(queued.clientOpId)) continue;
+          final amt =
+              (queued.payload['amount_piasters'] as num?)?.toInt() ?? 0;
+          excess -= amt;
+          _markCollectionOpRejected(
+              queued.clientOpId, 'اتحصّل من دين عملية اترفضت في المزامنة');
+          _revertDebtOnRejection(customerId, amt);
+        }
+      }
+      if (excess > 0) {
+        for (final queued in sync.pending.reversed
+            .where((o) =>
+                o.type == SyncOpTypes.order &&
+                o.payload['customer_id']?.toString() == customerId)
+            .toList()) {
+          if (excess <= 0) break;
+          final queuedOrder = orders
+              .where((o) => o.clientOpId == queued.clientOpId)
+              .firstOrNull;
+          if (queuedOrder == null || queuedOrder.isCancelled) continue;
+          final net = queuedOrder.debtAddedPiasters -
+              queuedOrder.oldDebtCollectedPiasters;
+          if (net >= 0) continue;
+          if (!sync.removePendingNow(queued.clientOpId)) continue;
+          excess += net;
+          orders = orders
+              .map((o) => o.id == queuedOrder.id
+                  ? o.copyWith(
+                      status: 'cancelled',
+                      pendingSync: false,
+                      syncError: 'حصّل دين عملية اترفضت في المزامنة')
+                  : o)
+              .toList();
+          for (final dependent in sync.pending
+              .where((o) =>
+                  (o.type == SyncOpTypes.orderEdit ||
+                      o.type == SyncOpTypes.orderCancel) &&
+                  o.payload['order_id'] == queuedOrder.id)
+              .toList()) {
+            sync.removePendingNow(dependent.clientOpId);
+          }
+          _revertDebtOnRejection(customerId, -net);
+        }
+      }
+    }
     _applyDebtDelta(customerId, deltaPiasters);
     if (deltaPiasters == 0) return;
     for (final queued in sync.pending
