@@ -422,6 +422,166 @@ extension OhdaOps on AppController {
               sync.removePendingNow(dependent.clientOpId);
             }
           }
+          // وباقي العمليات المعلّقة على نفس العميل (تحصيل من رصيد
+          // افتتاحي، تعديل دين، زيارة، فاتورة محل، طلب توصيل) نفس
+          // الحكم: العميل ما وصلش السيرفر، فلو فضلت هتتزامن على
+          // عميل مش موجود وتترفض، ولحد الرفض التاني كاش التحصيل
+          // محسوب في التقفيل ودين العميل متغيّر على الفاضي.
+          // نشيلها ونرجّع أثر كل واحدة زي ما رفضها هي كان هيرجّعه.
+          for (final queued in sync.pending
+              .where((o) =>
+                  o.payload['customer_id']?.toString() ==
+                      rejectedCustomerId &&
+                  (o.type == SyncOpTypes.collection ||
+                      o.type == SyncOpTypes.debtAdjust ||
+                      o.type == SyncOpTypes.noPurchase ||
+                      o.type == SyncOpTypes.invoice ||
+                      o.type == SyncOpTypes.deliveryCreate))
+              .toList()) {
+            if (!sync.removePendingNow(queued.clientOpId)) continue;
+            switch (queued.type) {
+              case SyncOpTypes.collection:
+                final amt =
+                    (queued.payload['amount_piasters'] as num?)?.toInt() ?? 0;
+                _applyDebtDelta(rejectedCustomerId, amt);
+                movements = movements
+                    .map((m) => m.clientOpId == queued.clientOpId
+                        ? Movement(
+                            id: m.id,
+                            repId: m.repId,
+                            productId: m.productId,
+                            type: m.type,
+                            quantity: m.quantity,
+                            unitPricePiasters: m.unitPricePiasters,
+                            totalPiasters: m.totalPiasters,
+                            paymentType: m.paymentType,
+                            customerName: m.customerName,
+                            note: '${m.note ?? ''} [اترفضت: $message]'.trim(),
+                            reversesId: m.reversesId,
+                            clientOpId: m.clientOpId,
+                            orderId: m.orderId,
+                            customerId: m.customerId,
+                            deliveryOrderId: m.deliveryOrderId,
+                            createdAt: m.createdAt,
+                            pendingSync: false,
+                          )
+                        : m)
+                    .toList();
+                routeVisits = routeVisits
+                    .map((v) => v.clientOpId == queued.clientOpId
+                        ? RouteVisit(
+                            id: v.id,
+                            customerId: v.customerId,
+                            customerName: v.customerName,
+                            repId: v.repId,
+                            outcome: v.outcome,
+                            reason: message,
+                            note: v.note,
+                            clientOpId: v.clientOpId,
+                            createdAt: v.createdAt,
+                            pendingSync: false,
+                          )
+                        : v)
+                    .toList();
+              case SyncOpTypes.debtAdjust:
+                final entry = ledger
+                    .where((e) => e.id == 'local-${queued.clientOpId}')
+                    .firstOrNull;
+                if (entry != null) {
+                  _applyDebtDelta(rejectedCustomerId, -entry.amountPiasters);
+                  ledger = ledger.where((e) => e.id != entry.id).toList();
+                }
+              case SyncOpTypes.noPurchase:
+                routeVisits = routeVisits
+                    .map((v) => v.clientOpId == queued.clientOpId
+                        ? RouteVisit(
+                            id: v.id,
+                            customerId: v.customerId,
+                            customerName: v.customerName,
+                            repId: v.repId,
+                            outcome: v.outcome,
+                            reason: message,
+                            note: v.note,
+                            clientOpId: v.clientOpId,
+                            createdAt: v.createdAt,
+                            pendingSync: false,
+                          )
+                        : v)
+                    .toList();
+              case SyncOpTypes.invoice:
+                final queuedInvoice = invoices
+                    .where((i) => i.clientOpId == queued.clientOpId)
+                    .firstOrNull;
+                if (queuedInvoice != null) {
+                  for (final settle in sync.pending
+                      .where((o) =>
+                          o.type == SyncOpTypes.invoiceSettle &&
+                          o.payload['invoice_id'] == queuedInvoice.id)
+                      .toList()) {
+                    sync.removePendingNow(settle.clientOpId);
+                  }
+                  if (queuedInvoice.isSettled) {
+                    _applyDebtDelta(
+                        rejectedCustomerId,
+                        -(queuedInvoice.totalPiasters -
+                            queuedInvoice.paidPiasters));
+                  }
+                  invoices = invoices
+                      .map((i) => i.id == queuedInvoice.id
+                          ? i.copyWith(
+                              status: InvoiceStatus.rejected,
+                              paidPiasters: 0,
+                              settlementStatus: 'unsettled',
+                              pendingSync: false,
+                              clearPaidMethod: true,
+                              clearSettledAt: true,
+                              reviewNote: message)
+                          : i)
+                      .toList();
+                }
+              case SyncOpTypes.deliveryCreate:
+                final queuedDelivery = deliveryOrders
+                    .where((d) => d.clientOpId == queued.clientOpId)
+                    .firstOrNull;
+                if (queuedDelivery != null) {
+                  for (final deliver in sync.pending
+                      .where((o) =>
+                          o.type == SyncOpTypes.delivery &&
+                          o.payload['delivery_order_id'] == queuedDelivery.id)
+                      .toList()) {
+                    if (sync.removePendingNow(deliver.clientOpId)) {
+                      final paid =
+                          (deliver.payload['paid_piasters'] as num?)?.toInt() ??
+                              0;
+                      final total =
+                          (deliver.payload['total_piasters'] as num?)
+                                  ?.toInt() ??
+                              0;
+                      _applyDebtDelta(
+                          rejectedCustomerId, -(total - paid));
+                    }
+                  }
+                  deliveryOrders = deliveryOrders
+                      .map((d) => d.id == queuedDelivery.id
+                          ? d.copyWith(
+                              status: 'cancelled',
+                              paidPiasters: 0,
+                              pendingSync: false,
+                              clearDeliveredAt: true,
+                              conflictError: message)
+                          : d)
+                      .toList();
+                }
+            }
+          }
+          // الرصيد الافتتاحي نفسه كان جوه عملية الإنشاء المرفوضة،
+          // فدين عميل ما وصلش السيرفر لازم يتصفّر مش يفضل ظاهر.
+          final rejectedCustomer = customerById(rejectedCustomerId);
+          if (rejectedCustomer != null &&
+              rejectedCustomer.currentDebtPiasters != 0) {
+            _applyDebtDelta(
+                rejectedCustomerId, -rejectedCustomer.currentDebtPiasters);
+          }
         }
         customers = customers
             .map((c) => c.id == op.payload['customer_id']

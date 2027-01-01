@@ -942,6 +942,52 @@ void main() {
       gate.complete();
     });
 
+    test('رفض إنشاء عميل يشيل تحصيله المعلّق ويصفّر رصيده الافتتاحي',
+        () async {
+      final c = await demo(Role.rep);
+      c.demoMode = false;
+      // عملية واقفة في أول الطابور (أوفلاين) فإنشاء العميل برصيده
+      // الافتتاحي وتحصيله يفضلوا معلّقين وراها.
+      final gate = Completer<void>();
+      c.sync.setExecutor((_) => gate.future);
+      c.sync.enqueueNow(type: 'first', payload: const {}, clientOpId: 'blk');
+      expect(
+          await c.saveCustomer(
+              const Customer(
+                  id: '', businessId: 'demo-biz', name: 'عميل برصيد'),
+              openingDebtPiasters: 1000),
+          isNull);
+      final created = c.customers.firstWhere((cu) => cu.name == 'عميل برصيد');
+      expect(created.currentDebtPiasters, 1000);
+      expect(
+          await c.collectCustomerDebt(customer: created, amountPiasters: 400),
+          isNull);
+      expect(c.customerById(created.id)!.currentDebtPiasters, 600);
+      final totalsBefore = c.dayTotals('demo-rep', cairoNow());
+
+      // السيرفر رفض إنشاء العميل نفسه رفضًا دائمًا.
+      c.handleSyncRejectedForTest(
+        SyncOp(
+          clientOpId: created.id,
+          type: SyncOpTypes.customer,
+          payload: {'customer_id': created.id},
+          createdAt: DateTime.now(),
+        ),
+        const SyncRejectedException('العميل مرفوض'),
+      );
+
+      expect(
+          c.sync.pending.where((o) => o.type == SyncOpTypes.collection),
+          isEmpty,
+          reason: 'تحصيل عميل ما وصلش السيرفر ما يتزامنش وراه');
+      expect(c.customerById(created.id)!.currentDebtPiasters, 0,
+          reason: 'رصيد افتتاحي لعميل مرفوض إنشاؤه ما يفضلش ظاهر');
+      expect(c.dayTotals('demo-rep', cairoNow())['cash_piasters'],
+          (totalsBefore['cash_piasters'] as int) - 400,
+          reason: 'كاش تحصيل عميل مرفوض إنشاؤه ما يدخلش تقفيل اليوم');
+      gate.complete();
+    });
+
     test('إلغاء طلب أوفلاين اتعدّل يشيل إنشاءه وتعديله من الطابور',
         () async {
       final c = await demo(Role.rep);
