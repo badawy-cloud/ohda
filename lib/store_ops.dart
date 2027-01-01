@@ -197,13 +197,27 @@ extension OhdaOps on AppController {
                     ((nextEdit.payload['_debt_delta'] as num?)?.toInt() ?? 0),
               });
           if (!chained) {
+            // إلغاء معلّق ورا التعديل المرفوض (إنشاء الفاتورة كان
+            // بيتبعت وقت الإلغاء فالإلغاء ركب الطابور ورا التعديل):
+            // نرجّع نسخة السيرفر الأصلية بس تفضل ملغية، والدين ما
+            // يتحركش — الإلغاء شال دين النسخة المعدّلة محليًا
+            // وهيشيل دين الأصلية على السيرفر. لو رجّعناها حيّة
+            // وحرّكنا الدين، واترفض الإلغاء بعدها، رفضه ما كانش
+            // هيرجّع الدين (الفاتورة مش ملغية عنده) فيفضل ناقص.
+            final cancelQueued = sync.pending.any((o) =>
+                o.type == SyncOpTypes.orderCancel &&
+                o.payload['order_id'] == original.id);
             orders = orders
                 .map((o) => o.id == original.id
                     ? original.copyWith(
-                        pendingSync: false, syncError: message)
+                        status: cancelQueued ? 'cancelled' : original.status,
+                        pendingSync: cancelQueued,
+                        syncError: message)
                     : o)
                 .toList();
-            _revertDebtOnRejection(original.customerId, -delta);
+            if (!cancelQueued) {
+              _revertDebtOnRejection(original.customerId, -delta);
+            }
           }
         }
       case SyncOpTypes.orderCancel:

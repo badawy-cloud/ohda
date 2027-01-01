@@ -1236,6 +1236,77 @@ void main() {
       gate.complete();
     });
 
+    test('رفض تعديل وراه إلغاء معلّق ما يرجّعش الفاتورة حيّة', () async {
+      final c = await demo(Role.rep);
+      c.demoMode = false;
+      final gate = Completer<void>();
+      c.sync.setExecutor((_) => gate.future);
+      c.sync.enqueueNow(type: 'first', payload: const {}, clientOpId: 'blk');
+      final customer = c.customerById('c3')!;
+      final debtBefore = customer.currentDebtPiasters;
+      const item = OrderItem(
+        productId: 'p1',
+        productUnitId: 'u3',
+        unitName: 'قطعة',
+        quantity: 1,
+        piecesPerUnit: 1,
+        unitPricePiasters: 500,
+      );
+      expect(
+          await c.submitCustomerOrder(
+              customer: customer,
+              items: [item],
+              paymentChannel: PaymentTypes.cash,
+              paidPiasters: 0),
+          isNull);
+      final order = c.orders.first;
+      expect(c.sync.removePendingNow(order.clientOpId!), isTrue);
+      expect(
+          await c.editCustomerOrder(
+              order: order,
+              items: [item],
+              paymentChannel: PaymentTypes.cash,
+              paidPiasters: 200,
+              note: 'تصحيح'),
+          isNull);
+      final edit = c.sync.pending
+          .singleWhere((o) => o.type == SyncOpTypes.orderEdit);
+      // الإلغاء ركب الطابور ورا التعديل (إنشاء الفاتورة كان
+      // بيتبعت وقتها): الفاتورة ملغية محليًا ودين النسخة
+      // المعدّلة (300) اتشال من دين العميل.
+      c.orders = c.orders
+          .map((o) => o.copyWith(status: 'cancelled', pendingSync: true))
+          .toList();
+      c.customers = c.customers
+          .map((cu) => cu.id == 'c3'
+              ? cu.copyWith(currentDebtPiasters: debtBefore)
+              : cu)
+          .toList();
+      final cancel = c.sync.enqueueNow(
+        type: SyncOpTypes.orderCancel,
+        payload: {'order_id': order.id, 'customer_id': 'c3'},
+      );
+
+      // السيرفر رفض التعديل: الأصلية ترجع بس تفضل ملغية
+      // والدين ما يتحركش، والإلغاء لسه معلّق وراها.
+      expect(c.sync.removePendingNow(edit.clientOpId), isTrue);
+      c.handleSyncRejectedForTest(
+          edit, const SyncRejectedException('التعديل مرفوض'));
+      expect(c.orders.first.isCancelled, isTrue,
+          reason: 'رفض التعديل ما يرجّعش الفاتورة حيّة فوق الإلغاء المعلّق');
+      expect(c.orders.first.paidPiasters, 0);
+      expect(c.orders.first.pendingSync, isTrue);
+      expect(c.customerById('c3')!.currentDebtPiasters, debtBefore);
+
+      // ولو الإلغاء اترفض بعدها، دين الأصلية (500) يرجع كامل.
+      expect(c.sync.removePendingNow(cancel.clientOpId), isTrue);
+      c.handleSyncRejectedForTest(
+          cancel, const SyncRejectedException('الإلغاء مرفوض'));
+      expect(c.orders.first.isCancelled, isFalse);
+      expect(c.customerById('c3')!.currentDebtPiasters, debtBefore + 500);
+      gate.complete();
+    });
+
     test('إرسال التقفيل يقفل اليوم والمصاريف من الكاش', () async {
       final c = await demo(Role.rep);
       final totals = c.dayTotals('demo-rep', cairoNow());
