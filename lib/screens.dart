@@ -977,7 +977,9 @@ class _RecordMovementPageState extends State<RecordMovementPage> {
                   title: Text('${p.displayCode} • ${p.name}',
                       style: const TextStyle(fontWeight: FontWeight.bold)),
                   subtitle: Text(
-                      'في العربية ${fmtQty(c.balance(repId, p.id))} قطعة'
+                      // المتاح بعد البيع المعلّق، مش الرصيد الخام:
+                      // حد التسجيل نفسه بيتحسب على المتاح.
+                      'في العربية ${fmtQty(c.availablePieces(repId, p.id))} قطعة'
                       '${p.active ? '' : ' • موقوف — ما يتباعش'}'
                       '${p.salePricePiasters != null ? ' • ${fmtMoney(p.salePricePiasters!)}' : ''}'),
                   trailing: product?.id == p.id

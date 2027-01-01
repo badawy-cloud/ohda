@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ohda/data/models/operations.dart';
+import 'package:ohda/data/models/orders.dart';
 import 'package:ohda/models.dart';
 import 'package:ohda/store.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -352,6 +353,54 @@ void main() {
     expect(await c.reverseMovement(c.movements.last, null), isNotNull);
     final yesterday = DateTime.now().subtract(const Duration(days: 1));
     expect(c.balanceAt('demo-rep', 'p1', yesterday), 0);
+  });
+
+  test('بيع أوفلاين معلّق: مرتجع العميل يمشي وباقي آخر اليوم يخصمه',
+      () async {
+    SharedPreferences.setMockInitialValues({});
+    final c = AppController();
+    await c.enterDemoForTest(Role.rep);
+    // p4 محمّلة 20 للمندوب وما اتباعتش قبل كده بحركة.
+    expect(c.balanceAt('demo-rep', 'p4', DateTime.now()), 20);
+    c.orders = [
+      CustomerOrder(
+        id: 'pending-order-1',
+        customerId: 'c1',
+        repId: 'demo-rep',
+        items: const [
+          OrderItem(
+              productId: 'p4',
+              unitName: 'قطعة',
+              quantity: 10,
+              unitPricePiasters: 1000),
+        ],
+        totalPiasters: 10000,
+        paidPiasters: 10000,
+        paymentType: 'cash',
+        createdAt: DateTime.now(),
+        pendingSync: true,
+      ),
+      ...c.orders,
+    ];
+    // البيع المعلّق مالوش حركة بيع لسه، بس القطع خرجت من العربية.
+    expect(c.balanceAt('demo-rep', 'p4', DateTime.now()), 10);
+    // ومرتجع جزء منه ما يترفضش بحجة إنه ما اتباعش.
+    final ok = await c.recordMovement(
+      repId: 'demo-rep',
+      product: c.productById('p4')!,
+      type: MovementType.customerReturn,
+      quantity: 4,
+    );
+    expect(ok, isNull);
+    expect(c.balanceAt('demo-rep', 'p4', DateTime.now()), 14);
+    // والمرتجع فوق اللي اتباع معلّقًا (10 − 4) لسه مرفوض.
+    final err = await c.recordMovement(
+      repId: 'demo-rep',
+      product: c.productById('p4')!,
+      type: MovementType.customerReturn,
+      quantity: 7,
+    );
+    expect(err, isNotNull);
   });
 
   test('صنف موقوف لسه في العربية يفضل في العهدة وينفع يرجع', () async {

@@ -337,6 +337,26 @@ class AppController extends ChangeNotifier {
       if (m.createdAt.isAfter(dayEnd)) continue;
       total += _movementEffect(m);
     }
+    // بيع أوفلاين لسه ما اتزامنش مالوش حركة بيع لسه (بتتخلق على
+    // السيرفر) — من غير خصمه هنا «باقي آخر اليوم» في السجل اليومي
+    // كان بيزيد عن اللي في العربية فعلًا بمقدار البيع المعلّق.
+    // طلب اتزامن قبل كده وبيتعدّل له حركة بيع أصلًا فما يتخصمش تاني.
+    final syncedOrderIds = movements
+        .where((m) => m.orderId != null)
+        .map((m) => m.orderId!)
+        .toSet();
+    for (final o in orders) {
+      if (o.repId != repId ||
+          !o.pendingSync ||
+          o.isCancelled ||
+          o.createdAt.isAfter(dayEnd) ||
+          syncedOrderIds.contains(o.id)) {
+        continue;
+      }
+      for (final i in o.items) {
+        if (i.productId == productId) total -= i.baseQuantity;
+      }
+    }
     return total;
   }
 
@@ -2679,6 +2699,24 @@ class AppController extends ChangeNotifier {
         if (m.note?.contains('[اترفضت:') ?? false) continue;
         if (m.type == MovementType.sale) soldNet += m.quantity;
         if (m.type == MovementType.customerReturn) soldNet -= m.quantity;
+      }
+      // بيع أوفلاين لسه ما اتزامنش مالوش حركة بيع لسه، فكان مرتجع
+      // عميل اشترى النهارده دون اتصال بيترفض «أكبر من اللي اتباع»
+      // رغم إنه اتباع فعلًا. طلب اتزامن وبيتعدّل حركته محسوبة فوق.
+      final syncedOrderIds = movements
+          .where((m) => m.orderId != null)
+          .map((m) => m.orderId!)
+          .toSet();
+      for (final o in orders) {
+        if (o.repId != repId ||
+            !o.pendingSync ||
+            o.isCancelled ||
+            syncedOrderIds.contains(o.id)) {
+          continue;
+        }
+        for (final i in o.items) {
+          if (i.productId == product.id) soldNet += i.baseQuantity;
+        }
       }
       if (quantity > (soldNet > 0 ? soldNet : 0)) {
         return 'مرتجع العميل أكبر من اللي اتباع من الصنف ده (${soldNet > 0 ? soldNet : 0} قطعة)';
