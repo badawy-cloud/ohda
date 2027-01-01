@@ -640,17 +640,11 @@ extension OhdaOps on AppController {
       .toList()
     ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
 
-  /// قطع محجوزة بطلبات لسه ما اتزامنتش (التوصيل لا يخصم عهدة أصلًا).
-  int reservedPieces(String repId, String productId) {
-    var total = 0;
-    for (final o in orders) {
-      if (o.repId != repId || !o.pendingSync || o.isCancelled) continue;
-      for (final i in o.items) {
-        if (i.productId == productId) total += i.baseQuantity;
-      }
-    }
-    return total;
-  }
+  /// قطع محجوزة بطلبات لسه ما اتزامنتش (التوصيل لا يخصم عهدة
+  /// أصلًا). تعديل/إلغاء طلب متزامن بيحجز الفرق بس، مش كميته
+  /// كاملة فوق حركة البيع اللي خصمتها أصلًا.
+  int reservedPieces(String repId, String productId) =>
+      pendingOrderReserved(repId)[productId] ?? 0;
 
   /// المتاح فعليًا بالقطعة (رصيد − محجوز معلّق)، لا ينزل تحت صفر.
   int availablePieces(String repId, String productId) {
@@ -676,12 +670,9 @@ extension OhdaOps on AppController {
         add(m.productId, _movementEffect(m));
       }
     }
-    for (final o in orders) {
-      if (o.repId != repId || !o.pendingSync || o.isCancelled) continue;
-      for (final i in o.items) {
-        add(i.productId, -i.baseQuantity);
-      }
-    }
+    pendingOrderReserved(repId).forEach((productId, reserved) {
+      add(productId, -reserved);
+    });
     out.updateAll((_, v) => v < 0 ? 0 : v);
     return out;
   }

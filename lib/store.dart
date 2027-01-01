@@ -321,6 +321,58 @@ class AppController extends ChangeNotifier {
     return (m.type.balanceSign * m.quantity).round();
   }
 
+
+  /// المحجوز من عهدة العربية بسبب طلبات لسه ما اتزامنتش، بالقطعة
+  /// لكل صنف. الطلب المعلّق ممكن يكون إنشاء جديد (مالوش حركة بيع
+  /// لسه، فكل كميته محجوزة) أو تعديل/إلغاء لطلب اتزامن قبل كده
+  /// وحركته خصمت الكمية القديمة من الرصيد أصلًا — حجز كميته
+  /// الحالية كاملة فوق الحركة كان بيخصم البيع مرتين وبيخفي قطع
+  /// لسه في العربية لحد ما المزامنة تخلص. المحجوز الصح =
+  /// الكمية الحالية (صفر لو ملغي) − اللي حركة البيع خصمته فعلًا،
+  /// وبيبقى سالب لما التعديل يقلّل الكمية أو الإلغاء يرجّعها.
+  Map<String, int> pendingOrderReserved(String repId, {DateTime? dayEnd}) {
+    final reversedIds = movements
+        .where((m) =>
+            m.type == MovementType.reversal &&
+            m.reversesId != null &&
+            !m.isSyncRejected)
+        .map((m) => m.reversesId!)
+        .toSet();
+    // صافي اللي خصمته حركات بيع كل طلب لكل صنف.
+    final deducted = <String, Map<String, int>>{};
+    for (final m in movements) {
+      if (m.orderId == null ||
+          m.type != MovementType.sale ||
+          m.isSyncRejected ||
+          reversedIds.contains(m.id)) {
+        continue;
+      }
+      if (dayEnd != null && m.createdAt.isAfter(dayEnd)) continue;
+      final byProduct = deducted.putIfAbsent(m.orderId!, () => {});
+      byProduct[m.productId] = (byProduct[m.productId] ?? 0) + m.quantity;
+    }
+    final out = <String, int>{};
+    for (final o in orders) {
+      if (o.repId != repId || !o.pendingSync) continue;
+      if (dayEnd != null && o.createdAt.isAfter(dayEnd)) continue;
+      final desired = <String, int>{};
+      if (!o.isCancelled) {
+        for (final i in o.items) {
+          desired[i.productId] = (desired[i.productId] ?? 0) + i.baseQuantity;
+        }
+      }
+      final already = deducted[o.id] ?? const <String, int>{};
+      for (final productId in {...desired.keys, ...already.keys}) {
+        final reserved =
+            (desired[productId] ?? 0) - (already[productId] ?? 0);
+        if (reserved != 0) {
+          out[productId] = (out[productId] ?? 0) + reserved;
+        }
+      }
+    }
+    return out;
+  }
+
   /// رصيد العربية في نهاية يوم معين (للسجل اليومي).
   int balanceAt(String repId, String productId, DateTime dayEnd) {
     var total = 0;
@@ -337,26 +389,11 @@ class AppController extends ChangeNotifier {
       if (m.createdAt.isAfter(dayEnd)) continue;
       total += _movementEffect(m);
     }
-    // بيع أوفلاين لسه ما اتزامنش مالوش حركة بيع لسه (بتتخلق على
-    // السيرفر) — من غير خصمه هنا «باقي آخر اليوم» في السجل اليومي
-    // كان بيزيد عن اللي في العربية فعلًا بمقدار البيع المعلّق.
-    // طلب اتزامن قبل كده وبيتعدّل له حركة بيع أصلًا فما يتخصمش تاني.
-    final syncedOrderIds = movements
-        .where((m) => m.orderId != null)
-        .map((m) => m.orderId!)
-        .toSet();
-    for (final o in orders) {
-      if (o.repId != repId ||
-          !o.pendingSync ||
-          o.isCancelled ||
-          o.createdAt.isAfter(dayEnd) ||
-          syncedOrderIds.contains(o.id)) {
-        continue;
-      }
-      for (final i in o.items) {
-        if (i.productId == productId) total -= i.baseQuantity;
-      }
-    }
+    // طلب معلّق: إنشاء جديد مالوش حركة بيع لسه فكميته تتخصم هنا،
+    // وتعديل/إلغاء طلب متزامن حركته محسوبة فوق فبيتخصم الفرق بس
+    // (pendingOrderReserved) — وإلا «باقي آخر اليوم» يختلف عن
+    // اللي في العربية فعلًا بمقدار التعديل المعلّق.
+    total -= pendingOrderReserved(repId, dayEnd: dayEnd)[productId] ?? 0;
     return total;
   }
 

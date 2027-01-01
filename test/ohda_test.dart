@@ -403,6 +403,58 @@ void main() {
     expect(err, isNotNull);
   });
 
+  test('تعديل/إلغاء معلّق لطلب متزامن ما يخصمش البيع مرتين', () async {
+    SharedPreferences.setMockInitialValues({});
+    final c = AppController();
+    await c.enterDemoForTest(Role.rep);
+    // p4 محمّلة 20؛ طلب اتزامن وباع 10 بحركة بيع على السيرفر.
+    c.movements = [
+      Movement(
+        id: 'synced-sale-1',
+        repId: 'demo-rep',
+        productId: 'p4',
+        type: MovementType.sale,
+        quantity: 10,
+        orderId: 'synced-order-1',
+        createdAt: DateTime.now(),
+      ),
+      ...c.movements,
+    ];
+    CustomerOrder pendingOrder(int qty, {String status = 'completed'}) =>
+        CustomerOrder(
+          id: 'synced-order-1',
+          customerId: 'c1',
+          repId: 'demo-rep',
+          items: [
+            OrderItem(
+                productId: 'p4',
+                unitName: 'قطعة',
+                quantity: qty,
+                unitPricePiasters: 1000),
+          ],
+          totalPiasters: qty * 1000,
+          paidPiasters: qty * 1000,
+          paymentType: 'cash',
+          status: status,
+          createdAt: DateTime.now(),
+          pendingSync: true,
+        );
+    // تعديل معلّق قلّل الكمية من 10 لـ6: المتاح 14 مش 4
+    // (الحركة خصمت 10، والتعديل بيرجّع 4 لحد ما يتزامن).
+    c.orders = [pendingOrder(6), ...c.orders];
+    expect(c.availablePieces('demo-rep', 'p4'), 14);
+    expect(c.availablePiecesMap('demo-rep')['p4'], 14);
+    expect(c.balanceAt('demo-rep', 'p4', DateTime.now()), 14);
+    // تعديل معلّق زوّدها لـ12: المتاح 8 (الزيادة بس محجوزة).
+    c.orders = [pendingOrder(12), ...c.orders.skip(1)];
+    expect(c.availablePieces('demo-rep', 'p4'), 8);
+    expect(c.balanceAt('demo-rep', 'p4', DateTime.now()), 8);
+    // إلغاء معلّق: القطع رجعت للعربية محليًا على طول.
+    c.orders = [pendingOrder(12, status: 'cancelled'), ...c.orders.skip(1)];
+    expect(c.availablePieces('demo-rep', 'p4'), 20);
+    expect(c.balanceAt('demo-rep', 'p4', DateTime.now()), 20);
+  });
+
   test('صنف موقوف لسه في العربية يفضل في العهدة وينفع يرجع', () async {
     SharedPreferences.setMockInitialValues({});
     final c = AppController();
