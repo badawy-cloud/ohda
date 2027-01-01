@@ -426,4 +426,50 @@ void main() {
     expect(await c.settleInvoice(merged, 30000, 'cash'), isNotNull);
     c.dispose();
   });
+
+  test('cancelling a not-yet-synced shop invoice drops its create op',
+      () async {
+    final c = await _demo(Role.supplier);
+    final customer =
+        c.customers.firstWhere((cu) => cu.belongsTo('demo-rep'));
+    expect(
+        await c.submitInvoice(
+          repId: 'demo-rep',
+          date: cairoNow(),
+          shopName: customer.name,
+          customerId: customer.id,
+          manualItems: _items,
+          totalPiasters: 30000,
+        ),
+        isNull);
+    final inv = c.invoices.first;
+    // فاتورة اتعملت أوفلاين ولسه عملية إنشائها في الطابور: إلغاؤها
+    // المباشر على السيرفر بيترفض «مش موجودة»، وبعدين الإنشاء
+    // يتزامن فترجع حيّة للمندوب رغم إن المدير لغاها.
+    c.invoices = c.invoices
+        .map((i) => i.id == inv.id
+            ? i.copyWith(pendingSync: true)
+            : i)
+        .toList();
+    c.sync.enqueueNow(
+        type: SyncOpTypes.invoice,
+        clientOpId: inv.clientOpId,
+        payload: const {});
+    c.demoMode = false;
+
+    // المراجعة قبل المزامنة تستنى بدل ما تترفض وترجع الفاتورة
+    // مستنية مراجعة بعد ما الإنشاء يوصل.
+    final pending = c.invoices.firstWhere((i) => i.id == inv.id);
+    expect(await c.reviewInvoice(pending, true, null), isNotNull);
+    expect(c.sync.isPending(inv.clientOpId!), isTrue,
+        reason: 'المراجعة المرفوضة ما تشيلش عملية الإنشاء');
+
+    expect(await c.cancelInvoice(pending, 'غلط'), isNull);
+    final cancelled = c.invoices.firstWhere((i) => i.id == inv.id);
+    expect(cancelled.status, InvoiceStatus.cancelled);
+    expect(cancelled.pendingSync, isFalse);
+    expect(c.sync.isPending(inv.clientOpId!), isFalse,
+        reason: 'عملية إنشاء الفاتورة الملغية ما تتزامنش وترجّعها حيّة');
+    c.dispose();
+  });
 }

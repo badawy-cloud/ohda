@@ -3258,6 +3258,15 @@ class AppController extends ChangeNotifier {
     if (inv.status != InvoiceStatus.pending) {
       return 'فاتورة المحل دي مش مستنية مراجعة';
     }
+    // فاتورة إنشاؤها لسه في طابور المزامنة مش موجودة على السيرفر:
+    // المراجعة المباشرة بتترفض «مش موجودة» وبعدين الإنشاء يتزامن
+    // فترجع مستنية مراجعة رغم إن المدير راجعها. تستنى المزامنة.
+    if (!demoMode &&
+        inv.pendingSync &&
+        inv.clientOpId != null &&
+        sync.isPending(inv.clientOpId!)) {
+      return 'الفاتورة لسه ما اتزامنتش — استنى المزامنة وبعدين راجعها';
+    }
     if (demoMode) {
       invoices = invoices
           .map((i) => i.id == inv.id
@@ -3326,6 +3335,28 @@ class AppController extends ChangeNotifier {
               : i)
           .toList();
       await _saveDemo();
+      notifyListeners();
+      return null;
+    }
+    // فاتورة إنشاؤها لسه في طابور المزامنة مش موجودة على السيرفر:
+    // الإلغاء المباشر بيترفض «مش موجودة»، وبعدين عملية الإنشاء
+    // تتزامن فترجع الفاتورة حيّة للمندوب رغم إن المدير لغاها.
+    // نشيل عملية الإنشاء من الطابور فما توصلش السيرفر أصلًا.
+    if (inv.pendingSync &&
+        inv.clientOpId != null &&
+        sync.isPending(inv.clientOpId!)) {
+      if (!sync.removePendingNow(inv.clientOpId!)) {
+        return 'الفاتورة بتتبعت دلوقتي — استنى لحظة وحاول تاني';
+      }
+      invoices = invoices
+          .map((i) => i.id == inv.id
+              ? i.copyWith(
+                  status: InvoiceStatus.cancelled,
+                  reviewNote: reason,
+                  pendingSync: false)
+              : i)
+          .toList();
+      _cacheSnapshot();
       notifyListeners();
       return null;
     }
