@@ -227,6 +227,40 @@ void main() {
         (before['closing_cash_piasters'] as num) - 288 * 500);
   });
 
+  test('حركة عكسية اترفضت في المزامنة ما تلغيش الأصلية من الإجماليات',
+      () async {
+    SharedPreferences.setMockInitialValues({});
+    final c = AppController();
+    await c.enterDemoForTest(Role.rep);
+    final before = c.dayTotals('demo-rep', cairoNow());
+    final sale = c.movements.firstWhere((m) => m.id == 'm1');
+    await c.reverseMovement(sale, null);
+    expect(c.isReversed(sale), isTrue);
+    // السيرفر رفض الإلغاء نفسه: الحركة العكسية تتعلم مرفوضة،
+    // والبيع الأصلي يرجع محسوبًا في كاش التقفيل زي ما هو عند
+    // السيرفر، بدل ما يفضل ملغيًا محليًا بس.
+    c.movements = c.movements
+        .map((m) => m.type == MovementType.reversal && m.reversesId == 'm1'
+            ? Movement(
+                id: m.id,
+                repId: m.repId,
+                productId: m.productId,
+                type: m.type,
+                quantity: m.quantity,
+                note: '[اترفضت: اليوم اتقفل]',
+                reversesId: m.reversesId,
+                clientOpId: m.clientOpId,
+                createdAt: m.createdAt,
+              )
+            : m)
+        .toList();
+    expect(c.isReversed(sale), isFalse);
+    final after = c.dayTotals('demo-rep', cairoNow());
+    expect(after['sold'], before['sold']);
+    expect(after['cash_piasters'], before['cash_piasters']);
+    expect(after['closing_cash_piasters'], before['closing_cash_piasters']);
+  });
+
   test('إلغاء الحركة يرفض النسخة القديمة والحالات الممنوعة محليًا', () async {
     SharedPreferences.setMockInitialValues({});
     final c = AppController();

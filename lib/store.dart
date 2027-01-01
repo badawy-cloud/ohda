@@ -340,8 +340,12 @@ class AppController extends ChangeNotifier {
     return total;
   }
 
-  bool isReversed(Movement m) => movements
-      .any((x) => x.type == MovementType.reversal && x.reversesId == m.id);
+  // حركة عكسية اترفضت في المزامنة ما تلغيش الأصلية: السيرفر
+  // رفض الإلغاء نفسه، فالأصلية لسه حقيقية في الكاش والمخزون.
+  bool isReversed(Movement m) => movements.any((x) =>
+      x.type == MovementType.reversal &&
+      x.reversesId == m.id &&
+      !x.isSyncRejected);
 
   Map<Product, int> balancesFor(String repId) {
     final available = availablePiecesMap(repId);
@@ -375,7 +379,10 @@ class AppController extends ChangeNotifier {
     // الحركة الملغاة بحركة عكسية ما تدخلش إجماليات اليوم، زي
     // ملخص الرئيسية — وإلا التقفيل يطلب كاش المندوب ما عادش معاه.
     final reversedIds = movements
-        .where((m) => m.type == MovementType.reversal && m.reversesId != null)
+        .where((m) =>
+            m.type == MovementType.reversal &&
+            m.reversesId != null &&
+            !m.isSyncRejected)
         .map((m) => m.reversesId!)
         .toSet();
     for (final m in movements) {
@@ -2657,7 +2664,10 @@ class AppController extends ChangeNotifier {
         movements.length < 500) {
       var soldNet = 0;
       final reversedIds = movements
-          .where((m) => m.type == MovementType.reversal && m.reversesId != null)
+          .where((m) =>
+              m.type == MovementType.reversal &&
+              m.reversesId != null &&
+              !m.isSyncRejected)
           .map((m) => m.reversesId!)
           .toSet();
       for (final m in movements) {

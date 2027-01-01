@@ -749,7 +749,10 @@ extension OhdaOps on AppController {
       }
     }
     final reversedIds = movements
-        .where((m) => m.type == MovementType.reversal && m.reversesId != null)
+        .where((m) =>
+            m.type == MovementType.reversal &&
+            m.reversesId != null &&
+            !m.isSyncRejected)
         .map((m) => m.reversesId!)
         .toSet();
     for (final m in movements) {
