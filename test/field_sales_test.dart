@@ -1161,6 +1161,81 @@ void main() {
       gate.complete();
     });
 
+    test('رفض تعديل أول من تعديلين معلّقين ما يرجّعش فوق التاني',
+        () async {
+      final c = await demo(Role.rep);
+      c.demoMode = false;
+      final gate = Completer<void>();
+      c.sync.setExecutor((_) => gate.future);
+      c.sync.enqueueNow(type: 'first', payload: const {}, clientOpId: 'blk');
+      final customer = c.customerById('c3')!;
+      final debtBefore = customer.currentDebtPiasters;
+      const item = OrderItem(
+        productId: 'p1',
+        productUnitId: 'u3',
+        unitName: 'قطعة',
+        quantity: 1,
+        piecesPerUnit: 1,
+        unitPricePiasters: 500,
+      );
+      expect(
+          await c.submitCustomerOrder(
+              customer: customer,
+              items: [item],
+              paymentChannel: PaymentTypes.cash,
+              paidPiasters: 0),
+          isNull);
+      final order = c.orders.first;
+      // الإنشاء وصل السيرفر، والتعديلان هما اللي معلّقين ورا بعض.
+      expect(c.sync.removePendingNow(order.clientOpId!), isTrue);
+      expect(
+          await c.editCustomerOrder(
+              order: order,
+              items: [item],
+              paymentChannel: PaymentTypes.cash,
+              paidPiasters: 200,
+              note: 'تصحيح أول'),
+          isNull);
+      expect(
+          await c.editCustomerOrder(
+              order: c.orders.first,
+              items: [item],
+              paymentChannel: PaymentTypes.cash,
+              paidPiasters: 500,
+              note: 'تصحيح تاني'),
+          isNull);
+      final edits = c.sync.pending
+          .where((o) => o.type == SyncOpTypes.orderEdit)
+          .toList();
+      expect(edits, hasLength(2));
+      expect(c.customerById('c3')!.currentDebtPiasters, debtBefore);
+
+      // السيرفر رفض التعديل الأول بس: التاني لسه معلّق وحالته
+      // المطلقة (مدفوع 500) لازم تفضل، والدين ما يتحركش.
+      expect(c.sync.removePendingNow(edits[0].clientOpId), isTrue);
+      c.handleSyncRejectedForTest(
+          edits[0], const SyncRejectedException('التعديل مرفوض'));
+      expect(c.orders.first.paidPiasters, 500,
+          reason: 'رفض التعديل الأول ما يرجّعش الأصل فوق التاني المعلّق');
+      expect(c.orders.first.pendingSync, isTrue);
+      expect(c.customerById('c3')!.currentDebtPiasters, debtBefore);
+      final chained = c.sync.pending
+          .singleWhere((o) => o.type == SyncOpTypes.orderEdit);
+      expect(
+          (chained.payload['_restore_order'] as Map)['paid_piasters'], 0,
+          reason: 'لقطة استرجاع التاني تبقى ما قبل الأول المرفوض');
+      expect(chained.payload['_debt_delta'], -500);
+
+      // ولو التاني اترفض كمان يرجع الأصل الصح والدين كامل.
+      expect(c.sync.removePendingNow(chained.clientOpId), isTrue);
+      c.handleSyncRejectedForTest(
+          chained, const SyncRejectedException('التعديل مرفوض'));
+      expect(c.orders.first.paidPiasters, 0);
+      expect(c.orders.first.pendingSync, isFalse);
+      expect(c.customerById('c3')!.currentDebtPiasters, debtBefore + 500);
+      gate.complete();
+    });
+
     test('إرسال التقفيل يقفل اليوم والمصاريف من الكاش', () async {
       final c = await demo(Role.rep);
       final totals = c.dayTotals('demo-rep', cairoNow());

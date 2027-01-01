@@ -179,12 +179,32 @@ extension OhdaOps on AppController {
         if (restore is Map) {
           final original =
               CustomerOrder.fromJson(Map<String, dynamic>.from(restore));
-          orders = orders
-              .map((o) => o.id == original.id
-                  ? original.copyWith(pendingSync: false, syncError: message)
-                  : o)
-              .toList();
-          _applyDebtDelta(original.customerId, -delta);
+          // تعديل تاني معلّق ورا المرفوض على نفس الفاتورة: حالته
+          // المحلية مطلقة (بنود ومدفوع نهائيين) فتفضل زي ما هي
+          // والدين ما يتحركش، بس لقطة استرجاعه كانت حالة التعديل
+          // المرفوض نفسه — لو اترفض هو كمان كان هيرجّعها حيّة
+          // ويبوّظ الدين. ننقل له لقطة ما قبل المرفوض ونجمع
+          // فرق الدين، فيرجع للأصل الصح لو اترفض.
+          final nextEdit = sync.pending
+              .where((o) =>
+                  o.type == SyncOpTypes.orderEdit &&
+                  o.payload['order_id'] == original.id)
+              .firstOrNull;
+          final chained = nextEdit != null &&
+              sync.updatePendingPayload(nextEdit.clientOpId, {
+                '_restore_order': restore,
+                '_debt_delta': delta +
+                    ((nextEdit.payload['_debt_delta'] as num?)?.toInt() ?? 0),
+              });
+          if (!chained) {
+            orders = orders
+                .map((o) => o.id == original.id
+                    ? original.copyWith(
+                        pendingSync: false, syncError: message)
+                    : o)
+                .toList();
+            _applyDebtDelta(original.customerId, -delta);
+          }
         }
       case SyncOpTypes.orderCancel:
         final orderId = op.payload['order_id']?.toString();
