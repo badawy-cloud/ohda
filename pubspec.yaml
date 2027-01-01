@@ -1,7 +1,7 @@
 name: ohda
 description: "عهدة — دفتر عربية المندوب والمورد بدل كراسة السجلات"
 publish_to: "none"
-version: 0.4.4+9
+version: 0.4.5+10
 
 environment:
   sdk: ">=3.4.0 <4.0.0"
