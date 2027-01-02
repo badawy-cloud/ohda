@@ -783,11 +783,16 @@ extension OhdaOps on AppController {
         .toSet();
     final localOrders = {for (final o in orders) o.id: o};
     orders = [
+      // الإنشاء المحلي id بتاعه هو opId، وصف السيرفر بمعرّف تاني
+      // وبيحمل نفس client_op_id: لو التحديث وصل والعملية لسه
+      // بتتبعت، المحلي ما يظهرش جنب صف السيرفر وإلا الكاش
+      // والعهدة يتحسبوا مرتين.
       ...orders.where((o) =>
           o.pendingSync &&
           o.clientOpId != null &&
           pendingIds.contains(o.clientOpId) &&
-          !snap.orders.any((n) => n.id == o.id)),
+          !snap.orders
+              .any((n) => n.id == o.id || n.clientOpId == o.clientOpId)),
       ...snap.orders.map((n) {
         final local = localOrders[n.id];
         if (local != null &&
@@ -809,11 +814,14 @@ extension OhdaOps on AppController {
     // التعارض يظهر ملغيًا ولا يُسلَّم.
     final localDelivery = {for (final d in deliveryOrders) d.id: d};
     deliveryOrders = [
+      // نفس منطق طلبات البيع: صف السيرفر بمعرّف تاني ونفس
+      // client_op_id، فالمحلي المعلّق ما يتكررش جنبه.
       ...deliveryOrders.where((d) =>
           d.pendingSync &&
           d.clientOpId != null &&
           pendingIds.contains(d.clientOpId) &&
-          !snap.deliveryOrders.any((s) => s.id == d.id)),
+          !snap.deliveryOrders
+              .any((s) => s.id == d.id || s.clientOpId == d.clientOpId)),
       ...snap.deliveryOrders.map((d) {
         final local = localDelivery[d.id];
         if (local == null || !local.pendingSync) return d;

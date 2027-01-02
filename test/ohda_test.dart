@@ -768,6 +768,82 @@ void main() {
     c.dispose();
   });
 
+  test('طلب بيع/توصيل وصل السيرفر وعمليته لسه في الطابور ما يتكررش',
+      () async {
+    SharedPreferences.setMockInitialValues({});
+    final c = AppController();
+    await c.enterDemoForTest(Role.rep);
+    final now = DateTime.now();
+    // إنشاء محلي معلّق: id الطلب هو opId نفسه، وصف السيرفر لما
+    // يوصل بيبقى بمعرّف تاني وبيحمل نفس client_op_id.
+    c.orders = [
+      CustomerOrder(
+          id: 'op-order-1',
+          customerId: 'cust-1',
+          repId: 'demo-rep',
+          items: const [],
+          totalPiasters: 5000,
+          paidPiasters: 5000,
+          paymentType: 'cash',
+          clientOpId: 'op-order-1',
+          createdAt: now,
+          pendingSync: true),
+    ];
+    c.deliveryOrders = [
+      DeliveryOrder(
+          id: 'op-delivery-1',
+          customerId: 'cust-1',
+          repId: 'demo-rep',
+          items: const [],
+          totalPiasters: 7000,
+          clientOpId: 'op-delivery-1',
+          createdAt: now,
+          pendingSync: true),
+    ];
+    c.sync.enqueueNow(
+        type: SyncOpTypes.order,
+        clientOpId: 'op-order-1',
+        payload: const {'customer_id': 'cust-1'});
+    c.sync.enqueueNow(
+        type: SyncOpTypes.deliveryCreate,
+        clientOpId: 'op-delivery-1',
+        payload: const {'customer_id': 'cust-1'});
+    // تحديث من السيرفر والعمليتين لسه في الطابور (بيتبعتوا):
+    // الصفين وصلوا خلاص، فالمحلي ما يظهرش جنبهم مرة تانية
+    // وإلا الكاش/العهدة يتحسبوا مرتين.
+    c.applySnapshotForTest(OhdaSnapshot(
+      orders: [
+        CustomerOrder(
+            id: 'srv-order-1',
+            customerId: 'cust-1',
+            repId: 'demo-rep',
+            items: const [],
+            totalPiasters: 5000,
+            paidPiasters: 5000,
+            paymentType: 'cash',
+            clientOpId: 'op-order-1',
+            createdAt: now),
+      ],
+      deliveryOrders: [
+        DeliveryOrder(
+            id: 'srv-delivery-1',
+            customerId: 'cust-1',
+            repId: 'demo-rep',
+            items: const [],
+            totalPiasters: 7000,
+            clientOpId: 'op-delivery-1',
+            createdAt: now),
+      ],
+    ));
+    expect(c.orders.length, 1,
+        reason: 'طلب بيع واحد، مش المحلي وصف السيرفر مع بعض');
+    expect(c.orders.first.id, 'srv-order-1');
+    expect(c.deliveryOrders.length, 1,
+        reason: 'طلب توصيل واحد، مش المحلي وصف السيرفر مع بعض');
+    expect(c.deliveryOrders.first.id, 'srv-delivery-1');
+    c.dispose();
+  });
+
   test('إنشاء نشاط وانضمام بكود يترفضوا محليًا لو البيانات ناقصة', () async {
     SharedPreferences.setMockInitialValues({});
     final c = AppController();
