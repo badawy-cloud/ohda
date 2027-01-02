@@ -13985,7 +13985,7 @@ end $$;
 alter table public.route_visits
   add constraint route_visits_result_check
     check (result in ('purchased', 'no_purchase', 'collected')),
-  add constraint route_visits_reason_check
+  add constraint route_visits_no_purchase_reason_check
     check (result <> 'no_purchase' or reason is not null);
 
 create or replace function public.collect_customer_debt(
