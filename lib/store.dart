@@ -1548,7 +1548,8 @@ class AppController extends ChangeNotifier {
       final pendingIds = sync.pending.map((o) => o.clientOpId).toSet();
       loads = [
         ...loads.where((l) =>
-            pendingIds.contains(l.id) && !nextLoads.any((n) => n.id == l.id)),
+            pendingIds.contains(l.id) &&
+            !nextLoads.any((n) => n.id == l.id || n.clientOpId == l.id)),
         ...nextLoads.map((n) {
           final local = loads.where((l) => l.id == n.id).firstOrNull;
           final confirmPending = sync.pending.any((o) =>
@@ -2539,7 +2540,8 @@ class AppController extends ChangeNotifier {
           status: LoadStatus.pending,
           items: items,
           note: note,
-          createdAt: DateTime.now()),
+          createdAt: DateTime.now(),
+          clientOpId: opId),
       ...loads,
     ];
     if (demoMode) {
@@ -2665,6 +2667,13 @@ class AppController extends ChangeNotifier {
       notifyListeners();
       return null;
     }
+    // الصرف اتزامن وخرج من الطابور، بس التحديث اللي بيبدّل
+    // المعرّف المحلي بمعرّف السيرفر لسه ما وصلش: الإلغاء المباشر
+    // بالمعرّف المحلي بيحدّث صفر صف وينجح شكليًا، والتحميل يفضل
+    // حي على السيرفر والمندوب يقدر يأكّد استلامه رغم إلغائه.
+    if (current.clientOpId != null && current.id == current.clientOpId) {
+      return 'التحميل لسه ما اتزامنش — استنى لحظة وحدّث الصفحة وبعدين الغيه';
+    }
     final oldLoads = loads;
     return runOptimistic(
       key: 'load-cancel-${load.id}',
@@ -2676,9 +2685,16 @@ class AppController extends ChangeNotifier {
       rollback: () => loads = oldLoads,
       confirm: () async {
         try {
-          await _sb!
+          final updated = await _sb!
               .from('loads')
-              .update({'status': 'cancelled'}).eq('id', load.id);
+              .update({'status': 'cancelled'})
+              .eq('id', load.id)
+              .select('id');
+          // صفر صف يعني الإلغاء ما وصلش لأي تحميل على السيرفر —
+          // ما يتقالش نجح والتحميل يرجع حي بعد التحديث.
+          if ((updated as List).isEmpty) {
+            return 'ما قدرناش نلغي التحميل — حدّث الصفحة وحاول تاني';
+          }
           await _loadFromSupabase();
           return null;
         } catch (_) {
@@ -3285,10 +3301,14 @@ class AppController extends ChangeNotifier {
     // فاتورة إنشاؤها لسه في طابور المزامنة مش موجودة على السيرفر:
     // المراجعة المباشرة بتترفض «مش موجودة» وبعدين الإنشاء يتزامن
     // فترجع مستنية مراجعة رغم إن المدير راجعها. تستنى المزامنة.
+    // ونفس الكلام لو الإنشاء اتزامن وخرج من الطابور بس التحديث
+    // اللي بيبدّل المعرّف المحلي بمعرّف السيرفر لسه ما وصلش
+    // (id لسه هو clientOpId): المراجعة بالمعرّف المحلي بتترفض
+    // «مش موجودة» رغم إن الفاتورة موجودة على السيرفر.
     if (!demoMode &&
         inv.pendingSync &&
         inv.clientOpId != null &&
-        sync.isPending(inv.clientOpId!)) {
+        inv.id == inv.clientOpId) {
       return 'الفاتورة لسه ما اتزامنتش — استنى المزامنة وبعدين راجعها';
     }
     if (demoMode) {
@@ -3368,7 +3388,13 @@ class AppController extends ChangeNotifier {
     // نشيل عملية الإنشاء من الطابور فما توصلش السيرفر أصلًا.
     if (inv.pendingSync &&
         inv.clientOpId != null &&
-        sync.isPending(inv.clientOpId!)) {
+        inv.id == inv.clientOpId) {
+      // الإنشاء اتزامن وخرج من الطابور بس المعرّف المحلي لسه ما
+      // اتبدلش بمعرّف السيرفر: الإلغاء المباشر بيترفض «مش موجودة»
+      // والفاتورة تفضل حيّة للمندوب رغم إن المدير حاول يلغيها.
+      if (!sync.isPending(inv.clientOpId!)) {
+        return 'الفاتورة لسه ما اتزامنتش — استنى لحظة وحدّث الصفحة وبعدين الغيها';
+      }
       if (!sync.removePendingNow(inv.clientOpId!)) {
         return 'الفاتورة بتتبعت دلوقتي — استنى لحظة وحاول تاني';
       }

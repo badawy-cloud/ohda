@@ -249,6 +249,12 @@ class LoadOrder {
   final String? note;
   final DateTime createdAt;
   final DateTime? confirmedAt;
+
+  /// عملية صرف العهدة اللي عملت التحميل. التحميل المحلي قبل
+  /// المزامنة id بتاعه هو clientOpId نفسه، والسيرفر بيولّد id
+  /// مختلف — فتساويهم معناه إن المعرّف المحلي لسه ما اتبدلش
+  /// بمعرّف السيرفر ومينفعش يتبعت للسيرفر مباشرة.
+  final String? clientOpId;
   const LoadOrder({
     required this.id,
     required this.repId,
@@ -257,6 +263,7 @@ class LoadOrder {
     this.note,
     required this.createdAt,
     this.confirmedAt,
+    this.clientOpId,
   });
   int get totalQty => items.fold(0, (s, i) => s + i.quantity);
   factory LoadOrder.fromJson(Map<String, dynamic> j) => LoadOrder(
@@ -272,6 +279,7 @@ class LoadOrder {
                 DateTime.now(),
         confirmedAt:
             DateTime.tryParse(j['confirmed_at'] as String? ?? '')?.toLocal(),
+        clientOpId: j['client_op_id'] as String?,
       );
   Map<String, dynamic> toJson() => {
         'id': id,
@@ -280,6 +288,7 @@ class LoadOrder {
         'note': note,
         'created_at': createdAt.toIso8601String(),
         'confirmed_at': confirmedAt?.toIso8601String(),
+        'client_op_id': clientOpId,
         'load_items': items.map((i) => i.toJson()).toList(),
       };
   LoadOrder copyWith({LoadStatus? status, DateTime? confirmedAt}) => LoadOrder(
@@ -289,7 +298,8 @@ class LoadOrder {
       items: items,
       note: note,
       createdAt: createdAt,
-      confirmedAt: confirmedAt ?? this.confirmedAt);
+      confirmedAt: confirmedAt ?? this.confirmedAt,
+      clientOpId: clientOpId);
 }
 
 class Movement {

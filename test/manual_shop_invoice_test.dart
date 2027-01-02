@@ -620,6 +620,45 @@ void main() {
     c.dispose();
   });
 
+  test('review/cancel after create synced but before reload waits', () async {
+    final c = await _demo(Role.supplier);
+    final customer = c.customers.firstWhere((cu) => cu.belongsTo('demo-rep'));
+    expect(
+        await c.submitInvoice(
+          repId: 'demo-rep',
+          date: cairoNow(),
+          shopName: customer.name,
+          customerId: customer.id,
+          manualItems: _items,
+          totalPiasters: 30000,
+        ),
+        isNull);
+    final inv = c.invoices.first;
+    // الإنشاء اتزامن وخرج من الطابور، بس التحديث اللي بيبدّل
+    // المعرّف المحلي بمعرّف السيرفر لسه ما وصلش: المراجعة/الإلغاء
+    // المباشرين بالمعرّف المحلي بيترفضوا «مش موجودة» رغم إن
+    // الفاتورة موجودة على السيرفر، والإلغاء شكله فشل والفاتورة
+    // تفضل حيّة للمندوب.
+    c.invoices = c.invoices
+        .map((i) => i.id == inv.id ? i.copyWith(pendingSync: true) : i)
+        .toList();
+    c.demoMode = false;
+    final pending = c.invoices.firstWhere((i) => i.id == inv.id);
+    expect(pending.id, pending.clientOpId);
+    expect(c.sync.isPending(inv.clientOpId!), isFalse);
+
+    final reviewErr = await c.reviewInvoice(pending, true, null);
+    expect(reviewErr, contains('لسه ما اتزامنتش'));
+    expect(c.invoices.firstWhere((i) => i.id == inv.id).status,
+        InvoiceStatus.pending);
+
+    final cancelErr = await c.cancelInvoice(pending, 'غلط');
+    expect(cancelErr, contains('لسه ما اتزامنتش'));
+    expect(c.invoices.firstWhere((i) => i.id == inv.id).status,
+        InvoiceStatus.pending);
+    c.dispose();
+  });
+
   test('second queued debt adjust shifts when first adjust is rejected',
       () async {
     final c = await _demo(Role.supplier);

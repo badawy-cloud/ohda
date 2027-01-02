@@ -364,6 +364,32 @@ void main() {
     c.dispose();
   });
 
+  test('cancel load after issue synced but before reload waits', () async {
+    final c = await demo(Role.supplier);
+    // صرف العهدة اتزامن وخرج من الطابور، بس التحديث اللي بيبدّل
+    // المعرّف المحلي بمعرّف السيرفر لسه ما وصلش: الإلغاء المباشر
+    // بالمعرّف المحلي بيحدّث صفر صف وينجح شكليًا، والتحميل يفضل
+    // حي على السيرفر والمندوب يقدر يأكّد استلامه رغم إلغائه.
+    final load = c.loads.firstWhere((l) => l.status == LoadStatus.pending);
+    final local = LoadOrder(
+      id: load.id,
+      repId: load.repId,
+      status: load.status,
+      items: load.items,
+      note: load.note,
+      createdAt: load.createdAt,
+      clientOpId: load.id,
+    );
+    c.loads = c.loads.map((l) => l.id == load.id ? local : l).toList();
+    c.demoMode = false;
+
+    final err = await c.cancelLoad(local);
+    expect(err, contains('لسه ما اتزامنش'));
+    expect(c.loads.firstWhere((l) => l.id == load.id).status,
+        LoadStatus.pending);
+    c.dispose();
+  });
+
   testWidgets('responsive: موبايل صغير وتابلت بلا overflow', (tester) async {
     addTearDown(tester.view.reset);
     final c = await demo(Role.supplier);
