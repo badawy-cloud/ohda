@@ -150,15 +150,20 @@ class _State extends ConsumerState<HistoryScreen> {
     }
     // التحصيل المستقل بيتسجل حركة + زيارة بنفس clientOpId؛ الزيارة
     // ظاهرة فوق بالمبلغ، فالحركة ما تتكررش هنا كـ«تحصيل — 0».
+    // صف حركة السيرفر client_op_id بتاعه مبدوء بـ «collect:»
+    // فبنقارن بالمعرّف الخام بعد شيل البادئة.
     final collectedVisitOps = {
       for (final v in c.routeVisits)
         if (v.outcome == 'collected' && v.clientOpId != null) v.clientOpId,
     };
     for (final m in c.movements) {
       if (!mine(m.repId) || !onCairoDay(m.createdAt, day)) continue;
+      final bareOpId = m.clientOpId?.startsWith('collect:') ?? false
+          ? m.clientOpId!.substring('collect:'.length)
+          : m.clientOpId;
       if (m.type == MovementType.collection &&
-          m.clientOpId != null &&
-          collectedVisitOps.contains(m.clientOpId)) {
+          bareOpId != null &&
+          collectedVisitOps.contains(bareOpId)) {
         continue;
       }
       final isCollection = m.type == MovementType.collection;

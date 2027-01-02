@@ -1558,14 +1558,7 @@ class AppController extends ChangeNotifier {
           return confirmPending && local != null ? local : n;
         }),
       ];
-      movements = [
-        ...movements.where((m) =>
-            m.pendingSync &&
-            m.clientOpId != null &&
-            pendingIds.contains(m.clientOpId) &&
-            !nextMovements.any((n) => n.clientOpId == m.clientOpId)),
-        ...nextMovements,
-      ];
+      movements = mergeServerMovements(nextMovements);
       closings = mergeServerClosings(nextClosings);
       invoices = mergeServerInvoices(nextInvoices);
       online = true;
@@ -2972,6 +2965,33 @@ class AppController extends ChangeNotifier {
       ...keptLocal,
       ...nextClosings.where((n) => !keptLocal.any((c) =>
           c.id == n.id || (c.repId == n.repId && sameDay(c.date, n.date)))),
+    ];
+  }
+
+  /// دمج حركات السيرفر مع المحلي المعلّق: حركة لسه في الطابور
+  /// تفضل ظاهرة لحد ما تتزامن، ولو صف السيرفر وصل قبل ما
+  /// العملية تطلع من الطابور المحلي ما يظهرش جنبه مرة تانية.
+  List<Movement> mergeServerMovements(List<Movement> nextMovements) {
+    final pendingIds = sync.pending.map((o) => o.clientOpId).toSet();
+    // السيرفر بيخزّن حركة التحصيل المستقل بـ client_op_id
+    // مبدوء بـ «collect:» (collect_customer_debt) بينما المحلي
+    // والعملية بالمعرّف الخام: من غير تطبيع البادئة صف السيرفر
+    // ما يطابقش المحلي، والتحصيل يظهر ويتحسب مرتين في كاش
+    // التقفيل لحد ما العملية تطلع من الطابور.
+    String? bareOpId(String? opId) => opId == null
+        ? null
+        : opId.startsWith('collect:')
+            ? opId.substring('collect:'.length)
+            : opId;
+    final serverOps =
+        nextMovements.map((n) => bareOpId(n.clientOpId)).toSet();
+    return [
+      ...movements.where((m) =>
+          m.pendingSync &&
+          m.clientOpId != null &&
+          pendingIds.contains(m.clientOpId) &&
+          !serverOps.contains(bareOpId(m.clientOpId))),
+      ...nextMovements,
     ];
   }
 

@@ -768,6 +768,51 @@ void main() {
     c.dispose();
   });
 
+  test('تحصيل دين وصل السيرفر وعمليته لسه في الطابور ما يتكررش', () async {
+    SharedPreferences.setMockInitialValues({});
+    final c = AppController();
+    await c.enterDemoForTest(Role.rep);
+    final now = DateTime.now();
+    // تحصيل مستقل معلّق محليًا: id وclientOpId هما opId نفسه.
+    c.movements = [
+      Movement(
+          id: 'op-collect-1',
+          repId: 'demo-rep',
+          productId: '',
+          type: MovementType.collection,
+          quantity: 0,
+          totalPiasters: 7000,
+          paymentType: 'cash',
+          clientOpId: 'op-collect-1',
+          createdAt: now,
+          pendingSync: true),
+    ];
+    c.sync.enqueueNow(
+        type: SyncOpTypes.collection,
+        clientOpId: 'op-collect-1',
+        payload: const {});
+    // السيرفر بيخزّن حركة التحصيل بـ client_op_id مبدوء بـ
+    // «collect:» (collect_customer_debt)، فصفّه لما يوصل في
+    // تحديث والعملية لسه في الطابور ما يظهرش جنب المحلي
+    // وإلا التحصيل يتحسب مرتين في كاش التقفيل.
+    final merged = c.mergeServerMovements([
+      Movement(
+          id: 'srv-mov-1',
+          repId: 'demo-rep',
+          productId: '',
+          type: MovementType.collection,
+          quantity: 0,
+          totalPiasters: 7000,
+          paymentType: 'cash',
+          clientOpId: 'collect:op-collect-1',
+          createdAt: now),
+    ]);
+    expect(merged.length, 1,
+        reason: 'حركة تحصيل واحدة، مش محلية ونسخة سيرفر مع بعض');
+    expect(merged.first.id, 'srv-mov-1');
+    c.dispose();
+  });
+
   test('طلب بيع/توصيل وصل السيرفر وعمليته لسه في الطابور ما يتكررش',
       () async {
     SharedPreferences.setMockInitialValues({});
