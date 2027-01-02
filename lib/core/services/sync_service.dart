@@ -25,6 +25,7 @@ import 'notification_service.dart';
 typedef SyncExecutor = Future<void> Function(SyncOp op);
 typedef ImageExecutor = Future<void> Function(ImageOp op);
 typedef RejectedHandler = void Function(SyncOp op, Object error);
+typedef RetryHandler = void Function(SyncOp op);
 typedef ImageRejectedHandler = void Function(ImageOp op, Object error);
 
 /// خطأ رفض دائم من السيرفر (قاعدة عمل/تعارض/صلاحية) — لا retry.
@@ -88,6 +89,7 @@ class SyncService extends ChangeNotifier {
   SyncExecutor? _executor;
   ImageExecutor? _imageExecutor;
   RejectedHandler? onRejected;
+  RetryHandler? onRetry;
   ImageRejectedHandler? onImageRejected;
   final Stream<List<ConnectivityResult>>? _connectivityStream;
   final Future<bool> Function()? _onlineCheck;
@@ -386,6 +388,11 @@ class SyncService extends ChangeNotifier {
     _queue.add(op);
     _queue.sort((a, b) => a.seq.compareTo(b.seq));
     _publish();
+    // الحالة المحلية اترجعت وقت الرفض، فإعادة المحاولة لازم
+    // ترجّعها متفائلة فورًا — وإلا العملية في الطابور وشكلها
+    // مرفوض/ملغي وإجمالياتها بره الحساب لحد المزامنة وإعادة
+    // التحميل، والمستخدم ممكن يعيد إدخالها فيتضاعف أثرها.
+    onRetry?.call(op);
     final persisted = _db.upsertSyncOp(op);
     _persisting[clientOpId] = persisted;
     unawaited(persisted.then((_) {

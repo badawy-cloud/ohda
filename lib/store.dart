@@ -966,6 +966,9 @@ class AppController extends ChangeNotifier {
   void handleSyncRejectedForTest(SyncOp op, Object error) =>
       _onSyncRejected(op, error);
 
+  /// للاختبارات: محاكاة إعادة محاولة عملية مرفوضة يدويًا.
+  void handleSyncRetryForTest(SyncOp op) => _onSyncRetry(op);
+
   /// للاختبارات: محاكاة رفض نهائي لرفع صورة مصروف/فاتورة محل.
   void handleImageRejectedForTest(ImageOp op, Object error) =>
       _onImageRejected(op, error);

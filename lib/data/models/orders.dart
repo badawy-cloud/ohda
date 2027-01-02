@@ -359,6 +359,7 @@ class DeliveryOrder {
     String? clientOpId,
     String? conflictError,
     bool clearDeliveredAt = false,
+    bool clearConflictError = false,
   }) =>
       DeliveryOrder(
         id: id,
@@ -377,6 +378,7 @@ class DeliveryOrder {
         deliveredAt:
             clearDeliveredAt ? null : (deliveredAt ?? this.deliveredAt),
         pendingSync: pendingSync ?? this.pendingSync,
-        conflictError: conflictError ?? this.conflictError,
+        conflictError:
+            clearConflictError ? null : (conflictError ?? this.conflictError),
       );
 }

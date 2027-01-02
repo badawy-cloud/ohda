@@ -79,6 +79,7 @@ extension OhdaOps on AppController {
       }
     });
     sync.onRejected = _onSyncRejected;
+    sync.onRetry = _onSyncRetry;
     sync.onImageRejected = _onImageRejected;
     sync.addListener(() {
       pendingOps = sync.state.pendingCount;
@@ -166,7 +167,12 @@ extension OhdaOps on AppController {
                 : d)
             .toList();
         final customerId = op.payload['customer_id']?.toString();
-        if (customerId != null) {
+        // الدين يرجع بس لو التسليم لسه مطبّق محليًا: إعادة
+        // محاولة ما رجّعتش الحالة (أو رفض تاني من غير إعادة
+        // تطبيق) ما ينفعش تخصم الدين مرة تانية.
+        final wasDelivered = deliveryOrders
+            .any((d) => d.id == deliveryId && d.status == 'delivered');
+        if (customerId != null && wasDelivered) {
           _revertDebtOnRejection(customerId, -(total - paid));
         }
       case SyncOpTypes.deliveryCreate:
@@ -305,7 +311,14 @@ extension OhdaOps on AppController {
       case SyncOpTypes.collection:
         final cid = op.payload['customer_id']?.toString();
         final amt = (op.payload['amount_piasters'] as num?)?.toInt() ?? 0;
-        if (cid != null) _revertDebtOnRejection(cid, amt);
+        // الدين يرجع بس لو حركة التحصيل لسه محسوبة: رفض تاني
+        // بعد إعادة محاولة ما رجّعتش الحالة كان بيزوّد الدين
+        // بمبلغ التحصيل مرة تانية فوق الرجوع الأول.
+        final stillCounted = movements.any((m) =>
+            m.clientOpId == op.clientOpId && !m.isSyncRejected);
+        if (cid != null && stillCounted) {
+          _revertDebtOnRejection(cid, amt);
+        }
         // حركة التحصيل المحلية وزيارتها لازم يتعلموا مرفوضين زي
         // أي حركة: من غير كده يفضلوا «مستنيين مزامنة» ويتحسب
         // مبلغهم في كاش التقفيل وملخص اليوم رغم إن السيرفر رفضه
@@ -705,6 +718,268 @@ extension OhdaOps on AppController {
             .toList();
     }
     error = 'عملية اترفضت في المزامنة: $message';
+    _cacheSnapshot();
+    refreshUi();
+  }
+
+  /// إعادة محاولة عملية مرفوضة: نرجّع الحالة المتفائلة فورًا زي
+  /// ما كانت قبل الرفض، بدل ما تفضل مرفوضة/ملغية وإجمالياتها
+  /// بره الحساب لحد ما المزامنة تنجح وإعادة التحميل توصل —
+  /// المستخدم صحّح السبب وضغط إعادة محاولة، فالعملية رجعت
+  /// للطابور وشكلها لازم يرجع معاها وإلا ممكن يعيد إدخالها
+  /// فيتضاعف أثرها. كل حالة محروسة بعلامة الرجوع بتاعة الرفض
+  /// (حالة مرفوضة/ملغية بسبب، حركة معلّمة) فلو الحالة اتغيّرت
+  /// بعد الرفض (اتسوت الفاتورة من جديد مثلًا) ما نلمسهاش، ولو
+  /// اترفضت تاني الرجوع في _onSyncRejected يحصل مرة واحدة.
+  /// تعديل الفاتورة وصرف العهدة ما لهمش إعادة تطبيق محلية:
+  /// لقطة ما قبل التعديل هي اللي محفوظة مش النسخة المعدّلة،
+  /// والعهدة بتتظبط بإعادة تحميل السيرفر — دول يفضلوا على
+  /// حالهم لحد نجاح المزامنة.
+  void _onSyncRetry(SyncOp op) {
+    int p(String key) => (op.payload[key] as num?)?.toInt() ?? 0;
+    String? s(String key) => op.payload[key]?.toString();
+    Movement unreject(Movement m) => Movement(
+          id: m.id,
+          repId: m.repId,
+          productId: m.productId,
+          type: m.type,
+          quantity: m.quantity,
+          unitPricePiasters: m.unitPricePiasters,
+          totalPiasters: m.totalPiasters,
+          paymentType: m.paymentType,
+          customerName: m.customerName,
+          note: m.note?.split(' [اترفضت:').first.trim(),
+          reversesId: m.reversesId,
+          clientOpId: m.clientOpId,
+          orderId: m.orderId,
+          customerId: m.customerId,
+          deliveryOrderId: m.deliveryOrderId,
+          createdAt: m.createdAt,
+          pendingSync: true,
+        );
+    switch (op.type) {
+      case SyncOpTypes.delivery:
+        final d = deliveryOrders
+            .where((x) => x.id == s('delivery_order_id'))
+            .firstOrNull;
+        if (d != null && d.status != 'delivered' && d.conflictError != null) {
+          deliveryOrders = deliveryOrders
+              .map((x) => x.id == d.id
+                  ? x.copyWith(
+                      status: 'delivered',
+                      paidPiasters: p('paid_piasters'),
+                      paymentType: s('payment_type'),
+                      paidMethod: s('paid_method'),
+                      clearPaidMethod: p('paid_piasters') == 0,
+                      deliveredAt: DateTime.now(),
+                      pendingSync: true,
+                      clearConflictError: true,
+                    )
+                  : x)
+              .toList();
+          if (s('customer_id') != null) {
+            _applyDebtDelta(
+                s('customer_id')!, p('total_piasters') - p('paid_piasters'));
+          }
+        }
+      case SyncOpTypes.deliveryCreate:
+        deliveryOrders = deliveryOrders
+            .map((d) => (d.clientOpId == op.clientOpId ||
+                        d.id == op.clientOpId) &&
+                    d.isCancelled &&
+                    d.conflictError != null
+                ? d.copyWith(
+                    status: 'pending',
+                    pendingSync: true,
+                    clearConflictError: true)
+                : d)
+            .toList();
+      case SyncOpTypes.order:
+        final o =
+            orders.where((x) => x.clientOpId == op.clientOpId).firstOrNull;
+        if (o != null && o.isCancelled && o.syncError != null) {
+          orders = orders
+              .map((x) => x.id == o.id
+                  ? x.copyWith(
+                      status: 'completed',
+                      pendingSync: true,
+                      clearSyncError: true)
+                  : x)
+              .toList();
+          _applyDebtDelta(
+              o.customerId, o.debtAddedPiasters - o.oldDebtCollectedPiasters);
+        }
+      case SyncOpTypes.orderCancel:
+        final o = orders.where((x) => x.id == s('order_id')).firstOrNull;
+        if (o != null && !o.isCancelled) {
+          orders = orders
+              .map((x) => x.id == o.id
+                  ? x.copyWith(
+                      status: 'cancelled',
+                      pendingSync: true,
+                      clearSyncError: true)
+                  : x)
+              .toList();
+          _applyDebtDelta(
+              o.customerId, -(o.debtAddedPiasters - o.oldDebtCollectedPiasters));
+        }
+      case SyncOpTypes.expense:
+        expenses = expenses
+            .map((e) => e.clientOpId == op.clientOpId && e.status == 'rejected'
+                ? e.copyWith(pendingSync: true, status: 'submitted')
+                : e)
+            .toList();
+      case SyncOpTypes.collection:
+        final m =
+            movements.where((x) => x.clientOpId == op.clientOpId).firstOrNull;
+        final cid = s('customer_id');
+        final amt = p('amount_piasters');
+        // لو الدين الحالي أقل من التحصيل فإعادة المحاولة هتترفض
+        // تاني غالبًا؛ نسيبها مرجوعة بدل ما نخصم دين مش موجود
+        // ورفضها التاني يرجّع مبلغ فوق الصفر.
+        if (m != null &&
+            m.isSyncRejected &&
+            cid != null &&
+            (customerById(cid)?.currentDebtPiasters ?? 0) >= amt) {
+          movements = movements
+              .map((x) => x.clientOpId == op.clientOpId ? unreject(x) : x)
+              .toList();
+          routeVisits = routeVisits
+              .map((v) => v.clientOpId == op.clientOpId
+                  ? RouteVisit(
+                      id: v.id,
+                      customerId: v.customerId,
+                      customerName: v.customerName,
+                      repId: v.repId,
+                      outcome: v.outcome,
+                      note: v.note,
+                      clientOpId: v.clientOpId,
+                      createdAt: v.createdAt,
+                      pendingSync: true,
+                    )
+                  : v)
+              .toList();
+          _applyDebtDelta(cid, -amt);
+        }
+      case SyncOpTypes.debtAdjust:
+        final cid = s('customer_id');
+        final delta = (op.payload['_debt_delta'] as num?)?.toInt();
+        final entryExists =
+            ledger.any((e) => e.id == 'local-${op.clientOpId}');
+        if (cid != null && delta != null && !entryExists) {
+          _applyDebtDelta(cid, delta);
+          if (isManager) {
+            ledger = [
+              LedgerEntry(
+                id: 'local-${op.clientOpId}',
+                customerId: cid,
+                customerName: s('customer_name') ?? '',
+                type: 'adjustment',
+                amountPiasters: delta,
+                balanceAfterPiasters:
+                    customerById(cid)?.currentDebtPiasters,
+                note: s('note'),
+                createdBy: me?.userId,
+                clientOpId: op.clientOpId,
+                createdAt: DateTime.now(),
+              ),
+              ...ledger,
+            ];
+          }
+        }
+      case SyncOpTypes.closing:
+        closings = closings
+            .map((cl) => (cl.clientOpId == op.clientOpId ||
+                        cl.id == op.clientOpId) &&
+                    cl.status == ClosingStatus.returned
+                ? cl.copyWith(
+                    status: ClosingStatus.submitted, clearReviewNote: true)
+                : cl)
+            .toList();
+      case SyncOpTypes.movement:
+        movements = movements
+            .map((m) => m.clientOpId == op.clientOpId && m.isSyncRejected
+                ? unreject(m)
+                : m)
+            .toList();
+      case SyncOpTypes.invoice:
+        // التسوية المعلّقة ورا الإنشاء اتشالت وقت الرفض وما
+        // ترجعش مع إعادة المحاولة؛ الفاتورة ترجع غير مسوّاة
+        // والمستخدم يحوّلها تاني بعد ما إنشاؤها يتزامن.
+        invoices = invoices
+            .map((i) => i.clientOpId == op.clientOpId &&
+                    i.status == InvoiceStatus.rejected
+                ? i.copyWith(
+                    status: InvoiceStatus.pending,
+                    pendingSync: true,
+                    clearReviewNote: true)
+                : i)
+            .toList();
+      case SyncOpTypes.invoiceSettle:
+        final inv = invoices.where((i) => i.id == s('invoice_id')).firstOrNull;
+        if (inv != null &&
+            inv.isUnsettled &&
+            inv.status != InvoiceStatus.cancelled &&
+            inv.status != InvoiceStatus.rejected) {
+          final paid = p('paid_piasters');
+          invoices = invoices
+              .map((i) => i.id == inv.id
+                  ? i.copyWith(
+                      paidPiasters: paid,
+                      paidMethod: paid > 0 ? s('paid_method') : null,
+                      clearPaidMethod: paid == 0,
+                      settlementStatus: 'settled',
+                      settledAt: DateTime.now(),
+                      pendingSync: true)
+                  : i)
+              .toList();
+          if (inv.customerId != null) {
+            _applyDebtDelta(inv.customerId!, inv.totalPiasters - paid);
+          }
+        }
+      case SyncOpTypes.noPurchase:
+        routeVisits = routeVisits
+            .map((v) => v.clientOpId == op.clientOpId && !v.pendingSync
+                ? RouteVisit(
+                    id: v.id,
+                    customerId: v.customerId,
+                    customerName: v.customerName,
+                    repId: v.repId,
+                    outcome: v.outcome,
+                    note: v.note,
+                    clientOpId: v.clientOpId,
+                    createdAt: v.createdAt,
+                    pendingSync: true,
+                  )
+                : v)
+            .toList();
+      case SyncOpTypes.stockAlert:
+        stockAlerts = stockAlerts
+            .map((a) => a.clientOpId == op.clientOpId && a.status == 'rejected'
+                ? a.copyWith(pendingSync: true, status: 'open')
+                : a)
+            .toList();
+      case SyncOpTypes.custodyConfirm:
+        loads = loads
+            .map((l) => l.id == s('load_id') && l.status == LoadStatus.pending
+                ? l.copyWith(status: LoadStatus.confirmed)
+                : l)
+            .toList();
+      case SyncOpTypes.customer:
+        final cust =
+            customers.where((c) => c.id == s('customer_id')).firstOrNull;
+        if (cust != null && cust.syncError != null) {
+          customers = customers
+              .map((c) => c.id == cust.id
+                  ? c.copyWith(pendingSync: true, clearSyncError: true)
+                  : c)
+              .toList();
+          // الرصيد الافتتاحي اتصفّر وقت الرفض، يرجع مع إعادة
+          // المحاولة زي ما كان جوه عملية الإنشاء.
+          final opening = p('opening_balance_piasters');
+          if (opening > 0) _applyDebtDelta(cust.id, opening);
+        }
+    }
     _cacheSnapshot();
     refreshUi();
   }

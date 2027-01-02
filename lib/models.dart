@@ -418,7 +418,10 @@ class DayClosing {
     this.clientOpId,
     this.needsReapproval = false,
   });
-  DayClosing copyWith({ClosingStatus? status, String? reviewNote}) =>
+  DayClosing copyWith(
+          {ClosingStatus? status,
+          String? reviewNote,
+          bool clearReviewNote = false}) =>
       DayClosing(
         id: id,
         repId: repId,
@@ -426,7 +429,7 @@ class DayClosing {
         status: status ?? this.status,
         totals: totals,
         note: note,
-        reviewNote: reviewNote ?? this.reviewNote,
+        reviewNote: clearReviewNote ? null : (reviewNote ?? this.reviewNote),
         clientOpId: clientOpId,
         needsReapproval: needsReapproval,
       );
@@ -645,7 +648,8 @@ class Invoice {
           DateTime? settledAt,
           bool clearPaidMethod = false,
           bool clearSettledAt = false,
-          bool clearImagePath = false}) =>
+          bool clearImagePath = false,
+          bool clearReviewNote = false}) =>
       Invoice(
         id: id,
         repId: repId ?? this.repId,
@@ -659,7 +663,7 @@ class Invoice {
         invoiceNumber: invoiceNumber,
         note: note,
         imagePath: clearImagePath ? null : (imagePath ?? this.imagePath),
-        reviewNote: reviewNote ?? this.reviewNote,
+        reviewNote: clearReviewNote ? null : (reviewNote ?? this.reviewNote),
         clientOpId: clientOpId,
         totalPiasters: totalPiasters,
         paidPiasters: paidPiasters ?? this.paidPiasters,
