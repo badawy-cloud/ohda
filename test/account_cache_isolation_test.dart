@@ -1,6 +1,8 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ohda/core/services/providers.dart';
 import 'package:ohda/data/local_db/app_database.dart';
-import 'package:ohda/store.dart';
+import 'package:ohda/models.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
@@ -39,6 +41,35 @@ void main() {
     final prefs = await SharedPreferences.getInstance();
     expect(prefs.getString('ohda_last_customer_id'), isNull);
     expect(prefs.getString('ohda_last_product_id'), isNull);
+    c.dispose();
+  });
+
+  test('cart does not leak to the next account on a shared phone', () async {
+    SharedPreferences.setMockInitialValues({});
+    final db = AppDatabase.memory();
+    final c = AppController(database: db);
+    c.me =
+        const Member(userId: 'user-a', displayName: 'مندوب أ', role: Role.rep);
+    c.signedIn = true;
+    final container = ProviderContainer(overrides: [
+      appControllerProvider.overrideWith((ref) => c),
+    ]);
+    addTearDown(container.dispose);
+
+    container
+        .read(cartProvider('cust-1').notifier)
+        .setQty('prod-1', 'unit-1', 7);
+    expect(container.read(cartProvider('cust-1')), isNotEmpty);
+
+    await c.signOut();
+    expect(container.read(cartProvider('cust-1')), isEmpty,
+        reason: 'سلة الحساب اللي خرج ما تظهرش للي يدخل بعده');
+
+    // ودخول حساب تاني على نفس العميل يبدأ بسلة فاضية برضه.
+    c.me =
+        const Member(userId: 'user-b', displayName: 'مندوب ب', role: Role.rep);
+    c.notifyListeners();
+    expect(container.read(cartProvider('cust-1')), isEmpty);
     c.dispose();
   });
 }

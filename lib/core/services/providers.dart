@@ -79,7 +79,21 @@ class CartNotifier extends StateNotifier<Map<String, CartLine>> {
   void restore(Map<String, CartLine> snapshot) => state = Map.of(snapshot);
 }
 
+/// السلة مربوطة بصاحب الحساب الحالي: خروج أو انتهاء جلسة أو دخول
+/// حساب تاني على نفس الجهاز يمسحها، فكميات مندوب ما تظهرش للي
+/// بعده على نفس العميل (نفس قاعدة مسح الكاش في _clearAccountState).
 final cartProvider =
     StateNotifierProvider.family<CartNotifier, Map<String, CartLine>, String>(
-  (ref, customerId) => CartNotifier(),
+  (ref, customerId) {
+    final notifier = CartNotifier();
+    var ownerId = ref.read(appControllerProvider).me?.userId;
+    ref.listen(appControllerProvider, (_, controller) {
+      final nextOwnerId = controller.me?.userId;
+      if (nextOwnerId != ownerId) {
+        ownerId = nextOwnerId;
+        notifier.clear();
+      }
+    });
+    return notifier;
+  },
 );
