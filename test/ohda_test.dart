@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ohda/core/constants/app_constants.dart';
 import 'package:ohda/data/models/operations.dart';
 import 'package:ohda/data/models/orders.dart';
 import 'package:ohda/data/repositories/ohda_repository.dart';
@@ -716,6 +717,54 @@ void main() {
       'created_at': DateTime.now().toIso8601String(),
     });
     expect(parsed.clientOpId, 'op-9');
+    c.dispose();
+  });
+
+  test('إعادة إرسال إقفال مرجّع معلّقة ما تتكررش عند تحديث السيرفر',
+      () async {
+    SharedPreferences.setMockInitialValues({});
+    final c = AppController();
+    await c.enterDemoForTest(Role.rep);
+    final today = cairoNow();
+    // المدير رجّع إقفال النهارده، والمندوب أعاد إرساله أوفلاين:
+    // المحلي المعلّق حلّ محل المرجّع، وعمليته لسه في الطابور.
+    c.closings = [
+      DayClosing(
+          id: 'op-closing-2',
+          repId: 'demo-rep',
+          date: today,
+          status: ClosingStatus.submitted,
+          totals: const {},
+          clientOpId: 'op-closing-2'),
+    ];
+    c.sync.enqueueNow(
+        type: SyncOpTypes.closing,
+        clientOpId: 'op-closing-2',
+        payload: const {});
+    // تحديث من السيرفر قبل المزامنة: السيرفر لسه شايف المرجّع
+    // بس، فما يظهرش جنب إعادة الإرسال كإقفال تاني لنفس اليوم.
+    final merged = c.mergeServerClosings([
+      DayClosing(
+          id: 'srv-closing-1',
+          repId: 'demo-rep',
+          date: today,
+          status: ClosingStatus.returned,
+          totals: const {},
+          clientOpId: 'op-closing-1'),
+      DayClosing(
+          id: 'srv-closing-old',
+          repId: 'demo-rep',
+          date: today.subtract(const Duration(days: 1)),
+          status: ClosingStatus.approved,
+          totals: const {}),
+    ]);
+    final todays = merged
+        .where((x) => x.repId == 'demo-rep' && sameDay(x.date, today))
+        .toList();
+    expect(todays.length, 1,
+        reason: 'إقفال واحد لليوم، مش مرجّع وإعادة إرسال مع بعض');
+    expect(todays.first.status, ClosingStatus.submitted);
+    expect(merged.length, 2, reason: 'إقفال امبارح المعتمد يفضل ظاهر');
     c.dispose();
   });
 

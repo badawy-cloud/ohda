@@ -1566,14 +1566,7 @@ class AppController extends ChangeNotifier {
             !nextMovements.any((n) => n.clientOpId == m.clientOpId)),
         ...nextMovements,
       ];
-      closings = [
-        ...closings.where((c) =>
-            ((c.clientOpId != null && pendingIds.contains(c.clientOpId)) ||
-                // إقفالات اتعملت قبل الإصلاح: id نفسه هو opId.
-                pendingIds.contains(c.id)) &&
-            !nextClosings.any((n) => n.clientOpId == c.clientOpId)),
-        ...nextClosings,
-      ];
+      closings = mergeServerClosings(nextClosings);
       invoices = mergeServerInvoices(nextInvoices);
       online = true;
       error = null;
@@ -2960,6 +2953,28 @@ class AppController extends ChangeNotifier {
   /// التسوية ليها opId جديد غير opId إنشاء الفاتورة، فمن غير كده
   /// أي تحديث قبل المزامنة كان بيرجّع الفاتورة غير مسوّاة،
   /// وكاشها يطلع من التقفيل، والمندوب يقدر يسوّيها تاني.
+  /// دمج إقفالات السيرفر مع المحلي المعلّق: إقفال لسه في الطابور
+  /// يفضل ظاهر وقافل اليوم لحد ما يتزامن أو يترفض.
+  List<DayClosing> mergeServerClosings(List<DayClosing> nextClosings) {
+    final pendingIds = sync.pending.map((o) => o.clientOpId).toSet();
+    final keptLocal = closings
+        .where((c) =>
+            ((c.clientOpId != null && pendingIds.contains(c.clientOpId)) ||
+                // إقفالات اتعملت قبل الإصلاح: id نفسه هو opId.
+                pendingIds.contains(c.id)) &&
+            !nextClosings.any(
+                (n) => c.clientOpId != null && n.clientOpId == c.clientOpId))
+        .toList();
+    // إعادة إرسال إقفال مرجّع لسه معلّقة: السيرفر لسه شايف
+    // المرجّع لنفس المندوب واليوم، فصفّه ما يظهرش جنب إعادة
+    // الإرسال كإقفال تاني لليوم — المحلي المعلّق هو الأحدث.
+    return [
+      ...keptLocal,
+      ...nextClosings.where((n) => !keptLocal.any((c) =>
+          c.id == n.id || (c.repId == n.repId && sameDay(c.date, n.date)))),
+    ];
+  }
+
   List<Invoice> mergeServerInvoices(List<Invoice> nextInvoices) {
     final pendingIds = sync.pending.map((o) => o.clientOpId).toSet();
     final pendingSettleIds = sync.pending
