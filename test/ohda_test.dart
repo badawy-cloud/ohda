@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ohda/core/constants/app_constants.dart';
 import 'package:ohda/data/models/operations.dart';
@@ -930,6 +932,24 @@ void main() {
     expect(c.ledger.length, 1, reason: 'قيد واحد، مش المحلي وصف السيرفر');
     expect(c.ledger.first.id, 'srv-ledger-1');
     c.dispose();
+  });
+
+  test('تعديل الدين يبعت client_op_id للسيرفر عشان القيد ما يتكررش', () {
+    // صف السيرفر كان بيحمل client_op_id عشوائي (gen_random_uuid)
+    // لأن adjust_customer_debt ما بياخدش p_client_op_id، فدمج
+    // السجل ما يعرفش يطابق القيد المحلي المعلّق بصف السيرفر
+    // ويظهر القيد مرتين طول ما العملية في الطابور والسيرفر نفّذها.
+    final gateway =
+        File('lib/core/network/rpc_gateway.dart').readAsStringSync();
+    final adjustCall = gateway.substring(
+        gateway.indexOf("sb.rpc('adjust_customer_debt'"));
+    expect(adjustCall.substring(0, adjustCall.indexOf('});')),
+        contains("'p_client_op_id': op.clientOpId"));
+    final sql = File('supabase/ohda-all.sql').readAsStringSync();
+    final fn = sql.substring(
+        sql.lastIndexOf('create or replace function public.adjust_customer_debt'));
+    expect(fn, contains('p_client_op_id uuid default null'));
+    expect(fn, contains('coalesce(p_client_op_id, gen_random_uuid())'));
   });
 
   test('إنشاء نشاط وانضمام بكود يترفضوا محليًا لو البيانات ناقصة', () async {

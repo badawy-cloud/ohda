@@ -129,6 +129,9 @@ class RpcGateway {
         case SyncOpTypes.debtAdjust:
           // بعد الإنشاء: مدير/سوبر فقط
           await sb.rpc('adjust_customer_debt', params: {
+            // client_op_id يتحفظ في قيد السجل على السيرفر، فدمج
+            // السجل يطابق القيد المحلي المعلّق وما يظهرش مرتين.
+            'p_client_op_id': op.clientOpId,
             'p_business_id': p['business_id'],
             'p_customer_id': p['customer_id'],
             'p_new_debt_piasters': _p(p, 'new_debt_piasters'),
