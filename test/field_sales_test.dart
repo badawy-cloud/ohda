@@ -173,6 +173,52 @@ void main() {
       expect((await db.loadSyncOps()).single.status, SyncStatus.rejected);
     });
 
+    test('إعادة محاولة المرفوضة تمشي بعد العمليات الأحدث منها', () async {
+      final db = AppDatabase.memory();
+      addTearDown(db.close);
+      final seen = <String>[];
+      var collectRejected = true;
+      var saleBlocked = true;
+      final sync = SyncService(
+        db: db,
+        notifyOnReject: false,
+        connectivityStream: const Stream.empty(),
+        executor: (op) async {
+          seen.add(op.type);
+          if (op.type == 'collect' && collectRejected) {
+            collectRejected = false;
+            throw const SyncRejectedException('التحصيل أكبر من الدين');
+          }
+          if (op.type == 'sale' && saleBlocked) {
+            throw StateError('offline');
+          }
+        },
+      );
+      addTearDown(sync.dispose);
+      await sync.start();
+      // تحصيل اترفض لأن الدين لسه ما اتسجلش، وبعده بيع آجل معلّق
+      // هو اللي هيعمل الدين — إعادة التحصيل لازم تمشي بعد البيع،
+      // مش ترجع برقمها القديم وتقفز قبله فتترفض تاني.
+      await sync.enqueue(
+          type: 'collect', payload: const {}, clientOpId: 'op-collect');
+      for (var i = 0; i < 50 && sync.rejected.isEmpty; i++) {
+        await sync.flush();
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      }
+      expect(sync.rejected.single.clientOpId, 'op-collect');
+      await sync.enqueue(
+          type: 'sale', payload: const {}, clientOpId: 'op-sale');
+      await sync.retryRejected('op-collect');
+      expect(sync.pending.map((o) => o.type), ['sale', 'collect']);
+      saleBlocked = false;
+      for (var i = 0; i < 50 && sync.pending.isNotEmpty; i++) {
+        await sync.flush();
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      }
+      expect(sync.pending, isEmpty);
+      expect(seen.sublist(seen.length - 2), ['sale', 'collect']);
+    });
+
     test('خطأ عابر يقف عند الرأس ولا يتخطى الترتيب', () async {
       final db = AppDatabase.memory();
       addTearDown(db.close);

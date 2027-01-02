@@ -370,12 +370,19 @@ class SyncService extends ChangeNotifier {
   bool isInFlight(String clientOpId) => _inFlightOpId == clientOpId;
 
   /// إعادة محاولة عملية مرفوضة يدويًا (بعد تصحيح السبب).
+  /// بتاخد رقم جديد في آخر الطابور: العمليات اللي اتعملت بعد رفضها
+  /// اتبنت على الحالة بعد الرجوع عنها، فلو رجعت برقمها القديم
+  /// هتقفز قبلها — تحصيل اترفض لعدم وجود دين، وبعده بيع آجل
+  /// معلّق هو اللي هيعمل الدين، فالتحصيل لازم يمشي بعد البيع
+  /// وإلا هيترفض تاني بنفس السبب.
   Future<void> retryRejected(String clientOpId) async {
     final i = _rejected.indexWhere((o) => o.clientOpId == clientOpId);
     if (i < 0) return;
-    final op = _rejected
-        .removeAt(i)
-        .copyWith(status: SyncStatus.pending, attempts: 0, lastError: null);
+    final op = _rejected.removeAt(i).copyWith(
+        status: SyncStatus.pending,
+        attempts: 0,
+        lastError: null,
+        seq: _nextSeq++);
     _queue.add(op);
     _queue.sort((a, b) => a.seq.compareTo(b.seq));
     _publish();
