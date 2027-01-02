@@ -345,6 +345,61 @@ void main() {
       expect(await db.loadImageOps(), isEmpty);
     });
 
+    test('صورة مرفوضة نهائيًا ما تقفلش اللي وراها وبتبلّغ المتجر', () async {
+      final tempDir =
+          await Directory.systemTemp.createTemp('ohda-image-reject-');
+      addTearDown(() async {
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(
+          const MethodChannel('plugins.flutter.io/path_provider'),
+          null,
+        );
+        if (await tempDir.exists()) await tempDir.delete(recursive: true);
+      });
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(
+        const MethodChannel('plugins.flutter.io/path_provider'),
+        (call) async => tempDir.path,
+      );
+      final db = AppDatabase.memory();
+      addTearDown(db.close);
+      final uploaded = <String>[];
+      final rejected = <String>[];
+      final sync = SyncService(
+        db: db,
+        notifyOnReject: false,
+        connectivityStream: const Stream.empty(),
+        imageExecutor: (op) async {
+          if (op.storagePath.contains('big')) {
+            throw const SyncRejectedException('الصورة أكبر من الحد المسموح');
+          }
+          uploaded.add(op.id);
+        },
+      );
+      addTearDown(sync.dispose);
+      sync.onImageRejected = (op, error) => rejected.add(op.id);
+      await sync.start();
+      final big = await sync.enqueueImage(
+        kind: 'expense',
+        storagePath: 'biz/big.jpg',
+        bytes: Uint8List.fromList([1]),
+        linkedOpId: 'exp-1',
+      );
+      final ok = await sync.enqueueImage(
+        kind: 'invoice',
+        storagePath: 'biz/ok.jpg',
+        bytes: Uint8List.fromList([2]),
+        linkedOpId: 'inv-1',
+      );
+      for (var i = 0; i < 50 && sync.pendingImages.isNotEmpty; i++) {
+        await sync.flushImages();
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      }
+      expect(rejected, [big.id]);
+      expect(uploaded, [ok.id]);
+      expect(sync.pendingImages, isEmpty);
+    });
+
     test('كاش جلسة/لقطة في drift', () async {
       final db = AppDatabase.memory();
       addTearDown(db.close);

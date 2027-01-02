@@ -52,7 +52,11 @@ extension OhdaOps on AppController {
                   const FileOptions(contentType: 'image/jpeg', upsert: true),
             );
       } on StorageException catch (e) {
-        if (e.statusCode == '403' || e.statusCode == '400') {
+        // 413 = الصورة أكبر من حد الباكت: رفض دائم، إعادة المحاولة
+        // مش هتصغّرها — من غير تصنيفها كانت بتقفل طابور الصور كله.
+        if (e.statusCode == '403' ||
+            e.statusCode == '400' ||
+            e.statusCode == '413') {
           throw SyncRejectedException('رفع الصورة اترفض: ${e.message}');
         }
         rethrow;
@@ -75,6 +79,16 @@ extension OhdaOps on AppController {
       }
     });
     sync.onRejected = _onSyncRejected;
+    sync.onImageRejected = (op, error) {
+      if (op.kind == 'expense' && op.linkedOpId != null) {
+        expenses = expenses
+            .map((e) => e.clientOpId == op.linkedOpId
+                ? e.copyWith(imagePending: false)
+                : e)
+            .toList();
+        refreshUi();
+      }
+    };
     sync.addListener(() {
       pendingOps = sync.state.pendingCount;
       online = sync.state.online;

@@ -25,6 +25,7 @@ import 'notification_service.dart';
 typedef SyncExecutor = Future<void> Function(SyncOp op);
 typedef ImageExecutor = Future<void> Function(ImageOp op);
 typedef RejectedHandler = void Function(SyncOp op, Object error);
+typedef ImageRejectedHandler = void Function(ImageOp op, Object error);
 
 /// خطأ رفض دائم من السيرفر (قاعدة عمل/تعارض/صلاحية) — لا retry.
 class SyncRejectedException implements Exception {
@@ -87,6 +88,7 @@ class SyncService extends ChangeNotifier {
   SyncExecutor? _executor;
   ImageExecutor? _imageExecutor;
   RejectedHandler? onRejected;
+  ImageRejectedHandler? onImageRejected;
   final Stream<List<ConnectivityResult>>? _connectivityStream;
   final Future<bool> Function()? _onlineCheck;
   final bool _notifyOnReject;
@@ -570,6 +572,8 @@ class SyncService extends ChangeNotifier {
             unawaited(NotificationService.instance
                 .showSyncRejected('رفع صورة', e.message));
           }
+          // المتجر يفضّي «صورة بانتظار الرفع» بدل ما تفضل معلّقة للأبد.
+          onImageRejected?.call(op, e);
           _publish();
         } catch (e, st) {
           final updated =

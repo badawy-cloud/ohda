@@ -52,8 +52,13 @@ class _State extends ConsumerState<ExpensesScreen> {
 
   Future<void> _pickImage() async {
     try {
-      final picked = await ImagePicker()
-          .pickImage(source: ImageSource.camera, imageQuality: 70);
+      // تصغير زي صورة فاتورة المحل: صورة كاميرا حديثة من غير تصغير
+      // ممكن تعدّي حد الباكت (5MB) وتترفض نهائيًا.
+      final picked = await ImagePicker().pickImage(
+          source: ImageSource.camera,
+          imageQuality: 70,
+          maxWidth: 1600,
+          maxHeight: 1600);
       if (picked == null || !mounted) return;
       final bytes = await picked.readAsBytes();
       if (mounted) setState(() => imageBytes = bytes);
