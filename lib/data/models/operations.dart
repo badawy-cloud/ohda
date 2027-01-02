@@ -228,6 +228,7 @@ class LedgerEntry {
   final int? balanceAfterPiasters;
   final String? note;
   final String? createdBy;
+  final String? clientOpId;
   final DateTime createdAt;
 
   const LedgerEntry({
@@ -239,6 +240,7 @@ class LedgerEntry {
     this.balanceAfterPiasters,
     this.note,
     this.createdBy,
+    this.clientOpId,
     required this.createdAt,
   });
 
@@ -251,6 +253,7 @@ class LedgerEntry {
         balanceAfterPiasters: (j['balance_after_piasters'] as num?)?.toInt(),
         note: j['note'] as String?,
         createdBy: j['created_by']?.toString(),
+        clientOpId: j['client_op_id']?.toString(),
         createdAt: _t(j['created_at']),
       );
 
@@ -263,6 +266,7 @@ class LedgerEntry {
         'balance_after_piasters': balanceAfterPiasters,
         'note': note,
         'created_by': createdBy,
+        'client_op_id': clientOpId,
         'created_at': createdAt.toIso8601String(),
       };
 }

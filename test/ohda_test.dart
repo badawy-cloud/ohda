@@ -844,6 +844,49 @@ void main() {
     c.dispose();
   });
 
+
+  test('قيد تعديل دين معلّق ما يختفيش مع تحديث السيرفر ولا يتكرر', () async {
+    SharedPreferences.setMockInitialValues({});
+    final c = AppController();
+    await c.enterDemoForTest(Role.supplier);
+    final now = DateTime.now();
+    c.ledger = [
+      LedgerEntry(
+          id: 'local-op-debt-1',
+          customerId: 'cust-1',
+          customerName: 'عميل',
+          type: 'adjustment',
+          amountPiasters: 5000,
+          balanceAfterPiasters: 5000,
+          clientOpId: 'op-debt-1',
+          createdAt: now),
+    ];
+    c.sync.enqueueNow(
+        type: SyncOpTypes.debtAdjust,
+        clientOpId: 'op-debt-1',
+        payload: const {'customer_id': 'cust-1'});
+    // تحديث قبل ما التعديل يوصل السيرفر: القيد المحلي يفضل ظاهر
+    // جنب الدين المعدّل، مش الدين يتغيّر والسجل فاضي.
+    c.applySnapshotForTest(const OhdaSnapshot());
+    expect(c.ledger.length, 1,
+        reason: 'قيد التعديل المعلّق يفضل في سجل الدين لحد المزامنة');
+    // ولما يوصل وصف السيرفر يظهر بنفس client_op_id ما يتكررش.
+    c.applySnapshotForTest(OhdaSnapshot(ledger: [
+      LedgerEntry(
+          id: 'srv-ledger-1',
+          customerId: 'cust-1',
+          customerName: 'عميل',
+          type: 'adjustment',
+          amountPiasters: 5000,
+          balanceAfterPiasters: 5000,
+          clientOpId: 'op-debt-1',
+          createdAt: now),
+    ]));
+    expect(c.ledger.length, 1, reason: 'قيد واحد، مش المحلي وصف السيرفر');
+    expect(c.ledger.first.id, 'srv-ledger-1');
+    c.dispose();
+  });
+
   test('إنشاء نشاط وانضمام بكود يترفضوا محليًا لو البيانات ناقصة', () async {
     SharedPreferences.setMockInitialValues({});
     final c = AppController();

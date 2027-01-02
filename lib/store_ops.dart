@@ -832,7 +832,27 @@ extension OhdaOps on AppController {
         return local;
       }),
     ];
-    if (isManager) ledger = snap.ledger;
+    if (isManager) {
+      // قيد تعديل دين لسه في الطابور: الدين نفسه محفوظ محليًا
+      // (pendingCustomerIds)، فقيده في السجل ما يختفيش مع أي
+      // تحديث قبل المزامنة، ولما صف السيرفر يوصل بنفس
+      // client_op_id المحلي ما يظهرش جنبه مرة تانية. قيود
+      // قديمة id بتاعها local-<opId> من غير clientOpId.
+      final serverLedgerOps =
+          snap.ledger.map((e) => e.clientOpId).whereType<String>().toSet();
+      String? ledgerOpId(LedgerEntry e) =>
+          e.clientOpId ??
+          (e.id.startsWith('local-') ? e.id.substring(6) : null);
+      ledger = [
+        ...ledger.where((e) {
+          final opId = ledgerOpId(e);
+          return opId != null &&
+              pendingIds.contains(opId) &&
+              !serverLedgerOps.contains(opId);
+        }),
+        ...snap.ledger,
+      ];
+    }
   }
 
   void _cacheSnapshot() {
@@ -1422,6 +1442,7 @@ extension OhdaOps on AppController {
                   balanceAfterPiasters: corrected,
                   note: e.note,
                   createdBy: e.createdBy,
+                  clientOpId: e.clientOpId,
                   createdAt: e.createdAt,
                 )
               : e)
@@ -2424,6 +2445,7 @@ extension OhdaOps on AppController {
           balanceAfterPiasters: newDebtPiasters,
           note: note,
           createdBy: me?.userId,
+          clientOpId: opId,
           createdAt: DateTime.now(),
         ),
         ...ledger,
