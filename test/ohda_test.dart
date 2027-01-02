@@ -952,6 +952,21 @@ void main() {
     expect(fn, contains('coalesce(p_client_op_id, gen_random_uuid())'));
   });
 
+  test('تحصيل الدين يسجل زيارة collected على السيرفر عشان ما تختفيش', () {
+    // زيارة «تحصيل» كانت محلية بس: collect_customer_debt ما
+    // بيكتبش route_visit وجدول الزيارات ما بيقبلش collected،
+    // فبعد المزامنة الزيارة بتختفي من ملف العميل وعداد زيارات
+    // اليوم و«اتزار النهاردة»، والمدير ما يشوفهاش أصلًا.
+    final sql = File('supabase/ohda-all.sql').readAsStringSync();
+    final start =
+        sql.lastIndexOf('create or replace function public.collect_customer_debt');
+    final next = sql.indexOf('create or replace function', start + 10);
+    final fn = next < 0 ? sql.substring(start) : sql.substring(start, next);
+    expect(fn, contains('insert into public.route_visits'));
+    expect(fn, contains("'collected'"));
+    expect(sql, contains("'purchased', 'no_purchase', 'collected'"));
+  });
+
   test('إنشاء نشاط وانضمام بكود يترفضوا محليًا لو البيانات ناقصة', () async {
     SharedPreferences.setMockInitialValues({});
     final c = AppController();
