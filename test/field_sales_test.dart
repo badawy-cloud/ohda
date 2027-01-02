@@ -1509,6 +1509,50 @@ void main() {
           await c.collectCustomerDebt(customer: customer, amountPiasters: 100),
           isNotNull);
     });
+
+    test('عميل اتنقل لمندوب تاني: لا بيع ولا تحصيل محلي قبل رفض السيرفر',
+        () async {
+      final c = await demo(Role.rep);
+      // المدير نقل العميل لمندوب تاني والشاشة لسه شايفة النسخة
+      // القديمة: السيرفر بيرفض البيع والتحصيل (customer_not_assigned)
+      // فالمحلي لازم يرفض قبل ما الكاش والدين والعربية يتحركوا.
+      c.customers = c.customers
+          .map((cu) =>
+              cu.id == 'c1' ? cu.copyWith(assignedRepId: 'other-rep') : cu)
+          .toList();
+      final stale = c.customerById('c1')!;
+      final debtBefore = stale.currentDebtPiasters;
+      final cashBefore =
+          c.dayTotals(c.me!.userId, cairoNow())['cash_piasters'];
+      final ordersBefore = c.orders.length;
+
+      expect(
+          await c.collectCustomerDebt(customer: stale, amountPiasters: 1000),
+          isNotNull,
+          reason: 'تحصيل من عميل مش مسند للمندوب يترفض محليًا');
+      const item = OrderItem(
+        productId: 'p1',
+        productUnitId: 'u1',
+        productName: 'مياه',
+        unitName: 'كرتونة',
+        quantity: 1,
+        piecesPerUnit: 24,
+        unitPricePiasters: 9500,
+      );
+      expect(
+          await c.submitCustomerOrder(
+            customer: stale,
+            items: [item],
+            paymentChannel: PaymentTypes.cash,
+            paidPiasters: 9500,
+          ),
+          isNotNull,
+          reason: 'بيع لعميل مش مسند للمندوب يترفض محليًا');
+      expect(c.customerById('c1')!.currentDebtPiasters, debtBefore);
+      expect(c.orders.length, ordersBefore);
+      expect(c.dayTotals(c.me!.userId, cairoNow())['cash_piasters'],
+          cashBefore);
+    });
   });
 
   group('إشعارات وcrash آمن', () {

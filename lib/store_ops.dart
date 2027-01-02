@@ -1488,6 +1488,12 @@ extension OhdaOps on AppController {
       return 'العميل مش موجود دلوقتي، حدّث الصفحة وحاول تاني';
     }
     if (!currentCustomer.active) return 'العميل موقوف، ما ينفعش طلب جديد';
+    // عميل اتنقل لمندوب تاني بعد فتح الشاشة: السيرفر بيرفض البيع
+    // (customer_not_assigned) فمن غير الحارس ده الطلب بيتسجل
+    // محليًا بكاشه ودينه وعهدته وبعدين يرجع عند رفض المزامنة.
+    if (currentCustomer.assignedRepId != me?.userId) {
+      return 'العميل ده مش مسند ليك دلوقتي';
+    }
     customer = currentCustomer;
     final itemsError = _validateOrderItems(items);
     if (itemsError != null) return itemsError;
@@ -1874,6 +1880,13 @@ extension OhdaOps on AppController {
     final currentCustomer = customerById(customer.id);
     if (currentCustomer == null)
       return 'العميل ده مش موجود دلوقتي — حدّث وحاول تاني';
+    // عميل اتنقل لمندوب تاني بعد فتح الشاشة: السيرفر بيرفض
+    // التحصيل (customer_not_assigned) فمن غير الحارس ده الدين
+    // بينقص والكاش يدخل التقفيل محليًا وبعدين يرجعوا عند رفض
+    // المزامنة بعد ما المندوب حصّل فعلًا.
+    if (currentCustomer.assignedRepId != me?.userId) {
+      return 'العميل ده مش مسند ليك دلوقتي';
+    }
     customer = currentCustomer;
     if (amountPiasters > customer.currentDebtPiasters) {
       return 'التحصيل أكبر من الدين الحالي '
