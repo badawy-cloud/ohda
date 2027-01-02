@@ -798,7 +798,10 @@ class MovementsPage extends StatelessWidget {
         Row(
           children: [
             const Expanded(child: SectionTitle('سجل الحركات')),
-            if (!c.isSupplier)
+            // المندوب على عربيته، ومدير النشاط على عربية مندوب
+            // يختاره (تسوية/مرتجع/تالف) — السوبر لوحده مالوش
+            // حركة عند السيرفر فما يظهرلوش الزر.
+            if (!c.isSupplier || c.isManagerOnly)
               FilledButton.tonalIcon(
                 onPressed: () => Navigator.push(
                     context,
@@ -910,6 +913,7 @@ class RecordMovementPage extends StatefulWidget {
 
 class _RecordMovementPageState extends State<RecordMovementPage> {
   MovementType type = MovementType.customerReturn;
+  String? selectedRepId;
   Product? product;
   double qty = 1;
   bool adjustmentDecrease = false;
@@ -923,7 +927,16 @@ class _RecordMovementPageState extends State<RecordMovementPage> {
   @override
   Widget build(BuildContext context) {
     final c = widget.c;
-    final repId = c.me!.userId;
+    // مدير النشاط يسجّل على عربية مندوب نشط يختاره (التسوية
+    // بتاعته أصلًا وكانت غير قابلة للوصول)، والمندوب على عربيته.
+    final activeReps = c.members
+        .where((m) => m.role == Role.rep && m.active)
+        .toList();
+    final repId = c.isManagerOnly
+        ? (activeReps.any((m) => m.userId == selectedRepId)
+            ? selectedRepId!
+            : (activeReps.isEmpty ? c.me!.userId : activeReps.first.userId))
+        : c.me!.userId;
     final q = search.text.trim();
     // المرتجع/التالف/التسوية مسموحة على صنف موقوف لسه في العربية
     // (السيرفر يمنع بيعه بس) — إخفاؤه هنا كان يقفل باب إرجاعه.
@@ -936,6 +949,27 @@ class _RecordMovementPageState extends State<RecordMovementPage> {
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
+          if (c.isManagerOnly) ...[
+            if (activeReps.isEmpty)
+              const EmptyState(
+                  icon: Icons.people_outline,
+                  title: 'مفيش مندوب نشط',
+                  subtitle: 'الحركة بتتسجل على عربية مندوب نشط.')
+            else
+              DropdownButtonFormField<String>(
+                value: repId,
+                decoration: const InputDecoration(
+                    labelText: 'عربية المندوب',
+                    prefixIcon: Icon(Icons.local_shipping_outlined)),
+                items: [
+                  for (final m in activeReps)
+                    DropdownMenuItem(
+                        value: m.userId, child: Text(m.displayName)),
+                ],
+                onChanged: (v) => setState(() => selectedRepId = v),
+              ),
+            const SizedBox(height: 16),
+          ],
           Wrap(
             spacing: 8,
             runSpacing: 8,
@@ -944,7 +978,7 @@ class _RecordMovementPageState extends State<RecordMovementPage> {
                 MovementType.customerReturn,
                 MovementType.supplierReturn,
                 MovementType.damaged,
-                if (c.isManager) MovementType.adjustment
+                if (c.isManagerOnly) MovementType.adjustment
               ])
                 ChoiceChip(
                   label: Text(t.label),

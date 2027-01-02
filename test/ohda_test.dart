@@ -92,6 +92,43 @@ void main() {
     expect(zero, isNotNull);
   });
 
+  test('حركة على مندوب مش نشط أو عربية غيره تترفض محليًا زي السيرفر',
+      () async {
+    SharedPreferences.setMockInitialValues({});
+    final c = AppController();
+    await c.enterDemoForTest(Role.supplier);
+    final water = c.productById('p1')!;
+    // مستهدف مش مندوب نشط (المدير نفسه أو حد متشال): السيرفر
+    // بيرفض rep_not_active فما تتطبقش محليًا أصلًا.
+    expect(
+        await c.recordMovement(
+          repId: 'demo-supplier',
+          product: water,
+          type: MovementType.adjustment,
+          quantity: 5,
+        ),
+        isNotNull);
+    expect(
+        await c.recordMovement(
+          repId: 'gone-rep',
+          product: water,
+          type: MovementType.damaged,
+          quantity: 1,
+        ),
+        isNotNull);
+    expect(c.balance('demo-rep', 'p1'), 672);
+    // والمدير يقدر يسوّي عربية مندوب نشط فعلًا.
+    expect(
+        await c.recordMovement(
+          repId: 'demo-rep',
+          product: water,
+          type: MovementType.adjustment,
+          quantity: 5,
+        ),
+        isNull);
+    expect(c.balance('demo-rep', 'p1'), 677);
+  });
+
   test('حركة المرتجع: سعر حالي وحد البيع وكمية معقولة', () async {
     SharedPreferences.setMockInitialValues({});
     final c = AppController();

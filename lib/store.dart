@@ -2707,8 +2707,22 @@ class AppController extends ChangeNotifier {
     if (type == MovementType.sale || type == MovementType.collection) {
       return 'البيع والتحصيل من طلب العميل عشان الدين يتسجل صح';
     }
-    if (type == MovementType.adjustment && !isManager && !demoMode) {
-      return 'تسوية المخزون للمدير بس';
+    // السيرفر (record_movement): التسوية لمدير النشاط بس (السوبر
+    // لوحده لا)، وباقي الحركات لمدير النشاط أو المندوب صاحب
+    // العربية، والمستهدف لازم يكون مندوب نشط — من غير المراية دي
+    // حركة على مندوب موقوف/متشال أو على المدير نفسه كانت تتطبق
+    // محليًا وبعدين ترجع عند رفض المزامنة (rep_not_active).
+    if (type == MovementType.adjustment && !isManagerOnly) {
+      return 'تسوية المخزون لمدير النشاط بس';
+    }
+    if (type != MovementType.adjustment &&
+        !isManagerOnly &&
+        repId != me?.userId) {
+      return 'الحركة للمندوب صاحب العربية أو مدير النشاط بس';
+    }
+    final targetRep = members.where((m) => m.userId == repId).firstOrNull;
+    if (targetRep == null || targetRep.role != Role.rep || !targetRep.active) {
+      return 'المندوب المختار مش مندوب نشط في النشاط';
     }
     // التسوية موقّعة زي السيرفر: + زيادة و− نقصان، وصفر مرفوض.
     if (type == MovementType.adjustment
