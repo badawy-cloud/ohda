@@ -144,7 +144,9 @@ class StockAlert {
                 0,
         note: (j['note'] ?? j['message']) as String?,
         status: (j['status'] ?? 'open').toString(),
-        clientOpId: j['client_op_id'] as String?,
+        // صف السيرفر بيحمل آخر عملية في last_client_op_id،
+        // والكاش المحلي في client_op_id.
+        clientOpId: (j['client_op_id'] ?? j['last_client_op_id'])?.toString(),
         createdAt: _t(j['created_at']),
         pendingSync: j['pending_sync'] as bool? ?? false,
       );

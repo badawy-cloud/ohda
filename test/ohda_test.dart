@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ohda/data/models/operations.dart';
 import 'package:ohda/data/models/orders.dart';
+import 'package:ohda/data/repositories/ohda_repository.dart';
 import 'package:ohda/models.dart';
 import 'package:ohda/store.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -666,6 +667,56 @@ void main() {
     expect(alerts.length, 1);
     expect(alerts.first.status, 'acknowledged');
     expect(alerts.first.quantityLeftPieces, 2);
+  });
+
+  test('تحديث تنبيه نقص معلّق ما يتكررش عند تحديث السيرفر', () async {
+    SharedPreferences.setMockInitialValues({});
+    final c = AppController();
+    await c.enterDemoForTest(Role.rep);
+    final water = c.productById('p1')!;
+    c.stockAlerts = [
+      StockAlert(
+          id: 'ack1',
+          repId: 'demo-rep',
+          productId: 'p1',
+          productName: water.name,
+          quantityLeftPieces: 5,
+          status: 'acknowledged',
+          createdAt: DateTime.now()),
+      ...c.stockAlerts.where((a) => a.productId != 'p1'),
+    ];
+    expect(await c.createStockAlert(product: water, quantityLeftPieces: 2),
+        isNull);
+    // التحديث لسه في الطابور، والسيرفر لسه شايف الكمية القديمة:
+    // التحديث من السيرفر ما يعملش تنبيه تاني بنفس المعرّف والكمية
+    // القديمة جنب الجديد.
+    c.stockAlerts = c.stockAlerts
+        .map((a) => a.id == 'ack1' ? a.copyWith(pendingSync: true) : a)
+        .toList();
+    c.applySnapshotForTest(OhdaSnapshot(stockAlerts: [
+      StockAlert(
+          id: 'ack1',
+          repId: 'demo-rep',
+          productId: 'p1',
+          productName: water.name,
+          quantityLeftPieces: 5,
+          status: 'acknowledged',
+          createdAt: DateTime.now()),
+    ]));
+    final alerts = c.stockAlerts.where((a) => a.id == 'ack1').toList();
+    expect(alerts.length, 1,
+        reason: 'تنبيه واحد بس، مش نسخة قديمة ونسخة جديدة');
+    expect(alerts.first.quantityLeftPieces, 2);
+    // صف السيرفر بيحمل العملية في last_client_op_id مش client_op_id.
+    final parsed = StockAlert.fromJson({
+      'id': 's1',
+      'rep_id': 'demo-rep',
+      'product_id': 'p1',
+      'last_client_op_id': 'op-9',
+      'created_at': DateTime.now().toIso8601String(),
+    });
+    expect(parsed.clientOpId, 'op-9');
+    c.dispose();
   });
 
   test('إنشاء نشاط وانضمام بكود يترفضوا محليًا لو البيانات ناقصة', () async {

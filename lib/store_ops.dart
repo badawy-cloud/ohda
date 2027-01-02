@@ -757,14 +757,24 @@ extension OhdaOps on AppController {
     productUnits = snap.productUnits;
 
     List<T> merge<T>(List<T> server, List<T> local, String? Function(T) opId,
-        bool Function(T) isPending) {
+        bool Function(T) isPending, String Function(T) idOf) {
       final serverOps = server.map(opId).whereType<String>().toSet();
-      final keptLocal = local.where((e) =>
-          isPending(e) &&
-          opId(e) != null &&
-          pendingIds.contains(opId(e)) &&
-          !serverOps.contains(opId(e)));
-      return [...keptLocal, ...server];
+      final keptLocal = local
+          .where((e) =>
+              isPending(e) &&
+              opId(e) != null &&
+              pendingIds.contains(opId(e)) &&
+              !serverOps.contains(opId(e)))
+          .toList();
+      // تحديث على صف موجود أصلًا على السيرفر (تنبيه نقص اتحدّثت
+      // كميته وعمليته لسه في الطابور): النسخة المحلية المعلّقة
+      // هي الأحدث، وصف السيرفر بنفس المعرّف ما يظهرش جنبها
+      // بالبيانات القديمة.
+      final keptIds = keptLocal.map(idOf).toSet();
+      return [
+        ...keptLocal,
+        ...server.where((e) => !keptIds.contains(idOf(e))),
+      ];
     }
 
     final pendingOrderIds = sync.pending
@@ -788,12 +798,12 @@ extension OhdaOps on AppController {
         return n;
       }),
     ];
-    expenses = merge(
-        snap.expenses, expenses, (e) => e.clientOpId, (e) => e.pendingSync);
+    expenses = merge(snap.expenses, expenses, (e) => e.clientOpId,
+        (e) => e.pendingSync, (e) => e.id);
     stockAlerts = merge(snap.stockAlerts, stockAlerts, (a) => a.clientOpId,
-        (a) => a.pendingSync);
+        (a) => a.pendingSync, (a) => a.id);
     routeVisits = merge(snap.routeVisits, routeVisits, (v) => v.clientOpId,
-        (v) => v.pendingSync);
+        (v) => v.pendingSync, (v) => v.id);
 
     // توصيل: النسخة المحلية (تسليم معلّق) تتقدم، لكن لو السيرفر لغاه
     // التعارض يظهر ملغيًا ولا يُسلَّم.
