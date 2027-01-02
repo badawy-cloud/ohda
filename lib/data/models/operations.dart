@@ -70,6 +70,7 @@ class Expense {
           {bool? pendingSync,
           String? status,
           String? imagePath,
+          bool clearImagePath = false,
           bool? imagePending}) =>
       Expense(
         id: id,
@@ -77,7 +78,7 @@ class Expense {
         category: category,
         amountPiasters: amountPiasters,
         note: note,
-        imagePath: imagePath ?? this.imagePath,
+        imagePath: clearImagePath ? null : (imagePath ?? this.imagePath),
         expenseDate: expenseDate,
         status: status ?? this.status,
         clientOpId: clientOpId,

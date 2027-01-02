@@ -966,6 +966,10 @@ class AppController extends ChangeNotifier {
   void handleSyncRejectedForTest(SyncOp op, Object error) =>
       _onSyncRejected(op, error);
 
+  /// للاختبارات: محاكاة رفض نهائي لرفع صورة مصروف/فاتورة محل.
+  void handleImageRejectedForTest(ImageOp op, Object error) =>
+      _onImageRejected(op, error);
+
   /// للاختبارات: محاكاة وصول لقطة سيرفر ودمجها مع المحلي المعلّق.
   void applySnapshotForTest(OhdaSnapshot snap) => _applySnapshot(snap);
 

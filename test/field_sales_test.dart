@@ -12,6 +12,7 @@ import 'package:ohda/core/utils/money.dart';
 import 'package:ohda/data/local_db/app_database.dart';
 import 'package:ohda/data/models/catalog.dart';
 import 'package:ohda/data/models/customer.dart';
+import 'package:ohda/data/models/operations.dart';
 import 'package:ohda/data/models/orders.dart';
 import 'package:ohda/data/models/sync_op.dart';
 import 'package:ohda/models.dart';
@@ -501,6 +502,87 @@ void main() {
           reason: 'كاش تحصيل مرفوض ما يدخلش تقفيل اليوم');
       expect(c.todaySummary(c.me!.userId)['collected'],
           summaryBefore['collected']);
+    });
+
+    test('صورة مرفوضة نهائيًا: المسار المكسور يتمسح محليًا ومن العملية',
+        () async {
+      final c = await demo(Role.rep);
+      final now = DateTime.now();
+      c.expenses = [
+        Expense(
+          id: 'exp-img',
+          repId: c.me!.userId,
+          category: 'fuel',
+          amountPiasters: 5000,
+          imagePath: 'biz/expenses/exp-img.jpg',
+          expenseDate: now,
+          clientOpId: 'exp-img',
+          createdAt: now,
+          pendingSync: true,
+          imagePending: true,
+        ),
+        ...c.expenses,
+      ];
+      c.invoices = [
+        Invoice(
+          id: 'inv-img',
+          repId: c.me!.userId,
+          shopName: 'محل',
+          settlementStatus: 'unsettled',
+          date: now,
+          imagePath: 'biz/rep/inv-img.jpg',
+          clientOpId: 'inv-img',
+          totalPiasters: 10000,
+          paidPiasters: 0,
+          pendingSync: true,
+        ),
+        ...c.invoices,
+      ];
+      c.sync.enqueueNow(
+        type: SyncOpTypes.expense,
+        clientOpId: 'exp-img',
+        payload: {'image_path': 'biz/expenses/exp-img.jpg'},
+      );
+      c.sync.enqueueNow(
+        type: SyncOpTypes.invoice,
+        clientOpId: 'inv-img',
+        payload: {'image_path': 'biz/rep/inv-img.jpg'},
+      );
+
+      c.handleImageRejectedForTest(
+        ImageOp(
+          id: 'img-1',
+          kind: 'expense',
+          storagePath: 'biz/expenses/exp-img.jpg',
+          localPath: '/tmp/exp-img.jpg',
+          linkedOpId: 'exp-img',
+          createdAt: now,
+        ),
+        const SyncRejectedException('رفع الصورة اترفض'),
+      );
+      c.handleImageRejectedForTest(
+        ImageOp(
+          id: 'img-2',
+          kind: 'invoice',
+          storagePath: 'biz/rep/inv-img.jpg',
+          localPath: '/tmp/inv-img.jpg',
+          linkedOpId: 'inv-img',
+          createdAt: now,
+        ),
+        const SyncRejectedException('رفع الصورة اترفض'),
+      );
+
+      final expense = c.expenses.firstWhere((e) => e.id == 'exp-img');
+      expect(expense.imagePending, isFalse);
+      expect(expense.imagePath, isNull,
+          reason: 'زر صورة إيصال مكسور ما يفضلش ظاهر بعد رفض الرفع');
+      final invoice = c.invoices.firstWhere((i) => i.id == 'inv-img');
+      expect(invoice.imagePath, isNull,
+          reason: 'فاتورة المحل ما تشاورش على صورة ما اترفعتش');
+      for (final op in c.sync.pending) {
+        expect(op.payload['image_path'], isNull,
+            reason: 'العملية المعلّقة ما تبعتش مسار صورة مرفوضة للسيرفر');
+      }
     });
 
     test('تحصيل لا يتجاوز الدين وطلب جزئي وتحصيل قديم منفصل', () async {

@@ -644,7 +644,8 @@ class Invoice {
           String? paidMethod,
           DateTime? settledAt,
           bool clearPaidMethod = false,
-          bool clearSettledAt = false}) =>
+          bool clearSettledAt = false,
+          bool clearImagePath = false}) =>
       Invoice(
         id: id,
         repId: repId ?? this.repId,
@@ -657,7 +658,7 @@ class Invoice {
         date: date,
         invoiceNumber: invoiceNumber,
         note: note,
-        imagePath: imagePath ?? this.imagePath,
+        imagePath: clearImagePath ? null : (imagePath ?? this.imagePath),
         reviewNote: reviewNote ?? this.reviewNote,
         clientOpId: clientOpId,
         totalPiasters: totalPiasters,

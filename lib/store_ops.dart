@@ -79,22 +79,69 @@ extension OhdaOps on AppController {
       }
     });
     sync.onRejected = _onSyncRejected;
-    sync.onImageRejected = (op, error) {
-      if (op.kind == 'expense' && op.linkedOpId != null) {
-        expenses = expenses
-            .map((e) => e.clientOpId == op.linkedOpId
-                ? e.copyWith(imagePending: false)
-                : e)
-            .toList();
-        refreshUi();
-      }
-    };
+    sync.onImageRejected = _onImageRejected;
     sync.addListener(() {
       pendingOps = sync.state.pendingCount;
       online = sync.state.online;
       refreshUi();
     });
     unawaited(sync.start());
+  }
+
+  /// رفض نهائي لرفع صورة: المسار المحفوظ بيشاور على ملف ما وصلش
+  /// التخزين أصلًا، فلو فضل هيظهر زر صورة مكسور على طول والمدير
+  /// يفتكر إن الإيصال/صورة الفاتورة موجودة. نمسحه من الحالة
+  /// المحلية ومن العملية المعلّقة (لو لسه ما اتبعتتش) ومن صف
+  /// السيرفر (لو اتزامنت)، ونبلّغ صاحب الجهاز إن الصورة ما
+  /// اترفعتش بدل ما تضيع بصمت.
+  void _onImageRejected(ImageOp op, Object error) {
+    final linked = op.linkedOpId;
+    if (linked == null) return;
+    if (op.kind == 'expense') {
+      expenses = expenses
+          .map((e) => e.clientOpId == linked
+              ? e.copyWith(imagePending: false, clearImagePath: true)
+              : e)
+          .toList();
+    } else if (op.kind == 'invoice') {
+      invoices = invoices
+          .map((i) => i.clientOpId == linked || i.id == linked
+              ? i.copyWith(clearImagePath: true)
+              : i)
+          .toList();
+    } else {
+      return;
+    }
+    sync.updatePendingPayload(linked, {'image_path': null});
+    _cacheSnapshot();
+    refreshUi();
+    final label = op.kind == 'expense' ? 'صورة إيصال المصروف' : 'صورة فاتورة المحل';
+    unawaited(NotificationService.instance.showLocal(
+      type: 'sync',
+      title: 'صورة ما اترفعتش',
+      body: '$label اترفض رفعها نهائيًا — البيانات نفسها محفوظة من غير صورة.',
+    ));
+    unawaited(_clearRejectedImageOnServer(op));
+  }
+
+  Future<void> _clearRejectedImageOnServer(ImageOp op) async {
+    final sb = _sb;
+    final linked = op.linkedOpId;
+    if (demoMode || sb == null || linked == null) return;
+    // العملية المرتبطة ممكن تكون بتتبعت دلوقتي فتعديل حمولتها
+    // يفشل، والصف يوصل السيرفر بالمسار المكسور بعد ما نمسحه.
+    // نستنى خروجها من الطابور وبعدين نمسح من الصف نفسه.
+    for (var i = 0; i < 45 && sync.isPending(linked); i++) {
+      await Future<void>.delayed(const Duration(seconds: 2));
+    }
+    try {
+      await sb
+          .from(op.kind == 'expense' ? 'expenses' : 'invoices')
+          .update({'image_path': null}).eq('id', linked);
+    } catch (_) {
+      // فاتورة اتسوت/اتقفلت أو صلاحية اتغيرت: المسح المحلي
+      // والإشعار حصلين، وزر الصورة المكسور يفضل على السيرفر بس.
+    }
   }
 
   /// رفض دائم: نرجّع الحالة المتفائلة لصورتها الصحيحة ونظهر السبب.
